@@ -70,8 +70,8 @@ function loadWorld(): { world: World; loadedDay: number | null } {
     /* ignore */
   }
   const world = createWorld(seed);
-  // let the sea find its rhythm before anyone looks: two quiet days of trade
-  for (let i = 0; i < 480; i++) {
+  // let the sea find its rhythm before anyone looks: four quiet days of trade
+  for (let i = 0; i < 960; i++) {
     stepWorld(world, TICK);
     world.fx.length = 0;
   }

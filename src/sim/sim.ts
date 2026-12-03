@@ -59,7 +59,7 @@ function stormToll(w: World, dt: number) {
           continue;
         }
         if (s.stormHurt > 18 && s.stormHurt - hit <= 18) {
-          emit(w, { type: 'ev.stormDamage', tag: 'weather', weight: 2, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId], data: { storm: wx.cell?.name?.en ?? '', stormKo: wx.cell?.name?.ko ?? '', hull: Math.round(s.hull) } });
+          emit(w, { type: 'ev.stormDamage', tag: 'weather', weight: 2, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId], data: { storm: wx.cell?.name?.en ?? 'a squall', stormKo: wx.cell?.name?.ko ?? '돌풍', hull: Math.round(s.hull) } });
         }
       }
     } else if (s.stormHurt) s.stormHurt = 0;

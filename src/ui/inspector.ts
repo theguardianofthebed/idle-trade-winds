@@ -133,8 +133,8 @@ function shipInspector(w: World, s: Ship, following: boolean): string {
   if (s.blessedUntil > w.t) flags.push(`<span class="flag good">${ICON.spark}${t('insp.blessed')}</span>`);
   if (s.omenUntil > w.t) flags.push(`<span class="flag bad">${t('insp.omen')}</span>`);
   if (s.insightUntil > w.t) flags.push(`<span class="flag good">${t('insp.insight')}</span>`);
-  if (s.pursuerId) flags.push(`<span class="flag bad">${tx('insp.pursuedBy', { ship: s.pursuerId })}</span>`);
-  if (s.targetShipId) flags.push(`<span class="flag warn">${tx('insp.targeting', { ship: s.targetShipId })}</span>`);
+  if (s.pursuerId) flags.push(`<span class="flag bad"><span>${tx('insp.pursuedBy', { ship: s.pursuerId })}</span></span>`);
+  if (s.targetShipId) flags.push(`<span class="flag warn"><span>${tx('insp.targeting', { ship: s.targetShipId })}</span></span>`);
   out += `<div class="insp-actions"><button class="chip-btn ${following ? 'on' : ''}" data-act="follow">${ICON.eye}${t(following ? 'ui.following' : 'ui.follow')}</button><button class="chip-btn" data-act="locate">${ICON.target}${t('ui.locate')}</button>${flags.join('')}</div>`;
 
   out += blk(t('insp.now'), decisionHtml(s.decision), 'blk-now');
