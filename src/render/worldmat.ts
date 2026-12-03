@@ -62,7 +62,7 @@ void main() {
   vec3 V = normalize(cameraPosition - vWorld);
   vec3 albedo = vColor;
   // seasons touch only living things
-  vec3 tinted = mix(albedo, uVegTint.rgb * (dot(albedo, vec3(0.4, 0.5, 0.1)) * 1.5 + 0.05), uVegTint.a);
+  vec3 tinted = mix(albedo, uVegTint.rgb * (dot(albedo, vec3(0.4, 0.5, 0.1)) * 2.0 + 0.07), uVegTint.a);
   albedo = mix(albedo, tinted, vVeg);
   // painterly mottling: broad washes plus a finer dry-brush grain
   float wash = texture2D(uNoise, vWorld.xz * 0.019 + vWorld.y * 0.011).g;

@@ -29,6 +29,11 @@ export class Labels {
   selectedPort: string | null = null;
   hoverPort: string | null = null;
   selectedWater: string | null = null;
+  /** optional: is this world point hidden behind land as seen from the camera? */
+  occluded: ((x: number, y: number, z: number, camera: THREE.Camera) => boolean) | null = null;
+  private hidden = new Set<string>();
+  private portIds: string[] = PORTS.map((p) => p.id);
+  private turn = 0;
 
   constructor(container: HTMLElement, lang: Lang, info: Record<string, PortInfo>) {
     this.lang = lang;
@@ -116,11 +121,17 @@ export class Labels {
   }
 
   update(camera: THREE.Camera, w: number, h: number, world: World, ships: { id: string; name: string; kind: string; x: number; y: number; z: number }[]) {
+    // one occlusion test per frame, round-robin: names should not float in front of a mountain
+    if (this.occluded && this.showPorts) {
+      const id = this.portIds[this.turn++ % this.portIds.length];
+      const it = this.ports.get(id)!;
+      if (this.occluded(it.x, it.y, it.z, camera)) this.hidden.add(id); else this.hidden.delete(id);
+    }
     for (const [id, it] of this.ports) {
       const sel = id === this.selectedPort, hov = id === this.hoverPort;
       it.el.classList.toggle('ltw-selected', sel);
       it.el.classList.toggle('ltw-hover', hov && !sel);
-      this.place(it, camera, w, h, this.showPorts, -4);
+      this.place(it, camera, w, h, this.showPorts && (sel || !this.hidden.has(id)), -4);
     }
     for (const [id, it] of this.waters) {
       const show = this.showWaters || id === this.selectedWater;

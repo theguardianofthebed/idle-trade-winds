@@ -42,7 +42,7 @@ const KEY_COLS: Record<ColKey, THREE.Color>[] = KEYS.map((k) => {
 
 const SEASON_LIGHT = [new THREE.Color(1.0, 1.01, 1.0), new THREE.Color(1.04, 1.0, 0.95), new THREE.Color(1.07, 0.97, 0.88), new THREE.Color(0.93, 0.98, 1.07)];
 const SEASON_VEG = [new THREE.Color('#a6dc6c'), new THREE.Color('#9fbf58'), new THREE.Color('#d98a36'), new THREE.Color('#d4e2e6')];
-const SEASON_VEG_AMT = [0.14, 0.05, 0.42, 0.4];
+const SEASON_VEG_AMT = [0.16, 0.05, 0.66, 0.5];
 
 /** uniforms shared (by reference) between all world materials */
 export const U = {

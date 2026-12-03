@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { WORLD_BOUNDS } from '../sim/data';
 import { clamp, lerp, smooth } from './util';
 
-export const MIN_DIST = 60;
+export const MIN_DIST = 78;
 export const MAX_DIST = 2750;
 
 export interface CameraHooks {
@@ -108,7 +108,7 @@ export class CameraRig {
     if (!d || d.id !== e.pointerId) return;
     this.drag = null;
     try { this.el.releasePointerCapture(e.pointerId); } catch { /* already released */ }
-    if (!d.moved && e.type === 'pointerup' && e.button === 0 && performance.now() - d.t < 700) {
+    if (!d.moved && e.type === 'pointerup' && e.button === 0 && performance.now() - d.t < 1200) {
       const [x, y] = this.local(e);
       this.hooks.onClick(x, y);
     }

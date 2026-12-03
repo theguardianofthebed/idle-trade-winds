@@ -122,7 +122,7 @@ void main() {
   float lf = lvl - l0;
   float s0 = 0.52 * exp2(-l0);
   vec2 drift = vec2(t * 0.013, t * 0.005);
-  vec2 warp = (nA.rg - 0.5) * 0.35;
+  vec2 warp = (nA.rg - 0.5) * 0.35 + (nB.gb - 0.5) * 0.3;
   vec2 spr = vec2(sp.x * 0.83 - sp.y * 0.56, sp.x * 0.56 + sp.y * 0.83) * 1.37;
   float da = texture2D(uNoise, sp * s0 + drift + warp).r * texture2D(uNoise, spr * s0 - drift + 0.37).g;
   float db = texture2D(uNoise, sp * s0 * 0.5 + drift + warp).r * texture2D(uNoise, spr * s0 * 0.5 - drift + 0.37).g;

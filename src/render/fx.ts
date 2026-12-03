@@ -65,11 +65,11 @@ export class Fx {
       }
       case 'combat': {
         const s = 0.6 + power * 0.5;
-        p.emit({ x, y: 5, z, life: 0.32, size: 34 * s, color: mix3(FIRE, WHITE, 0.5), k: 2.4, fadeIn: 0.15 });
+        p.emit({ x, y: 10, z, life: 0.32, size: 30 * s, color: mix3(FIRE, WHITE, 0.5), k: 1.25, fadeIn: 0.15 });
         for (let b = 0; b < 3; b++) {
           this.later(b * 0.22 + R() * 0.1, () => {
             const ox = x + (R() - 0.5) * 14, oz = z + (R() - 0.5) * 14;
-            p.emit({ x: ox, y: 4 + R() * 3, z: oz, life: 0.25, size: 16 * s, color: mix3(FIRE, WHITE, 0.4), k: 3, fadeIn: 0.1 });
+            p.emit({ x: ox, y: 6 + R() * 3, z: oz, life: 0.25, size: 16 * s, color: mix3(FIRE, WHITE, 0.4), k: 1.6, fadeIn: 0.1 });
             for (let i = 0; i < this.n(7); i++) {
               const a = R() * TAU, v = 6 + R() * 12;
               p.emit({ x: ox, y: 4, z: oz, vx: Math.cos(a) * v, vy: 4 + R() * 9, vz: Math.sin(a) * v, life: 0.5 + R() * 0.6, size: 0.8 + R() * 0.6, color: FIRE, k: 3, gravity: 16, drag: 0.8 });
@@ -126,7 +126,7 @@ export class Fx {
       }
       case 'invest': {
         const y0 = this.heightAt(x, z) + 6;
-        p.emit({ x, y: y0 + 6, z, life: 0.7, size: 46, color: GOLD, k: 1.6, fadeIn: 0.2 });
+        p.emit({ x, y: y0 + 13, z, life: 0.7, size: 46, color: GOLD, k: 1.0, fadeIn: 0.2 });
         for (let i = 0; i < this.n(60); i++) {
           const a = R() * TAU, v = 5 + R() * 12, up = 9 + R() * 14;
           p.emit({ x, y: y0, z, vx: Math.cos(a) * v, vy: up, vz: Math.sin(a) * v, life: 1.8 + R() * 1.6, size: 1.2 + R() * 1.2, color: mix3(GOLD, WHITE, R() * 0.5), k: 2.6, gravity: 9, drag: 0.9, twinkle: 0.6 });
@@ -142,7 +142,7 @@ export class Fx {
       }
       case 'lightning':
         this.strike(x, z, power);
-        p.emit({ x, y: 80, z, life: 0.3, size: 300, color: rgb('#bcd0ff'), k: 0.9, fadeIn: 0.1 });
+        p.emit({ x, y: 110, z, life: 0.3, size: 300, color: rgb('#bcd0ff'), k: 0.5, fadeIn: 0.1 });
         this.ripple(x, z, 5, 46, 0.7, rgb('#dfe9ff'), DECAL_GLOW, 0.1, 1.4);
         break;
       case 'spawn': {
@@ -178,7 +178,7 @@ export class Fx {
     // a little trail going up
     for (let i = 0; i < 6; i++) p.emit({ x, y: y - 26 + i * 4, z, vy: 6, life: 0.5 + i * 0.05, size: 1.3, color: GOLD_W, k: 2 });
     this.later(0.35, () => {
-      p.emit({ x, y, z, life: 0.5, size: 40, color: col, k: 1.3, fadeIn: 0.1 });
+      p.emit({ x, y, z, life: 0.5, size: 40, color: col, k: 1.0, fadeIn: 0.1 });
       const n = this.n(42);
       for (let i = 0; i < n; i++) {
         const a = R() * TAU, el = Math.acos(2 * R() - 1), v = 9 + R() * 5;

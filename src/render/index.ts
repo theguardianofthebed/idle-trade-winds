@@ -198,6 +198,20 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     stage.winds.setVisible(overlays.lanes);
     stage.weather.group.visible = overlays.weather;
     slowTimer = 10;
+    // a port's name hides while a hill stands between it and the eye
+    labels.occluded = (x, y, z, cam) => {
+      const cx = cam.position.x - x, cy = cam.position.y - y, cz = cam.position.z - z;
+      const len = Math.hypot(cx, cy, cz);
+      if (len < 1) return false;
+      const dx = cx / len, dy = cy / len, dz = cz / len;
+      const far = Math.min(len, 900);
+      for (let d = 14; d < far; d += 11) {
+        const py = y + dy * d;
+        if (py > 240) break;
+        if (stage.heightAt(x + dx * d, z + dz * d) > py + 1.5) return true;
+      }
+      return false;
+    };
   }
 
   function findShip(id: string): Ship | undefined {
@@ -210,10 +224,10 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   function raySphere(ray: THREE.Ray, cx: number, cy: number, cz: number, r: number): number {
     const ox = cx - ray.origin.x, oy = cy - ray.origin.y, oz = cz - ray.origin.z;
     const tca = ox * ray.direction.x + oy * ray.direction.y + oz * ray.direction.z;
-    if (tca < 0) return -1;
+    if (tca < 0 && ox * ox + oy * oy + oz * oz > r * r) return -1;
     const d2 = ox * ox + oy * oy + oz * oz - tca * tca;
     if (d2 > r * r) return -1;
-    return tca - Math.sqrt(r * r - d2);
+    return Math.max(0, tca - Math.sqrt(r * r - d2));
   }
   function pick(x: number, y: number, entitiesOnly: boolean): Selection {
     const ray = rig.rayAt(x, y);

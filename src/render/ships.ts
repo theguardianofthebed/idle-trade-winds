@@ -254,7 +254,7 @@ void main() {
     float arm = smoothstep(0.9 + vB.y * 0.16, 0.0, abs(abs(side) - spread)) * smoothstep(0.0, 0.05, uu);
     float inner = smoothstep(spread, spread * 0.2, abs(side)) * exp(-uu * 4.0);
     float fade = (1.0 - uu) * (1.0 - uu);
-    foam = (arm * (0.4 + 0.6 * smoothstep(0.35, 0.65, n)) * 0.75 + inner * smoothstep(0.3, 0.7, n2) * 0.9) * fade * vB.x;
+    foam = (arm * (0.4 + 0.6 * smoothstep(0.35, 0.65, n)) * 0.75 + inner * (0.35 + 0.65 * smoothstep(0.2, 0.8, n2)) * 0.7) * fade * vB.x;
     // bow wave
     float bow = smoothstep(1.5, 0.3, length(vec2((along + vB.w * 0.9) / 3.0, side / 2.6)));
     foam += bow * 0.65 * vB.x * smoothstep(0.2, 0.6, n2 + 0.2);
