@@ -361,6 +361,7 @@ export const ko: Record<string, string> = {
   'opt.patrol': '{water} 순찰',
 
   'ev.trade': '{s0}[이/가] {from}에서 실어 온 {good} {qty}단위를 {port}에 팔아 {profit}금을 남겼습니다.',
+  'ev.tradeFlat': '{s0}[이/가] {from}에서 실어 온 {good} {qty}단위를 {port}에 팔았지만 {profit}금 밑졌습니다.',
   'ev.tradeBig': '{s0}의 멋진 항해: {from}의 {good}[을/를] {port}에 팔아 {profit}금을 벌었습니다.',
   'ev.tradeLoss': '{s0}[이/가] {port}에서 {good}[으로/로] {profit}금 손해를 봤습니다 — 도착하기 전에 값이 떨어졌습니다.',
   'ev.hireGuards': '습격의 상처가 가시지 않은 {s0}[이/가] {port}에서 호위 칼잡이를 고용했습니다.',

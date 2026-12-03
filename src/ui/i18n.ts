@@ -136,8 +136,10 @@ export function eventHtml(ev: ChronicleEvent): string {
   const p: Record<string, string | number> = { ...ev.data };
   if (ev.portId) p.port = ev.portId;
   if (ev.waterId) p.water = ev.waterId;
-  let s = DICT[lang][ev.type] ?? DICT.en[ev.type] ?? ev.type;
-  if (ev.type === 'ev.tradeLoss' && typeof p.profit === 'number') p.profit = Math.abs(p.profit);
+  // a small loss reads better as its own sentence than as "a profit of -25"
+  const key = ev.type === 'ev.trade' && typeof p.profit === 'number' && p.profit < 0 ? 'ev.tradeFlat' : ev.type;
+  let s = DICT[lang][key] ?? DICT.en[key] ?? key;
+  if (typeof p.profit === 'number' && p.profit < 0) p.profit = Math.abs(p.profit);
   if (lang === 'ko') {
     if (p.stormKo) p.storm = p.stormKo;
     if (p.oldKo) p.old = p.oldKo;

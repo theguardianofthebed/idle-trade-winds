@@ -371,6 +371,7 @@ export const en: Record<string, string> = {
 
   // --- events (chronicle)
   'ev.trade': '{s0} sold {qty} {good} from {from} at {port} for {profit} gold profit.',
+  'ev.tradeFlat': '{s0} sold {qty} {good} from {from} at {port}, {profit} gold short of breaking even.',
   'ev.tradeBig': '{s0} made a fine voyage: {good} from {from} to {port}, {profit} gold clear.',
   'ev.tradeLoss': '{s0} lost {profit} gold on {good} at {port} — the price had fallen before they arrived.',
   'ev.hireGuards': 'Still smarting from the raid, {s0} took on hired blades at {port}.',
