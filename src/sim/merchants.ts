@@ -1,0 +1,513 @@
+// ---------------------------------------------------------------------------
+// Merchant crews: imperfect knowledge, scored options, learning from results.
+// ---------------------------------------------------------------------------
+import { dayOf, emit, fx } from './chronicle';
+import { FACTION, GOOD, GOOD_IDS, MARKET_PORTS, PORT, WATER } from './data';
+import { buyCost, priceFor, sellValue, targetStock, tariffFor } from './economy';
+import { portPath, portPathWaters, seaPath, pathLength } from './nav';
+import { shiftRelation } from './relations';
+import { clamp, dist, gauss, lerp, rand, range } from './rng';
+import { followPath, setPath, weatherAt } from './sailing';
+import { cargoUnits } from './world';
+import type { Decision, DecisionOption, GoodId, MerchantMemory, PortState, Reason, Ship, World } from './types';
+
+const CHUNK = 4;
+
+/** what this captain believes a good sells for at a port */
+export function believedPrice(w: World, s: Ship, portId: string, g: GoodId): { p: number; age: number } {
+  if (s.insightUntil > w.t) return { p: w.ports[portId].price[g], age: 0 };
+  const note = s.merchant!.prices[portId];
+  const base = GOOD[g].basePrice;
+  if (!note || note.p[g] == null) return { p: base, age: 99 };
+  const age = Math.max(0, dayOf(w.t) - note.day);
+  const conf = Math.exp(-age / 10);
+  return { p: lerp(base, note.p[g]!, conf), age };
+}
+
+interface Bundle {
+  dest: string;
+  goods: Partial<Record<GoodId, number>>;
+  cost: number;
+  revenue: number;
+  qty: number;
+  top?: GoodId;
+}
+
+/** greedily fill the hold with whatever earns the best margin at `dest` */
+function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: boolean): Bundle {
+  const destPort = w.ports[dest];
+  const tariff = tariffFor(destPort, s.factionId);
+  const haggle = 1 - 0.04 * (s.captain.traits.cunning - 0.5);
+  const vStock: Partial<Record<GoodId, number>> = {};
+  const out: Bundle = { dest, goods: {}, cost: 0, revenue: 0, qty: 0 };
+  let room = s.capacity - cargoUnits(s);
+  let purse = s.gold - 25; // keep a little for wages
+  const believed: Partial<Record<GoodId, number>> = {};
+  for (const g of GOOD_IDS) believed[g] = believedPrice(w, s, dest, g).p;
+  let bestGain = 0;
+  while (room >= CHUNK && purse > 0) {
+    let pick: GoodId | null = null;
+    let pickMargin = 0;
+    let pickCost = 0;
+    let pickRev = 0;
+    for (const g of GOOD_IDS) {
+      const st = vStock[g] ?? here.stock[g];
+      if (st < CHUNK + 2) continue;
+      const cost = buyCost(here.id, g, st, CHUNK) * haggle;
+      if (cost > purse) continue;
+      const already = out.goods[g] ?? 0;
+      const depress = 1 - Math.min(0.45, (0.5 * (already + CHUNK / 2)) / targetStock(dest, g));
+      const rev = believed[g]! * depress * 0.95 * (1 - tariff) * CHUNK;
+      const margin = rev - cost;
+      if (margin > pickMargin && margin > cost * 0.1) {
+        pick = g;
+        pickMargin = margin;
+        pickCost = cost;
+        pickRev = rev;
+      }
+    }
+    if (!pick) break;
+    vStock[pick] = (vStock[pick] ?? here.stock[pick]) - CHUNK;
+    out.goods[pick] = (out.goods[pick] ?? 0) + CHUNK;
+    out.cost += pickCost;
+    out.revenue += pickRev;
+    out.qty += CHUNK;
+    room -= CHUNK;
+    purse -= pickCost;
+    if (!out.top || (out.goods[pick] ?? 0) * GOOD[pick].basePrice > bestGain) {
+      // top good = biggest share of value
+      const v = (out.goods[pick] ?? 0) * GOOD[pick].basePrice;
+      if (v > bestGain) { bestGain = v; out.top = pick; }
+    }
+  }
+  if (commit) {
+    for (const g of GOOD_IDS) {
+      const q = out.goods[g];
+      if (!q) continue;
+      here.stock[g] -= q;
+      s.cargo[g] = (s.cargo[g] ?? 0) + q;
+    }
+    s.gold -= out.cost;
+    here.tradeToday += out.cost;
+  }
+  return out;
+}
+
+/** chance of trouble on the way, as this captain sees it */
+function routeRisk(s: Ship, from: string, to: string): { p: number; worst: string; worstD: number } {
+  const shares = portPathWaters(from, to);
+  const len = portPath(from, to).len;
+  let exposure = 0;
+  let worst = '';
+  let worstD = 0;
+  for (const wid in shares) {
+    const d = s.merchant!.danger[wid] ?? 0.1;
+    exposure += shares[wid] * d;
+    if (d * shares[wid] > worstD) { worstD = d * shares[wid]; worst = wid; }
+  }
+  return { p: 1 - Math.exp(-1.5 * exposure * (len / 600)), worst, worstD: s.merchant!.danger[worst] ?? 0 };
+}
+
+/** how promising is it to arrive empty at `port`? (best spread we know of from there) */
+function prospect(w: World, s: Ship, portId: string): number {
+  let best = 0;
+  for (const g of GOOD_IDS) {
+    const here = believedPrice(w, s, portId, g).p;
+    for (const o of MARKET_PORTS) {
+      if (o.id === portId) continue;
+      const there = believedPrice(w, s, o.id, g).p;
+      const m = (there * 0.9 - here * 1.05) * Math.min(s.capacity, s.gold / Math.max(1, here));
+      if (m > best) best = m;
+    }
+  }
+  return best;
+}
+
+export function merchantPlan(w: World, s: Ship) {
+  const here = w.ports[s.portId!];
+  const m = s.merchant!;
+  const tr = s.captain.traits;
+  const day = dayOf(w.t);
+  m.prices[here.id] = { day, p: { ...here.price } };
+
+  // a storm sitting on the harbour keeps sensible captains in port
+  const wx = weatherAt(w, PORT[here.id].dock);
+  if (wx.storm > 0.35 && tr.bold < 0.8) {
+    s.busyUntil = w.t + range(w, 3, 6);
+    s.decision = {
+      t: w.t, key: 'goal.waitStorm', params: { port: here.id },
+      reasons: [{ key: 'why.stormHere', weight: -1 }], options: [],
+    };
+    return;
+  }
+
+  const options: (DecisionOption & { bundle?: Bundle; dest?: string; reasons: Reason[] })[] = [];
+  const awayDays = m.ledger.length ? 0 : 0;
+  const homesick = s.morale < 0.45 || (tr.honor > 0.6 && here.id !== s.homePortId && rand(w) < 0.15);
+  const noiseScale = 0.06 + 0.22 * tr.wander + 0.1 * (1 - tr.cunning);
+
+  for (const d of MARKET_PORTS) {
+    if (d.id === here.id) continue;
+    const path = portPath(here.id, d.id);
+    const days = path.len / (s.baseSpeed * 24) + 0.45;
+    const risk = routeRisk(s, here.id, d.id);
+    const habit = m.routePref[here.id + '>' + d.id] ?? 1;
+    const standing = w.ports[d.id].standing[s.factionId] ?? 0;
+    const bundle = buildBundle(w, s, here, d.id, false);
+    const visited = !!m.prices[d.id];
+    const reasons: Reason[] = [];
+
+    let profit = bundle.revenue - bundle.cost;
+    let key = 'opt.trade';
+    if (bundle.qty < CHUNK * 2 || profit < 12) {
+      // nothing worth carrying: consider going there in ballast for what we could buy
+      key = 'opt.ballast';
+      profit = prospect(w, s, d.id) * 0.45;
+    }
+    const fear = (1.45 - tr.bold) * (1 - 0.35 * tr.greed);
+    const riskCost = risk.p * (bundle.cost * 0.55 + 70) * fear;
+    const novelty = visited ? 0 : tr.wander * 26;
+    const homePull = homesick && d.id === s.homePortId ? 30 + 40 * tr.honor : 0;
+    const grudge = standing < -25 ? -40 : 0;
+    const raw = (profit * habit - riskCost) / days + novelty + homePull + grudge;
+    const score = raw + gauss(w) * noiseScale * (Math.abs(raw) + 12);
+
+    if (key === 'opt.trade' && bundle.top) {
+      const g = bundle.top;
+      const bp = believedPrice(w, s, d.id, g);
+      reasons.push({ key: 'why.cheapHere', params: { good: g, port: here.id, pct: Math.round((here.price[g] / GOOD[g].basePrice - 1) * 100) }, weight: 0.6 });
+      reasons.push({ key: bp.age > 20 ? 'why.guessThere' : 'why.dearThere', params: { good: g, port: d.id, price: Math.round(bp.p), age: Math.min(bp.age, 99) }, weight: 0.7 });
+    } else if (key === 'opt.ballast') {
+      reasons.push({ key: 'why.nothingHere', params: { port: here.id }, weight: -0.3 });
+      reasons.push({ key: 'why.prospect', params: { port: d.id }, weight: 0.4 });
+    }
+    if (habit > 1.15) reasons.push({ key: 'why.habitGood', params: { port: d.id, pct: Math.round((habit - 1) * 100) }, weight: 0.5 });
+    if (habit < 0.85) reasons.push({ key: 'why.habitBad', params: { port: d.id, pct: Math.round((1 - habit) * 100) }, weight: -0.5 });
+    if (risk.p > 0.25) reasons.push({ key: 'why.risky', params: { water: risk.worst, pct: Math.round(risk.p * 100) }, weight: -0.6 });
+    else if (risk.p < 0.08) reasons.push({ key: 'why.safe', params: { pct: Math.round(risk.p * 100) }, weight: 0.2 });
+    if (novelty > 8) reasons.push({ key: 'why.novelty', params: { port: d.id }, weight: 0.3 });
+    if (homePull) reasons.push({ key: 'why.homesick', params: { port: d.id }, weight: 0.5 });
+    if (grudge) reasons.push({ key: 'why.grudge', params: { port: d.id }, weight: -0.5 });
+    if (s.insightUntil > w.t) reasons.push({ key: 'why.insight', weight: 0.6 });
+
+    options.push({
+      key, params: { port: d.id, good: bundle.top ?? '', qty: bundle.qty }, score, chosen: false,
+      parts: { profit: Math.round(profit), risk: -Math.round(riskCost), habit: Math.round(habit * 100) / 100, days: Math.round(days * 10) / 10, danger: Math.round(risk.p * 100) },
+      bundle, dest: d.id, reasons,
+    });
+  }
+  // staying put is always possible
+  const waitScore = 3 + (s.morale < 0.4 ? 12 : 0) + (s.hull < 50 ? 10 : 0);
+  options.push({ key: 'opt.wait', params: { port: here.id }, score: waitScore, chosen: false, parts: { profit: 0, risk: 0, habit: 1, days: 0.3, danger: 0 }, reasons: [{ key: 'why.nothingWorth', weight: -0.4 }] });
+
+  options.sort((a, b) => b.score - a.score);
+  const best = options[0];
+  best.chosen = true;
+  const shown: DecisionOption[] = options.slice(0, 5).map(({ key, params, score, parts, chosen }) => ({ key, params, score: Math.round(score * 10) / 10, parts, chosen }));
+
+  if (best.key === 'opt.wait') {
+    s.busyUntil = w.t + range(w, 5, 10);
+    s.decision = { t: w.t, key: 'goal.wait', params: { port: here.id }, reasons: best.reasons, options: shown };
+    return;
+  }
+
+  const dest = best.dest!;
+  let expected = 0;
+  let spent = 0;
+  let goods: Partial<Record<GoodId, number>> = {};
+  let top: GoodId | undefined;
+  if (best.key === 'opt.trade') {
+    const b = buildBundle(w, s, here, dest, true);
+    expected = b.revenue - b.cost;
+    spent = b.cost;
+    goods = b.goods;
+    top = b.top;
+    if (b.qty > 0) fx(w, { kind: 'trade', pos: PORT[here.id].dock, portId: here.id, shipId: s.id });
+  }
+  m.trip = { from: here.id, to: dest, startT: w.t, expected, spent, goods, incident: false };
+  s.decision = {
+    t: w.t,
+    key: best.key === 'opt.trade' ? 'goal.trade' : 'goal.ballast',
+    params: { port: dest, from: here.id, good: top ?? '', qty: cargoUnits(s), expected: Math.round(expected) },
+    reasons: best.reasons.slice(0, 5),
+    options: shown,
+  };
+  depart(w, s, dest);
+}
+
+export function depart(w: World, s: Ship, dest: string) {
+  const from = s.portId;
+  s.state = 'sailing';
+  s.portId = null;
+  s.destPortId = dest;
+  const pts = from ? portPath(from, dest).pts : seaPath(s.pos, dest);
+  // each crew keeps its own line a little off the common track
+  const off = (s.captain.portraitSeed % 17) - 8;
+  const mid = pts.map((p, i) => (i === 0 || i === pts.length - 1 ? p : { x: p.x + off * 0.9, y: p.y + off * 0.7 }));
+  setPath(s, mid);
+}
+
+function shareNews(w: World, s: Ship, port: PortState) {
+  const m = s.merchant!;
+  const day = dayOf(w.t);
+  const cunning = s.captain.traits.cunning;
+  for (const p of MARKET_PORTS) {
+    if (p.id === port.id) continue;
+    const mine = m.prices[p.id];
+    const theirs = port.news.prices[p.id];
+    if (theirs && (!mine || theirs.day > mine.day)) {
+      // a sharp captain listens well; a dull one catches only some of the talk
+      if (rand(w) < 0.55 + 0.45 * cunning) m.prices[p.id] = { day: theirs.day, p: { ...theirs.p } };
+    } else if (mine && (!theirs || mine.day > theirs.day)) {
+      port.news.prices[p.id] = { day: mine.day, p: { ...mine.p } };
+    }
+  }
+  port.news.prices[port.id] = { day, p: { ...port.price } };
+  for (const wid in m.danger) {
+    const talk = port.news.danger[wid] ?? 0;
+    // tell the harbour what we saw, and take the harbour's word into account
+    if (m.danger[wid] > talk) port.news.danger[wid] = lerp(talk, m.danger[wid], 0.5);
+    m.danger[wid] = lerp(m.danger[wid], Math.max(talk, 0.04), 0.3);
+  }
+}
+
+export function merchantArrive(w: World, s: Ship, portId: string) {
+  const port = w.ports[portId];
+  const def = PORT[portId];
+  const m = s.merchant!;
+  const tr = s.captain.traits;
+  s.state = 'docked';
+  s.portId = portId;
+  s.destPortId = null;
+  s.pursuerId = null;
+  s.speed = 0;
+  s.path = [];
+  port.visitsToday++;
+
+  // --- sell everything
+  const tariff = tariffFor(port, s.factionId);
+  const haggle = 1 + 0.04 * (tr.cunning - 0.5);
+  let revenue = 0;
+  let units = 0;
+  let topGood: GoodId | undefined;
+  let topVal = 0;
+  for (const g of GOOD_IDS) {
+    const q = s.cargo[g];
+    if (!q) continue;
+    const val = sellValue(portId, g, port.stock[g], q) * haggle;
+    port.stock[g] += q;
+    revenue += val;
+    units += q;
+    if (val > topVal) { topVal = val; topGood = g; }
+    const prev = port.lastSale?.[g];
+    if (prev && prev.f !== s.factionId && w.t - prev.t < 20 && FACTION[prev.f]?.kind === 'merchant' && rand(w) < 0.5) {
+      shiftRelation(w, s.factionId, prev.f, -1.5, 'rel.undercut', { port: portId, good: g });
+    }
+    (port.lastSale ||= {})[g] = { f: s.factionId, t: w.t };
+  }
+  s.cargo = {};
+  const tax = revenue * tariff;
+  revenue -= tax;
+  port.treasury += tax;
+  s.gold += revenue;
+  port.tradeToday += revenue;
+
+  const trip = m.trip;
+  if (trip) {
+    const profit = revenue - trip.spent;
+    const daysTaken = Math.max(0.2, (w.t - trip.startT) / 24);
+    s.stats.profit += profit;
+    s.stats.trips++;
+    m.ledger.unshift({ from: trip.from, to: portId, day: dayOf(w.t), profit: Math.round(profit), expected: Math.round(trip.expected), good: topGood });
+    if (m.ledger.length > 12) m.ledger.pop();
+
+    // --- learning: the route's habit weight follows how the trip actually went
+    const key = trip.from + '>' + trip.to;
+    if (portId === trip.to) {
+      const old = m.routePref[key] ?? 1;
+      let outcome: number;
+      if (trip.spent > 0) outcome = clamp(profit / Math.max(40, Math.abs(trip.expected)), -1, 2);
+      else outcome = 0.5;
+      if (trip.incident) outcome -= 0.6;
+      const target = clamp(0.55 + 0.6 * outcome, 0.4, 2);
+      m.routePref[key] = lerp(old, target, 0.3);
+    } else {
+      // had to run somewhere else: remember the intended run as a bad idea
+      m.routePref[key] = lerp(m.routePref[key] ?? 1, 0.45, 0.35);
+    }
+
+    // crew share & house tithe
+    if (profit > 0) {
+      const tithe = profit * 0.08;
+      s.gold -= tithe;
+      w.factions[s.factionId].treasury += tithe;
+      s.morale = clamp(s.morale + clamp(profit / 900, 0, 0.14), 0, 1);
+    } else {
+      s.morale = clamp(s.morale + clamp(profit / 700, -0.16, 0), 0, 1);
+    }
+
+    // --- records
+    if (units > 0 || trip.spent > 0) {
+      const st = w.stats;
+      const lane = (st.lanes[key] ||= { key, from: trip.from, to: trip.to, trips: 0, value: 0, profit: 0, raids: 0, goods: {} });
+      lane.trips += 1;
+      lane.value += revenue;
+      lane.profit += profit;
+      for (const g of GOOD_IDS) if (trip.goods[g]) lane.goods[g] = (lane.goods[g] ?? 0) + trip.goods[g]!;
+      let lg: GoodId | undefined;
+      let lq = 0;
+      for (const g of GOOD_IDS) if ((lane.goods[g] ?? 0) > lq) { lq = lane.goods[g]!; lg = g; }
+      lane.topGood = lg;
+      st.today.trades++;
+      st.today.tradeValue += revenue;
+      st.totals.trades++;
+      st.totals.tradeValue += revenue;
+      if (!st.today.bestTrip || profit > st.today.bestTrip.profit) st.today.bestTrip = { ship: s.id, profit: Math.round(profit), from: trip.from, to: portId, good: topGood };
+
+      const big = profit > 260 + s.capacity * 2;
+      const bad = profit < -90;
+      emit(w, {
+        type: bad ? 'ev.tradeLoss' : big ? 'ev.tradeBig' : 'ev.trade',
+        tag: 'trade', weight: big || bad ? 2 : 1, ships: [s.id], portId, pos: def.dock, factions: [s.factionId],
+        data: { from: trip.from, good: topGood ?? '', qty: units, profit: Math.round(profit), expected: Math.round(trip.expected), days: Math.round(daysTaken * 10) / 10 },
+      });
+      if (revenue > 0) fx(w, { kind: 'coins', pos: def.dock, portId, shipId: s.id, power: clamp(profit / 400, 0.2, 1.5) });
+      if (trip.expected > 90 && profit < trip.expected * 0.25 && portId === trip.to && !trip.incident) {
+        // the news was stale (or false)
+        const liar = port.planted?.[topGood ?? 'grain'];
+        if (liar && liar !== s.factionId) {
+          shiftRelation(w, s.factionId, liar, -9, 'rel.falseRumor', { port: portId });
+          delete port.planted![topGood ?? 'grain'];
+        }
+      }
+    }
+    m.trip = undefined;
+  }
+
+  shareNews(w, s, port);
+  m.prices[portId] = { day: dayOf(w.t), p: { ...port.price } };
+  port.standing[s.factionId] = clamp((port.standing[s.factionId] ?? 0) + 0.6, -100, 100);
+
+  // --- repairs, hands, guards
+  let rest = range(w, 4, 9);
+  if (s.hull < 82 && s.gold > 60) {
+    const pts = Math.min(100 - s.hull, Math.floor((s.gold - 40) / 2.2));
+    if (pts > 0) {
+      s.hull += pts;
+      s.gold -= pts * 2.2;
+      rest += pts * 0.22;
+    }
+  }
+  while (s.crew < s.maxCrew && s.gold > 120) { s.crew++; s.gold -= 18; }
+  if (s.stats.attacked > 0 && m.ledger[0] && s.gold > 320 && s.arms < 1.1) {
+    // adaptation: a crew that was hit recently spends on guards, the cautious ones first
+    const hitRecently = s.log.slice(-6).some((id) => { const e = w.chronicle.find((x) => x.id === id); return !!e && e.tag === 'piracy' && w.t - e.t < 24 * 6; });
+    if (hitRecently && rand(w) < 0.25 + 0.6 * (1 - tr.bold)) {
+      s.arms = Math.min(1.15, s.arms + 0.14);
+      s.gold -= 95;
+      emit(w, { type: 'ev.hireGuards', tag: 'crew', weight: 1, ships: [s.id], portId, pos: def.dock, data: {} });
+    }
+  }
+  if (s.gold > 1500 && s.capacity < 150 && rand(w) < 0.4) {
+    s.capacity += 12;
+    s.maxCrew += 1;
+    s.gold -= 520;
+    emit(w, { type: 'ev.refit', tag: 'crew', weight: 1, ships: [s.id], portId, pos: def.dock, data: { cap: s.capacity } });
+  }
+  const homeRest = portId === s.homePortId ? 0.1 : 0.04;
+  const feast = port.festivalUntil > w.t ? 0.12 : 0;
+  s.morale = clamp(s.morale + homeRest + feast, 0, 1);
+  s.busyUntil = w.t + rest;
+  s.decision = { t: w.t, key: 'goal.resting', params: { port: portId }, reasons: [{ key: 'why.unloading', weight: 0.2 }], options: [] };
+}
+
+/** a pirate has been spotted closing in: run, hold course or stand? */
+export function merchantThreat(w: World, s: Ship, pirate: Ship, ownStrength: number, theirStrength: number) {
+  if (s.pursuerId === pirate.id) return;
+  s.pursuerId = pirate.id;
+  if (s.merchant?.trip) s.merchant.trip.incident = true;
+  const tr = s.captain.traits;
+  // nearest refuge by sea
+  let refuge = s.destPortId ?? s.homePortId;
+  let refD = Infinity;
+  for (const p of MARKET_PORTS) {
+    if (p.kind === 'haven') continue;
+    const d = dist(p.dock, s.pos);
+    // don't run toward the pirate
+    const toward = (p.dock.x - s.pos.x) * (pirate.pos.x - s.pos.x) + (p.dock.y - s.pos.y) * (pirate.pos.y - s.pos.y);
+    const eff = d * (toward > 0 ? 1.8 : 1);
+    if (eff < refD) { refD = eff; refuge = p.id; }
+  }
+  const ratio = ownStrength / Math.max(1, theirStrength);
+  const sFlee = 40 + (1 - tr.bold) * 40 + (refD < 200 ? 25 : 0) - ratio * 20;
+  const sHold = 20 + tr.bold * 35 + ratio * 30 + (refD > 400 ? 15 : 0);
+  const opts: DecisionOption[] = [
+    { key: 'opt.flee', params: { port: refuge }, score: Math.round(sFlee), parts: { strength: Math.round(ratio * 100), dist: Math.round(refD) }, chosen: false },
+    { key: 'opt.hold', params: { port: s.destPortId ?? '' }, score: Math.round(sHold), parts: { strength: Math.round(ratio * 100), dist: 0 }, chosen: false },
+  ];
+  const flee = sFlee + gauss(w) * 8 > sHold;
+  opts[flee ? 0 : 1].chosen = true;
+  if (flee) {
+    s.state = 'fleeing';
+    s.destPortId = refuge;
+    setPath(s, seaPath(s.pos, refuge));
+    s.decision = {
+      t: w.t, key: 'goal.flee', params: { port: refuge, ship: pirate.id },
+      reasons: [
+        { key: 'why.pursued', params: { ship: pirate.id }, weight: -1 },
+        { key: ratio < 0.7 ? 'why.outgunned' : 'why.cautious', params: { pct: Math.round(ratio * 100) }, weight: -0.6 },
+      ],
+      options: opts,
+    };
+    fx(w, { kind: 'flee', pos: { ...s.pos }, shipId: s.id });
+  } else {
+    s.decision = {
+      t: w.t, key: 'goal.hold', params: { port: s.destPortId ?? '', ship: pirate.id },
+      reasons: [
+        { key: 'why.pursued', params: { ship: pirate.id }, weight: -1 },
+        { key: 'why.standFirm', params: { pct: Math.round(ratio * 100) }, weight: 0.5 },
+      ],
+      options: opts,
+    };
+  }
+}
+
+/** the chase is over without a fight */
+export function merchantShookOff(w: World, s: Ship, pirate: Ship) {
+  s.pursuerId = null;
+  s.stats.escaped++;
+  s.morale = clamp(s.morale + 0.04, 0, 1);
+  const m = s.merchant!;
+  const here = pirate.destWaterId ?? '';
+  if (m && here) m.danger[here] = clamp((m.danger[here] ?? 0.1) + 0.2, 0, 1);
+  emit(w, { type: 'ev.escaped', tag: 'piracy', weight: 1, ships: [s.id, pirate.id], pos: { ...s.pos }, factions: [s.factionId, pirate.factionId], data: {} });
+  if (s.state === 'fleeing' && s.alive) {
+    // carry on to where we were going if it is not much farther than the refuge
+    const want = m.trip?.to;
+    if (want && s.destPortId !== want) {
+      const toWant = pathLength(seaPath(s.pos, want));
+      const toRef = pathLength(seaPath(s.pos, s.destPortId!));
+      if (toWant < toRef * 2.5 || s.captain.traits.bold > 0.6) {
+        s.destPortId = want;
+        setPath(s, seaPath(s.pos, want));
+      }
+    }
+    s.state = 'sailing';
+    s.decision = { t: w.t, key: 'goal.resume', params: { port: s.destPortId ?? '' }, reasons: [{ key: 'why.shookOff', params: { ship: pirate.id }, weight: 0.6 }], options: [] };
+  }
+}
+
+export function stepMerchant(w: World, s: Ship, dt: number) {
+  if (s.state === 'docked') {
+    s.speed = 0;
+    if (w.t >= s.busyUntil) merchantPlan(w, s);
+    return;
+  }
+  if (s.state === 'sailing' || s.state === 'fleeing') {
+    if (!s.destPortId) { s.destPortId = s.homePortId; setPath(s, seaPath(s.pos, s.homePortId)); }
+    if (followPath(w, s, dt)) merchantArrive(w, s, s.destPortId!);
+  }
+}
+
+export type { MerchantMemory };
+export const _waterName = (id: string) => WATER[id]?.name.en ?? id;

@@ -1,0 +1,558 @@
+// ---------------------------------------------------------------------------
+// Little Trade Winds — simulation types.
+// Everything in `World` is plain JSON so the whole world can be saved/loaded.
+// Static definitions (goods, ports, islands, factions, waters) live in ./data.
+// ---------------------------------------------------------------------------
+
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+/** Localised text. The sim never stores sentences, only keys + names like this. */
+export interface LText {
+  en: string;
+  ko: string;
+}
+
+export type GoodId =
+  | 'grain'
+  | 'fish'
+  | 'salt'
+  | 'timber'
+  | 'ore'
+  | 'cloth'
+  | 'tea'
+  | 'wine'
+  | 'spice'
+  | 'glass';
+
+export type GoodClass = 'staple' | 'material' | 'luxury';
+
+export interface GoodDef {
+  id: GoodId;
+  name: LText;
+  basePrice: number;
+  cls: GoodClass;
+  color: string;
+  glyph: string;
+}
+
+export type Biome = 'verdant' | 'golden' | 'rocky' | 'misty' | 'ashen' | 'pale';
+
+export interface IslandDef {
+  id: string;
+  center: Vec2;
+  radius: number;
+  /** peak height in world units (visual only) */
+  height: number;
+  biome: Biome;
+  seed: number;
+  portId?: string;
+}
+
+export type PortKind = 'capital' | 'major' | 'minor' | 'village' | 'haven' | 'lair';
+
+export interface PortDef {
+  id: string;
+  name: LText;
+  epithet: LText;
+  blurb: LText;
+  kind: PortKind;
+  islandId: string;
+  /** direction (radians) from island centre towards the harbour */
+  facing: number;
+  /** where ships moor (in open water just off the coast) */
+  dock: Vec2;
+  /** centre of the town on land */
+  town: Vec2;
+  pop: number;
+  /** units produced per day at effort 1 */
+  produces: Partial<Record<GoodId, number>>;
+  /** relative appetite per good (multiplied by population) */
+  wants: Partial<Record<GoodId, number>>;
+  /** hidden from merchants (pirate lair) */
+  hidden?: boolean;
+  homeFaction?: string;
+}
+
+export interface WaterDef {
+  id: string;
+  name: LText;
+  blurb: LText;
+  center: Vec2;
+}
+
+export type FactionKind = 'merchant' | 'pirate' | 'warden';
+
+export interface FactionDef {
+  id: string;
+  name: LText;
+  motto: LText;
+  blurb: LText;
+  kind: FactionKind;
+  homePortId: string;
+  color: string;
+  accent: string;
+  sail: string;
+  /** trait bias added to captains of this faction (-0.3..0.3) */
+  bias: Partial<Traits>;
+  crews: number;
+}
+
+export interface Traits {
+  /** appetite for risk */
+  bold: number;
+  /** weight on profit above all */
+  greed: number;
+  /** quality of information / haggling / tactics */
+  cunning: number;
+  /** keeps word, loyal to home & house */
+  honor: number;
+  /** urge to try the unfamiliar */
+  wander: number;
+}
+
+export interface Captain {
+  name: LText;
+  title: LText;
+  portraitSeed: number;
+  age: number;
+  traits: Traits;
+}
+
+export type ShipKind = 'merchant' | 'pirate' | 'warden';
+
+export type ShipState =
+  | 'docked'
+  | 'sailing'
+  | 'lurking'
+  | 'hunting'
+  | 'fleeing'
+  | 'patrolling'
+  | 'returning'
+  | 'sunk';
+
+/** One scored option an agent looked at. Rendered by the inspector. */
+export interface DecisionOption {
+  /** i18n key, e.g. 'opt.trade' */
+  key: string;
+  params: Record<string, string | number>;
+  score: number;
+  /** named components of the score, e.g. {profit: 210, risk: -40, habit: 1.2, days: 2.1} */
+  parts: Record<string, number>;
+  chosen: boolean;
+}
+
+export interface Reason {
+  key: string;
+  params?: Record<string, string | number>;
+  /** -1..1 : how much this pushed for(+)/against(-) */
+  weight?: number;
+}
+
+export interface Decision {
+  t: number;
+  /** i18n key for the one-line goal, e.g. 'goal.trade' */
+  key: string;
+  params: Record<string, string | number>;
+  reasons: Reason[];
+  options: DecisionOption[];
+}
+
+export interface PriceNote {
+  /** day the price was observed */
+  day: number;
+  p: Partial<Record<GoodId, number>>;
+}
+
+export interface MerchantMemory {
+  /** learned preference multiplier per destination route "from>to" (0.4..2) */
+  routePref: Record<string, number>;
+  /** believed danger per water (0..1) */
+  danger: Record<string, number>;
+  /** last known prices per port */
+  prices: Record<string, PriceNote>;
+  /** the trip currently under way */
+  trip?: {
+    from: string;
+    to: string;
+    startT: number;
+    expected: number;
+    spent: number;
+    goods: Partial<Record<GoodId, number>>;
+    incident: boolean;
+  };
+  /** last few finished trips, newest first */
+  ledger: { from: string; to: string; day: number; profit: number; expected: number; good?: GoodId }[];
+}
+
+export interface PirateMemory {
+  /** learned richness of each water (gold of loot per day spent there, EMA) */
+  rich: Record<string, number>;
+  /** learned heat (warden trouble) of each water (0..1) */
+  heat: Record<string, number>;
+  /** days spent in the current hunting ground this sortie */
+  sortieStartT: number;
+  sortieLoot: number;
+  lastRaidT: number;
+  raids: { day: number; water: string; victim: string; loot: number; outcome: string }[];
+}
+
+export interface WardenMemory {
+  /** belief of pirate activity per water (0..1) */
+  alarm: Record<string, number>;
+  captures: number;
+}
+
+export interface Ship {
+  id: string;
+  kind: ShipKind;
+  name: LText;
+  factionId: string;
+  captain: Captain;
+  homePortId: string;
+  alive: boolean;
+  bornT: number;
+
+  pos: Vec2;
+  heading: number;
+  /** current speed in world units per hour (for wake / animation) */
+  speed: number;
+  baseSpeed: number;
+
+  hull: number; // 0..100
+  crew: number;
+  maxCrew: number;
+  /** fighting strength per crew member (arms, guards, training) */
+  arms: number;
+  morale: number; // 0..1
+  gold: number;
+  debt: number;
+  capacity: number;
+  cargo: Partial<Record<GoodId, number>>;
+
+  state: ShipState;
+  portId: string | null;
+  destPortId: string | null;
+  destWaterId: string | null;
+  targetShipId: string | null;
+  /** ship id that is currently chasing this one */
+  pursuerId: string | null;
+  path: Vec2[];
+  pathIdx: number;
+  /** time until which the ship stays docked / busy */
+  busyUntil: number;
+  /** generic cooldown (pirates: after raid; merchants: after fleeing) */
+  cooldownUntil: number;
+
+  decision: Decision | null;
+  merchant?: MerchantMemory;
+  pirate?: PirateMemory;
+  warden?: WardenMemory;
+
+  blessedUntil: number;
+  omenUntil: number;
+  insightUntil: number;
+  /** grudges, debts of gratitude — things this crew remembers about others */
+  ties: { ship: string; kind: 'grudge' | 'thanks' | 'fear'; day: number }[];
+  /** when a chase / patrol / lurk phase began */
+  phaseT: number;
+  /** cumulative storm damage taken in the current storm (for one event per storm) */
+  stormHurt: number;
+
+  stats: {
+    profit: number;
+    trips: number;
+    raidsWon: number;
+    raidsLost: number;
+    loot: number;
+    lost: number;
+    attacked: number;
+    escaped: number;
+    captures: number;
+    /** end-of-day net worth, last 40 days */
+    worth: number[];
+  };
+  /** ids into world.chronicle, newest last (capped) */
+  log: number[];
+}
+
+export interface PortState {
+  id: string;
+  pop: number;
+  prosperity: number; // 0..1
+  unrest: number; // 0..1
+  /** permanent investment level (player + natural growth) */
+  works: number;
+  stock: Record<GoodId, number>;
+  price: Record<GoodId, number>;
+  /** adaptive effort multiplier per produced good (0.5..1.6) */
+  effort: Partial<Record<GoodId, number>>;
+  /** adaptive appetite multiplier per good (0.6..1.5) */
+  appetite: Record<GoodId, number>;
+  /** how many days of needs are covered, per good (cached) */
+  cover: Record<GoodId, number>;
+  tariff: number;
+  treasury: number;
+  /** harbour talk: freshest prices heard from visiting ships + danger gossip */
+  news: {
+    prices: Record<string, PriceNote>;
+    danger: Record<string, number>;
+  };
+  /** standing of each faction here (-100..100) */
+  standing: Record<string, number>;
+  festivalUntil: number;
+  /** who last sold each good here (for undercutting rivalries) */
+  lastSale?: Partial<Record<GoodId, { f: string; t: number }>>;
+  /** false rumours planted about this port: good -> faction that lied */
+  planted?: Partial<Record<GoodId, string>>;
+  history: {
+    price: Record<GoodId, number[]>;
+    pop: number[];
+    prosperity: number[];
+    unrest: number[];
+    /** value traded per day */
+    trade: number[];
+  };
+  /** today's running trade value */
+  tradeToday: number;
+  visitsToday: number;
+  log: number[];
+}
+
+export interface WaterState {
+  id: string;
+  /** objective recent danger 0..1 (EMA of incidents) */
+  danger: number;
+  incidents: number;
+  /** recent incidents per day, last 30 days */
+  history: number[];
+  incidentsToday: number;
+  fairWindUntil: number;
+  illWindUntil: number;
+  wardUntil: number;
+  log: number[];
+}
+
+export interface FactionState {
+  id: string;
+  /** shared treasury (commissions new crews, bails out) */
+  treasury: number;
+  /** relations to other factions -100..100 */
+  relations: Record<string, number>;
+  /** recent causes of relation change, newest first */
+  relationNotes: { other: string; day: number; delta: number; key: string; params?: Record<string, string | number> }[];
+  /** total wealth history (daily, last 40) */
+  worth: number[];
+  /** time when a replacement crew will be commissioned (0 = none) */
+  respawnAt: number[];
+  log: number[];
+}
+
+export type WeatherKind = 'rain' | 'storm' | 'fog';
+
+export interface WeatherCell {
+  id: number;
+  kind: WeatherKind;
+  name?: LText;
+  pos: Vec2;
+  vel: Vec2;
+  radius: number;
+  /** 0..1 */
+  intensity: number;
+  bornT: number;
+  dieT: number;
+}
+
+export type Season = 0 | 1 | 2 | 3;
+
+export type IncidentKind =
+  | 'festival'
+  | 'blight'
+  | 'bounty'
+  | 'unrest'
+  | 'shortage'
+  | 'rumor'
+  | 'dispute'
+  | 'feud'
+  | 'boom';
+
+export interface Incident {
+  id: number;
+  kind: IncidentKind;
+  portId?: string;
+  waterId?: string;
+  good?: GoodId;
+  factionA?: string;
+  factionB?: string;
+  startT: number;
+  endT: number;
+  /** generic strength 0..1 */
+  power: number;
+  /** rumor: is it actually true? */
+  truth?: boolean;
+}
+
+export type EventTag =
+  | 'trade'
+  | 'piracy'
+  | 'weather'
+  | 'port'
+  | 'crew'
+  | 'faction'
+  | 'player'
+  | 'world';
+
+export interface ChronicleEvent {
+  id: number;
+  t: number;
+  /** i18n key: 'ev.<type>' */
+  type: string;
+  tag: EventTag;
+  /** 1 = routine, 2 = notable, 3 = major */
+  weight: 1 | 2 | 3;
+  ships?: string[];
+  portId?: string;
+  waterId?: string;
+  factions?: string[];
+  pos?: Vec2;
+  /** template parameters (names are resolved by the UI from ids) */
+  data: Record<string, string | number>;
+}
+
+export type FxKind =
+  | 'trade'
+  | 'coins'
+  | 'combat'
+  | 'sink'
+  | 'bless'
+  | 'curse'
+  | 'invest'
+  | 'festival'
+  | 'lightning'
+  | 'spawn'
+  | 'flee'
+  | 'capture';
+
+/** transient, not saved; drained by the renderer every frame */
+export interface FxEvent {
+  kind: FxKind;
+  pos: Vec2;
+  shipId?: string;
+  portId?: string;
+  power?: number;
+}
+
+export interface PetitionChoice {
+  key: string;
+  cost: number;
+}
+
+export interface Petition {
+  id: number;
+  /** i18n key: 'pet.<type>' */
+  type: string;
+  portId?: string;
+  shipId?: string;
+  waterId?: string;
+  good?: GoodId;
+  data: Record<string, string | number>;
+  choices: PetitionChoice[];
+  bornT: number;
+  expiresT: number;
+}
+
+export interface LaneStat {
+  /** "from>to" */
+  key: string;
+  from: string;
+  to: string;
+  /** exponentially decayed counts */
+  trips: number;
+  value: number;
+  profit: number;
+  raids: number;
+  topGood?: GoodId;
+  goods: Partial<Record<GoodId, number>>;
+}
+
+export interface DaySummary {
+  day: number;
+  trades: number;
+  tradeValue: number;
+  raids: number;
+  raidLoot: number;
+  sunk: number;
+  storms: number;
+  /** best single trip profit of the day */
+  bestTrip?: { ship: string; profit: number; from: string; to: string; good?: GoodId };
+  /** worst loss */
+  worstLoss?: { ship: string; loss: number; water?: string };
+  /** ids of the weight>=2 events of the day */
+  headlines: number[];
+  avgPrice: Partial<Record<GoodId, number>>;
+  merchantWorth: number;
+  pirateWorth: number;
+  pop: number;
+}
+
+export interface Stats {
+  lanes: Record<string, LaneStat>;
+  days: DaySummary[];
+  today: DaySummary;
+  /** world average price per good, daily, last 60 */
+  priceHistory: Record<GoodId, number[]>;
+  totals: {
+    trades: number;
+    tradeValue: number;
+    raids: number;
+    sunk: number;
+    captures: number;
+  };
+}
+
+export interface Player {
+  favor: number;
+  favorMax: number;
+  spent: number;
+  deeds: number;
+}
+
+export interface World {
+  version: number;
+  seed: number;
+  rng: number;
+  /** hours since the start of the chronicle */
+  t: number;
+  nextId: number;
+
+  ports: Record<string, PortState>;
+  ships: Ship[];
+  /** ships that are gone (sunk / retired / captured) kept for history */
+  graveyard: { id: string; name: LText; captain: LText; factionId: string; kind: ShipKind; day: number; fate: string }[];
+  factions: Record<string, FactionState>;
+  waters: Record<string, WaterState>;
+
+  wind: { dir: number; speed: number; targetDir: number };
+  cells: WeatherCell[];
+  /** 0..1 general cloudiness of the whole sky */
+  overcast: number;
+
+  incidents: Incident[];
+  chronicle: ChronicleEvent[];
+  petitions: Petition[];
+  stats: Stats;
+  player: Player;
+
+  /** transient */
+  fx: FxEvent[];
+}
+
+/** Target the player has selected / is hovering. */
+export type Selection =
+  | { kind: 'ship'; id: string }
+  | { kind: 'port'; id: string }
+  | { kind: 'water'; id: string }
+  | { kind: 'faction'; id: string }
+  | null;
