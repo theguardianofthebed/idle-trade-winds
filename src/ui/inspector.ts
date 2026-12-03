@@ -258,7 +258,7 @@ function portInspector(w: World, id: string): string {
     return out;
   }
 
-  out += blk(t('insp.status'), `<div class="stats">
+  out += blk(t('port.state'), `<div class="stats">
       <div class="stat"><span>${t('port.pop')}</span><b>${fmt(Math.round(port.pop * 100))}</b></div>
       <div class="stat"><span>${t('port.works')}</span><b>${port.works.toFixed(1)}</b></div>
       <div class="stat"><span>${t('port.tariff')}</span><b>${Math.round(port.tariff * 100)}%</b></div>

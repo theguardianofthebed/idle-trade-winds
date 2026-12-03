@@ -209,6 +209,7 @@ export const en: Record<string, string> = {
   'port.pop': 'Souls',
   'port.prosperity': 'Prosperity',
   'port.unrest': 'Unrest',
+  'port.state': 'The town',
   'port.works': 'Works',
   'port.tariff': 'Tariff',
   'port.market': 'Market',

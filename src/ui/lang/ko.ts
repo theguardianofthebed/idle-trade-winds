@@ -205,6 +205,7 @@ export const ko: Record<string, string> = {
   'port.pop': '주민',
   'port.prosperity': '번영',
   'port.unrest': '불안',
+  'port.state': '마을 형편',
   'port.works': '항만 시설',
   'port.tariff': '관세',
   'port.market': '시장',
