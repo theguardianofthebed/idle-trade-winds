@@ -3,10 +3,11 @@ import { CONS_BASE, PROD_BASE, refreshPrices, targetStock } from './economy';
 import {
   FACTION, FACTIONS, FAMILY_NAMES, GIVEN_NAMES, GOOD_IDS, MARKET_PORTS, PIRATE_EPITHETS, PORT, PORTS, SHIP_ADJ, SHIP_NOUN, WATERS,
 } from './data';
+import { RANK_CAP, RANK_OF_KIND } from './growth';
 import { clamp, gauss, irange, pick, rand, range } from './rng';
 import type { Captain, DaySummary, GoodId, LText, PortState, Ship, ShipKind, Traits, World } from './types';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export function emptyDay(day: number): DaySummary {
   return { day, trades: 0, tradeValue: 0, raids: 0, raidLoot: 0, sunk: 0, storms: 0, headlines: [], avgPrice: {}, merchantWorth: 0, pirateWorth: 0, pop: 0 };
@@ -24,6 +25,11 @@ function makePort(w: World, id: string): PortState {
     prosperity: def.kind === 'capital' ? 0.7 : def.kind === 'major' ? 0.6 : 0.5,
     unrest: def.kind === 'haven' ? 0.2 : 0.05,
     works: 0,
+    rank: RANK_OF_KIND[def.kind],
+    rank0: RANK_OF_KIND[def.kind],
+    rise: 0,
+    land: def.hidden ? 1 : clamp(1 + gauss(w) * 0.15, 0.7, 1.35),
+    crafts: {},
     stock: goodRecord((g) => {
       const t = targetStock(id, g);
       const surplus = PROD_BASE[id][g] - CONS_BASE[id][g];
@@ -188,6 +194,14 @@ export function createWorld(seed = 20261203): World {
     fx: [],
   };
   for (const p of PORTS) w.ports[p.id] = makePort(w, p.id);
+  // every world begins with two harbours already on the rise (a different pair each time),
+  // so that the first change of rank comes within the first season or two
+  for (const kind of ['village', 'minor'] as const) {
+    const lucky = w.ports[pick(w, MARKET_PORTS.filter((p) => p.kind === kind)).id];
+    lucky.pop = RANK_CAP[lucky.rank] * 0.86;
+    lucky.works = lucky.rank + 0.6;
+    lucky.land = clamp(lucky.land + 0.12, 0.7, 1.35);
+  }
   for (const wd of WATERS) {
     w.waters[wd.id] = { id: wd.id, danger: wd.id === 'ashen' || wd.id === 'bellsound' ? 0.3 : 0.05, incidents: 0, history: [], incidentsToday: 0, fairWindUntil: 0, illWindUntil: 0, wardUntil: 0, log: [] };
   }
@@ -204,7 +218,7 @@ export function createWorld(seed = 20261203): World {
       relations[o.id] = r;
     }
     // old stories: the Compact and the Circle have never liked each other; the Gulls tolerate the Circle's coin
-    w.factions[f.id] = { id: f.id, treasury: f.kind === 'merchant' ? 1400 : 600, relations, relationNotes: [], worth: [], respawnAt: [], log: [] };
+    w.factions[f.id] = { id: f.id, treasury: f.kind === 'merchant' ? 1400 : 600, relations, relationNotes: [], worth: [], respawnAt: [], charter: 0, log: [] };
   }
   const setRel = (a: string, b: string, v: number) => { w.factions[a].relations[b] = v; w.factions[b].relations[a] = v; };
   setRel('compact', 'saffron', -18);

@@ -1,6 +1,7 @@
 // Daily life aboard: wages, morale, desertion, mutiny, bankruptcy, new crews.
 import { bury, emit, forgetShip, fx } from './chronicle';
-import { FACTION, FACTIONS, PORT, WATERS } from './data';
+import { FACTION, FACTIONS, MARKET_PORTS, PORT, WATERS } from './data';
+import { CHARTER_MAX } from './growth';
 import { seaPath } from './nav';
 import { chance, clamp, irange, range } from './rng';
 import { setPath } from './sailing';
@@ -116,18 +117,25 @@ export function dailyCrews(w: World) {
   }
 
   // --- houses and bands commission replacements
+  const merchantsAlive = w.ships.filter((s) => s.alive && s.kind === 'merchant').length;
   for (const f of FACTIONS) {
     const fs = w.factions[f.id];
-    const alive = w.ships.filter((s) => s.alive && s.factionId === f.id).length;
+    let alive = w.ships.filter((s) => s.alive && s.factionId === f.id).length;
+    // how many ships this house or band may keep: its founding fleet, plus what it has earned since.
+    // Pirates multiply when there is more to prey on.
+    const allowed = f.crews + (f.kind === 'merchant' ? fs.charter : f.kind === 'pirate' ? Math.floor(Math.max(0, merchantsAlive - 18) / 5) : 0);
+    // a house with a charter it has not yet filled lays down a new hull
+    if (f.kind === 'merchant' && alive + fs.respawnAt.length < allowed) fs.respawnAt.push(w.t + 24 * range(w, 3, 8));
     fs.respawnAt = fs.respawnAt.filter((at) => {
       if (w.t < at) return true;
       const cost = f.kind === 'merchant' ? 450 : 0;
-      if (alive >= f.crews + (f.kind === 'warden' ? 0 : 2)) return false; // enough hands already (e.g. defectors joined)
+      if (alive >= allowed + (f.kind === 'warden' ? 0 : 2)) return false; // enough hands already (e.g. defectors joined)
       if (fs.treasury < cost) return true; // wait until the house can afford it
       fs.treasury -= cost;
       const homes = f.id === 'lowwater' ? ['lanthe', 'brinemoor', 'mistral', 'wren'] : [f.homePortId];
       const s = makeShip(w, f.id, homes[irange(w, 0, homes.length - 1)]);
       w.ships.push(s);
+      alive++;
       emit(w, { type: f.kind === 'pirate' ? 'ev.newPirates' : 'ev.newCrew', tag: 'crew', weight: 2, ships: [s.id], portId: s.homePortId, factions: [f.id], pos: PORT[s.homePortId].dock, data: {} });
       fx(w, { kind: 'spawn', pos: PORT[s.homePortId].dock, shipId: s.id });
       return false;
@@ -145,6 +153,18 @@ export function dailyCrews(w: World) {
         w.ships.push(s);
         emit(w, { type: 'ev.newCutter', tag: 'faction', weight: 2, ships: [s.id], portId: s.homePortId, factions: ['wardens'], pos: PORT[s.homePortId].dock, data: { n: cutters.length + 1 } });
         fx(w, { kind: 'spawn', pos: PORT[s.homePortId].dock, shipId: s.id });
+      } else if (fs.treasury > 8000 && chance(w, 0.15)) {
+        // the crown's surplus goes back into the harbours: a grant of works for the town that has the least
+        const poor = MARKET_PORTS.filter((p) => p.kind !== 'haven' && w.ports[p.id].works < 5)
+          .sort((a, b) => w.ports[a.id].works - w.ports[b.id].works || w.ports[a.id].prosperity - w.ports[b.id].prosperity)[0];
+        if (poor) {
+          fs.treasury -= 4000;
+          const port = w.ports[poor.id];
+          port.works = Math.min(5, port.works + 0.5);
+          port.prosperity = clamp(port.prosperity + 0.04, 0, 1);
+          emit(w, { type: 'ev.crownGrant', tag: 'faction', weight: 2, portId: poor.id, factions: ['wardens'], pos: poor.dock, data: {} });
+          fx(w, { kind: 'invest', pos: poor.town, portId: poor.id });
+        } else fs.treasury = Math.min(fs.treasury, 12000);
       } else if (fear < 0.06 && cutters.length > 3 && chance(w, 0.08)) {
         const s = cutters.find((x) => x.state === 'docked');
         if (s) {
@@ -158,11 +178,17 @@ export function dailyCrews(w: World) {
       const home = w.ports[f.homePortId];
       if (home.works < 5 && chance(w, 0.25)) {
         fs.treasury -= 3000;
-        home.works += 0.5;
+        home.works = Math.min(5, home.works + 0.5);
         home.prosperity = clamp(home.prosperity + 0.05, 0, 1);
         emit(w, { type: 'ev.houseWorks', tag: 'faction', weight: 2, portId: home.id, factions: [f.id], pos: PORT[home.id].dock, data: {} });
         fx(w, { kind: 'invest', pos: PORT[home.id].town, portId: home.id });
-      } else if (fs.treasury > 9000) {
+      } else if (fs.charter < 2 && fs.treasury > 8000 * (fs.charter + 1) + 3000 && chance(w, 0.04)) {
+        // or on its own fleet: a rich house can buy the right to keep one or two more ships
+        // (beyond that, only the growth of its home harbour earns a charter)
+        fs.treasury -= 8000 * (fs.charter + 1);
+        fs.charter++;
+        emit(w, { type: 'ev.charter', tag: 'faction', weight: 2, portId: f.homePortId, factions: [f.id], pos: PORT[f.homePortId].dock, data: { n: f.crews + fs.charter } });
+      } else if (fs.treasury > 26000) {
         // or simply on feasts, dowries and marble
         fs.treasury *= 0.97;
       }

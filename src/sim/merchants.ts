@@ -455,7 +455,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   if (s.gold > 3200 && portId === s.homePortId && port.works < 5) {
     // a rich captain gives back: endowing the home harbour is how wealth re-enters the towns
     s.gold -= 1600;
-    port.works += 0.34;
+    port.works += 0.25;
     port.prosperity = clamp(port.prosperity + 0.05, 0, 1);
     port.standing[s.factionId] = clamp((port.standing[s.factionId] ?? 0) + 8, -100, 100);
     emit(w, { type: 'ev.endow', tag: 'port', weight: 2, ships: [s.id], portId, pos: def.dock, factions: [s.factionId], data: { gold: 1600 } });

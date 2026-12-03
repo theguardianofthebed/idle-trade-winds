@@ -8,7 +8,7 @@ import type { ChronicleEvent, DaySummary, Ship, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, clock, dayLabel, ent, esc, eventHtml, fmt, t, tx } from './i18n';
-import { dangerLevel, findEvent, portStatusChips, relLevel } from './inspector';
+import { dangerLevel, findEvent, portStatusChips, rankLabel, relLevel } from './inspector';
 import { crestSvg } from './portrait';
 
 export type AlmTab = 'glance' | 'trade' | 'crews' | 'waters' | 'houses' | 'ports' | 'chronicle';
@@ -353,7 +353,7 @@ function portsTab(w: World): string {
   const rows = MARKET_PORTS.map((p) => {
     const st = w.ports[p.id];
     const n = portNeeds(st);
-    return `<tr><td>${ent('port', p.id)}<small class="cap">${t('portkind.' + p.kind)}</small></td><td class="num">${fmt(Math.round(st.pop * 100))}</td><td class="wide">${meter(st.prosperity, 'gold')}</td><td class="wide">${meter(st.unrest, st.unrest > 0.5 ? 'bad' : 'warn')}</td><td class="goods">${n.scarce.slice(0, 3).map((g) => goodIcon(g)).join('') || '—'}</td><td class="goods">${n.plenty.slice(0, 3).map((g) => goodIcon(g)).join('') || '—'}</td><td class="num">${fmt(avg(st.history.trade.slice(-7)))}</td><td>${spark(st.history.prosperity.length > 1 ? st.history.prosperity : [0, 0], 70, 18, 'var(--gold)', false)}</td><td class="status">${portStatusChips(w, p.id)}</td></tr>`;
+    return `<tr><td>${ent('port', p.id)}<small class="cap">${rankLabel(st.rank, p.kind)}${st.rank > st.rank0 ? ' ▲' : st.rank < st.rank0 ? ' ▼' : ''}</small></td><td class="num">${fmt(Math.round(st.pop * 100))}</td><td class="wide">${meter(st.prosperity, 'gold')}</td><td class="wide">${meter(st.unrest, st.unrest > 0.5 ? 'bad' : 'warn')}</td><td class="goods">${n.scarce.slice(0, 3).map((g) => goodIcon(g)).join('') || '—'}</td><td class="goods">${n.plenty.slice(0, 3).map((g) => goodIcon(g)).join('') || '—'}</td><td class="num">${fmt(avg(st.history.trade.slice(-7)))}</td><td>${spark(st.history.prosperity.length > 1 ? st.history.prosperity : [0, 0], 70, 18, 'var(--gold)', false)}</td><td class="status">${portStatusChips(w, p.id)}</td></tr>`;
   }).join('');
   return `<section class="card"><table class="tbl ports-tbl"><thead><tr><th>${t('alm.col.port')}</th><th class="num">${t('alm.col.pop')}</th><th>${t('alm.col.pros')}</th><th>${t('alm.col.unrest')}</th><th>${t('alm.col.needs')}</th><th>${t('alm.col.offers')}</th><th class="num">${t('alm.col.trade')}</th><th>${t('alm.col.trend')}</th><th>${t('alm.col.status')}</th></tr></thead><tbody>${rows}</tbody></table></section>`;
 }

@@ -4,6 +4,9 @@
 import { emit } from './chronicle';
 import { DAYS_PER_SEASON, GOOD, GOOD_IDS, GOODS, MARKET_PORTS, PORT } from './data';
 import { clamp, lerp, rand } from './rng';
+
+/** how many people a harbour of each rank can hold (kept here, next to the growth rule that uses it; growth.ts re-exports it) */
+export const RANK_CAP = [10, 22, 44, 80, 130, 190];
 import type { GoodId, PortState, World } from './types';
 
 /** daily consumption per port/good at appetite 1, balanced to ~world production */
@@ -64,10 +67,17 @@ export function incidentFactor(w: World, portId: string, g: GoodId): number {
   return f;
 }
 
+/** what a harbour can make of a good per day before effort and season: its founding trades plus workshops opened since */
+export function makes(port: PortState, g: GoodId): number {
+  return PROD_BASE[port.id][g] + (port.crafts[g] ?? 0);
+}
+
 export function prodRate(w: World, port: PortState, g: GoodId): number {
-  const base = PROD_BASE[port.id][g];
+  const base = makes(port, g);
   if (!base) return 0;
-  return base * (port.effort[g] ?? 1) * seasonFactor(g, w.t) * incidentFactor(w, port.id, g) * (1 + port.works * 0.12) * (0.82 + 0.36 * port.prosperity);
+  // a harbour that has risen in rank has more hands at work (see growth.ts)
+  const hands = clamp(1 + 0.16 * (port.rank - port.rank0), 0.76, 1.8);
+  return base * hands * port.land * (port.effort[g] ?? 1) * seasonFactor(g, w.t) * incidentFactor(w, port.id, g) * (1 + port.works * 0.12) * (0.82 + 0.36 * port.prosperity);
 }
 
 export function consRate(w: World, port: PortState, g: GoodId): number {
@@ -127,9 +137,18 @@ export function sellValue(portId: string, g: GoodId, stock: number, qty: number)
   return val * (1 - SPREAD);
 }
 
+/**
+ * A harbour with a full chest asks less of visiting ships (down to 40% of its usual dues),
+ * which draws more trade: wealth feeds traffic instead of piling up.
+ */
+export function duesFactor(port: PortState): number {
+  const rich = clamp(port.treasury / (4000 + PORT[port.id].pop * 250), 0, 1);
+  return 1 - 0.6 * rich;
+}
+
 export function tariffFor(port: PortState, factionId: string): number {
   const st = port.standing[factionId] ?? 0;
-  return clamp(port.tariff - st * 0.0006, 0, 0.3);
+  return clamp(port.tariff * duesFactor(port) - st * 0.0006, 0, 0.3);
 }
 
 /** continuous production / consumption; called every game hour */
@@ -171,7 +190,7 @@ export function dailyPort(w: World, port: PortState) {
     }
 
     // --- settlements learn: effort follows price, appetite follows price & wealth
-    if (PROD_BASE[port.id][g] > 0) {
+    if (makes(port, g) > 0) {
       // work harder when the warehouses are being emptied, ease off when they overflow
       const ratio = port.stock[g] / targetStock(port.id, g);
       const signal = clamp(1.75 - 0.6 * ratio, 0.6, 1.5);
@@ -195,12 +214,15 @@ export function dailyPort(w: World, port: PortState) {
   // people drift toward prosperous, fed towns
   // ...but a town can only grow as far as its larder allows: growth slows as it fills up,
   // and hungry or restless towns lose people until the ships can feed those who stay
-  const size = port.pop / def.pop;
-  const room = clamp((1.7 - size) / 0.5, 0, 1);
-  const growth = Math.max(0, port.prosperity - 0.45) * 0.004 * room - Math.max(0, 0.45 - port.prosperity) * 0.004 - hunger * hunger * 0.02 - port.unrest * 0.003;
-  port.pop = clamp(port.pop * (1 + growth), def.pop * 0.6, def.pop * 1.7);
+  // ...and as far as its rank allows: a village cannot hold a city's people until it has become a town (growth.ts)
+  const cap = RANK_CAP[port.rank];
+  const room = clamp((cap - port.pop) / (cap * 0.25), 0, 1);
+  const growth = Math.max(0, port.prosperity - 0.45) * 0.007 * room - Math.max(0, 0.45 - port.prosperity) * 0.004 - hunger * hunger * 0.02 - port.unrest * 0.003;
+  // a town that has lost its rank empties gradually, not overnight
+  if (port.pop > cap) port.pop = Math.max(cap, port.pop * 0.99);
+  else port.pop = clamp(port.pop * (1 + growth), Math.min(def.pop * 0.6, cap), cap);
 
-  port.treasury += port.tradeToday * port.tariff;
+  port.treasury += port.tradeToday * port.tariff * duesFactor(port);
 
   for (const g of GOOD_IDS) push(port.history.price[g], port.price[g], 60);
   push(port.history.pop, port.pop, 60);
@@ -225,7 +247,7 @@ export function dailyPort(w: World, port: PortState) {
 export function portNeeds(port: PortState): { scarce: GoodId[]; plenty: GoodId[] } {
   const rel = GOODS.map((g) => ({ g: g.id, r: port.price[g.id] / g.basePrice }));
   const scarce = rel.filter((x) => x.r > 1.35 && CONS_BASE[port.id][x.g] > 0.3).sort((a, b) => b.r - a.r).slice(0, 3).map((x) => x.g);
-  const plenty = rel.filter((x) => x.r < 0.75 && PROD_BASE[port.id][x.g] > 0).sort((a, b) => a.r - b.r).slice(0, 3).map((x) => x.g);
+  const plenty = rel.filter((x) => x.r < 0.75 && makes(port, x.g) > 0).sort((a, b) => a.r - b.r).slice(0, 3).map((x) => x.g);
   return { scarce, plenty };
 }
 

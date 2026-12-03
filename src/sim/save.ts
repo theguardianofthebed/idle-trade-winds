@@ -1,15 +1,38 @@
 // Save / load: the world is plain JSON.
 import { SAVE_VERSION } from './world';
+import { PORT } from './data';
+import { RANK_CAP, RANK_OF_KIND } from './growth';
 import type { World } from './types';
 
 export function serialize(w: World): string {
   return JSON.stringify({ ...w, fx: [] });
 }
 
+/** version 3 → 4: harbours gained ranks and workshops, houses gained charters. An old world keeps everything else. */
+function upgradeFrom3(w: World) {
+  for (const p of Object.values(w.ports)) {
+    const def = PORT[p.id];
+    if (!def) continue;
+    const start = RANK_OF_KIND[def.kind];
+    // a town that had already outgrown its founding rank under the old rules starts one rank up
+    let rank = start;
+    while (rank < RANK_CAP.length - 1 && p.pop > RANK_CAP[rank]) rank++;
+    p.rank = rank;
+    p.rank0 = start;
+    p.rise = 0;
+    p.land = 1;
+    p.crafts = {};
+  }
+  for (const f of Object.values(w.factions)) f.charter = 0;
+  w.version = 4;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
-    if (!w || w.version !== SAVE_VERSION || !Array.isArray(w.ships)) return null;
+    if (!w || !Array.isArray(w.ships)) return null;
+    if (w.version === 3) upgradeFrom3(w);
+    if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     return w;
   } catch {

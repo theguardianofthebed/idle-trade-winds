@@ -58,6 +58,8 @@ export function piratePlan(w: World, s: Ship) {
   const pickI = weighted(w, weights);
   const chosen = opts[pickI];
   chosen.chosen = true;
+  const shownOpts = [...opts].sort((x, y) => y.score - x.score).slice(0, 5);
+  if (!shownOpts.includes(chosen)) shownOpts[shownOpts.length - 1] = chosen;
   opts.sort((a, b) => b.u - a.u);
   const best = opts[0];
   s.destWaterId = chosen.water;
@@ -76,7 +78,8 @@ export function piratePlan(w: World, s: Ship) {
   if (chosen !== best) reasons.push({ key: 'why.gamble', params: { water: best.water }, weight: 0.2 });
   s.decision = {
     t: w.t, key: 'goal.hunt', params: { water: chosen.water }, reasons,
-    options: opts.slice(0, 5).map(({ key, params, score, parts, chosen }) => ({ key, params, score, parts, chosen })),
+    // show the five best-looking waters, and always the one actually chosen (a gamble may fall outside them)
+    options: shownOpts.map(({ key, params, score, parts, chosen }) => ({ key, params, score, parts, chosen })),
   };
 }
 

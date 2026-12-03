@@ -1,11 +1,12 @@
 // The agent inspector: who they are, what they are doing, and why.
 import { FACTION, FACTIONS, GOOD, GOODS, GOOD_IDS, PORT, WATER, WATERS, waterAt } from '../sim/data';
-import { CONS_BASE, PROD_BASE, consRate, portNeeds, prodRate, tariffFor } from '../sim/economy';
+import { CONS_BASE, consRate, makes, portNeeds, prodRate, tariffFor } from '../sim/economy';
+import { RANK_MAX, rankOutlook, riseDays, seatFor } from '../sim/growth';
 import { portPathWaters } from '../sim/nav';
 import { DEEDS, canDeed, type DeedId } from '../sim/player';
 import { weatherAt } from '../sim/sailing';
 import { cargoUnits, netWorth } from '../sim/world';
-import type { ChronicleEvent, Decision, GoodId, Selection, Ship, Traits, World } from '../sim/types';
+import type { ChronicleEvent, Decision, GoodId, PortState, Selection, Ship, Traits, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, dayLabel, ent, esc, eventHtml, fmt, goodChip, t, tx } from './i18n';
@@ -232,6 +233,42 @@ export function portStatusChips(w: World, portId: string): string {
   return chips.length ? chips.join('') : `<span class="flag calm">${t('port.status.calm')}</span>`;
 }
 
+/** "Town", or "Great city · capital" for the harbours with a special standing */
+export function rankLabel(rank: number, kind: string): string {
+  return t('rank.' + rank) + (kind === 'capital' || kind === 'haven' ? ' · ' + t('portkind.' + kind) : '');
+}
+
+/**
+ * Where a harbour stands and what it still lacks to rise: the rule laid open, so the
+ * watcher can see which deed would tip it (raise works, send food, calm the sea lanes).
+ */
+function growthHtml(w: World, port: PortState): string {
+  const o = rankOutlook(port);
+  const top = o.rank >= RANK_MAX;
+  const row = (ok: boolean, label: string, val: string) => `<li class="${ok ? 'ok' : 'no'}"><i>${ok ? '✓' : '·'}</i><span>${label}</span><b>${val}</b></li>`;
+  let out = `<p class="growth-now">${t('port.growth.now', { rank: t('rank.' + o.rank) })}${top ? '' : ' ' + t('port.growth.next', { rank: t('rank.' + (o.rank + 1)) })}</p>`;
+  if (!top) {
+    out += `<ul class="checks">
+      ${row(o.full, t('port.growth.pop'), `${fmt(Math.round(port.pop * 100))} / ${fmt(Math.round(o.needPop * 100))}`)}
+      ${row(o.well, t('port.growth.well'), `${Math.round(port.prosperity * 100)} · ${Math.round(port.unrest * 100)}`)}
+      ${row(o.built, t('port.growth.works'), `${port.works.toFixed(1)} / ${o.needWorks.toFixed(1)}`)}
+      ${row(o.busy, t('port.growth.trade'), `${fmt(Math.round(o.trade))} / ${fmt(o.needTrade)}`)}
+    </ul>`;
+    const ready = o.full && o.well && o.built && o.busy;
+    if (ready) {
+      const seat = seatFor(w, port);
+      if (port.rise >= 1 && !seat.free) out += `<p class="note">${seat.rival ? tx('port.growth.rival', { rival: seat.rival.id, rank: t('rank.' + (o.rank + 1)) }) : t('port.growth.noSeat', { rank: t('rank.' + (o.rank + 1)) })}</p>`;
+      else out += `<div class="bar-row"><span>${t('port.growth.rising')}</span>${meter(Math.max(0, port.rise), 'gold')}<b>${t('port.growth.days', { n: Math.max(1, Math.ceil((1 - Math.max(0, port.rise)) * riseDays(o.rank))) })}</b></div>`;
+    }
+  }
+  if (o.sinking) out += `<div class="bar-row"><span>${t('port.growth.sinking')}</span>${meter(Math.max(0, -port.rise), 'bad')}<b></b></div>`;
+  const crafts = Object.keys(port.crafts) as GoodId[];
+  if (crafts.length) out += `<p class="growth-line"><span>${t('port.growth.crafts')}</span> ${crafts.map((g) => goodChip(g)).join(' ')}</p>`;
+  const land = port.land > 1.12 ? 'rich' : port.land < 0.9 ? 'lean' : 'fair';
+  out += `<p class="growth-line"><span>${t('port.growth.land')}</span> <b class="land-${land}">${t('port.growth.land.' + land)}</b></p>`;
+  return out;
+}
+
 function portInspector(w: World, id: string): string {
   const def = PORT[id];
   const port = w.ports[id];
@@ -239,7 +276,7 @@ function portInspector(w: World, id: string): string {
   let out = `<header class="insp-head" style="--fc:${col}">
     <div class="insp-portrait">${portEmblem(def.kind, col, 84)}</div>
     <div class="insp-id">
-      <div class="kicker">${t('portkind.' + def.kind)}${def.homeFaction ? ' · ' + ent('faction', def.homeFaction) : ''}</div>
+      <div class="kicker">${def.hidden ? t('portkind.' + def.kind) : rankLabel(port.rank, def.kind)}${def.homeFaction ? ' · ' + ent('faction', def.homeFaction) : ''}</div>
       <h2>${esc(L(def.name))}</h2>
       <div class="sub"><i>${esc(L(def.epithet))}</i></div>
     </div>
@@ -269,6 +306,7 @@ function portInspector(w: World, id: string): string {
     <div class="spark-row">${spark(port.history.prosperity, 250, 30, col)}</div>`);
 
   out += blk(t('insp.deeds'), `<div class="deeds">${(['invest', 'relief', 'festival'] as DeedId[]).map((d) => deedBtn(w, d, id)).join('')}</div>`, 'blk-deeds');
+  out += blk(t('port.growth'), growthHtml(w, port));
 
   // --- why
   const needs = portNeeds(port);
@@ -292,7 +330,7 @@ function portInspector(w: World, id: string): string {
   let rows = '';
   for (const g of GOODS) {
     const r = port.price[g.id] / g.basePrice;
-    const prod = PROD_BASE[id][g.id] > 0 ? prodRate(w, port, g.id) : 0;
+    const prod = makes(port, g.id) > 0 ? prodRate(w, port, g.id) : 0;
     const cons = CONS_BASE[id][g.id] > 0 ? consRate(w, port, g.id) : 0;
     if (prod === 0 && cons < 0.05) continue;
     rows += `<tr class="tone-${priceTone(r)}"><td class="g">${goodIcon(g.id)}<span>${esc(L(g.name))}</span></td><td class="p"><b>${fmt(port.price[g.id])}</b><small>${r >= 1 ? '+' : ''}${Math.round((r - 1) * 100)}%</small></td><td class="sp">${spark(port.history.price[g.id].slice(-30), 56, 18, 'currentColor', false)}</td><td class="st">${fmt(Math.round(port.stock[g.id]))}<small>${port.cover[g.id] >= 29 ? '∞' : port.cover[g.id].toFixed(0) + t('ui.daysShort')}</small></td><td class="fl">${prod ? `<span class="pos">+${prod.toFixed(1)}</span>` : ''}${cons ? `<span class="neg">−${cons.toFixed(1)}</span>` : ''}</td></tr>`;

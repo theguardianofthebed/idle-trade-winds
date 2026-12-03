@@ -287,6 +287,16 @@ export interface PortState {
   unrest: number; // 0..1
   /** permanent investment level (player + natural growth) */
   works: number;
+  /** standing among harbours: 0 landing · 1 village · 2 town · 3 city · 4 great city · 5 jewel (see growth.ts) */
+  rank: number;
+  /** the rank it began with */
+  rank0: number;
+  /** -1..1: progress toward rising (+) or sinking (-) a rank */
+  rise: number;
+  /** how kind the land and water are to this harbour in this particular world (0.7..1.35, fixed at the world's birth) */
+  land: number;
+  /** workshops opened as the town grew: extra goods made per day */
+  crafts: Partial<Record<GoodId, number>>;
   stock: Record<GoodId, number>;
   price: Record<GoodId, number>;
   /** adaptive effort multiplier per produced good (0.5..1.6) */
@@ -349,6 +359,8 @@ export interface FactionState {
   worth: number[];
   /** time when a replacement crew will be commissioned (0 = none) */
   respawnAt: number[];
+  /** ships this house may keep beyond its founding fleet (earned as it and its home harbour grow) */
+  charter: number;
   log: number[];
 }
 

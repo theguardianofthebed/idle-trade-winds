@@ -109,7 +109,7 @@ function cap(s: string): string {
   return m ? m[1] + m[2].toUpperCase() + s.slice(m[0].length) : s;
 }
 
-const ENT_PARAMS: Record<string, EntKind> = { port: 'port', from: 'port', target: 'port', dest: 'port', water: 'water', ship: 'ship', faction: 'faction' };
+const ENT_PARAMS: Record<string, EntKind> = { port: 'port', from: 'port', target: 'port', dest: 'port', rival: 'port', water: 'water', ship: 'ship', faction: 'faction' };
 
 /** format a keyed sentence whose params may name entities; returns HTML */
 export function tx(key: string, params: Record<string, string | number> = {}): string {
@@ -153,6 +153,8 @@ export function eventHtml(ev: ChronicleEvent): string {
     if (v == null || v === '') return k === 'good' ? (lang === 'ko' ? '화물' : 'cargo') : '';
     if (k === 'good') return goodChip(String(v));
     if (ENT_PARAMS[k] && typeof v === 'string') return ent(ENT_PARAMS[k], v);
+    // a harbour's rank is stored as a number and spoken as a word
+    if (k === 'rank' && typeof v === 'number') return esc(DICT[lang]['rank.' + v] ?? DICT.en['rank.' + v] ?? String(v));
     if (typeof v === 'number') return fmt(v);
     return esc(String(v));
   });
