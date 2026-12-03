@@ -188,7 +188,8 @@ export function dailyPort(w: World, port: PortState) {
 
   // unrest climbs when bellies are empty, sinks when fed
   const hunger = 1 - staples;
-  const dUnrest = hunger > 0.45 ? (hunger - 0.45) * 0.22 : -0.045;
+  // one empty larder (hunger 0.5) is enough to set a town muttering within a fortnight
+  const dUnrest = hunger > 0.3 ? (hunger - 0.3) * 0.28 : -0.035;
   port.unrest = clamp(port.unrest + dUnrest - festive * 0.2, 0, 1);
 
   // people drift toward prosperous, fed towns

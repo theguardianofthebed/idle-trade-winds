@@ -401,6 +401,8 @@ export const en: Record<string, string> = {
   'ev.festival': 'Lanterns are lit: {port} holds a festival.',
   'ev.blight': 'A blight has struck the {good} of {port}; lean weeks ahead.',
   'ev.blightEnd': 'The {good} of {port} has recovered.',
+  'ev.lean': 'A lean season: {good} is failing in every harbour that makes it. Expect it scarce and dear for some {days} days.',
+  'ev.leanEnd': 'The lean season is over; {good} is coming in again across the isles.',
   'ev.bounty': 'A season of plenty: {port} is overflowing with {good}.',
   'ev.unrest': 'Hunger has turned to anger: there is unrest at {port}.',
   'ev.unrestEnd': 'Calm has returned to {port}.',

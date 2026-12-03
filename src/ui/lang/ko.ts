@@ -391,6 +391,8 @@ export const ko: Record<string, string> = {
   'ev.festival': '등불이 켜졌습니다: {port}에서 축제가 열립니다.',
   'ev.blight': '{port}의 {good}에 흉작이 들었습니다. 몇 주는 궁핍하겠습니다.',
   'ev.blightEnd': '{port}의 {good} 생산이 회복됐습니다.',
+  'ev.lean': '흉년입니다. {good}[이/가] 나는 모든 항구에서 한꺼번에 소출이 줄었습니다. {days}일쯤은 귀하고 비쌀 것입니다.',
+  'ev.leanEnd': '흉년이 끝났습니다. 온 바다에 {good}[이/가] 다시 나기 시작합니다.',
   'ev.bounty': '풍요의 계절: {port}에 {good}[이/가] 넘쳐납니다.',
   'ev.unrest': '굶주림이 분노로 바뀌었습니다: {port}에 소요가 일어났습니다.',
   'ev.unrestEnd': '{port}[이/가] 평온을 되찾았습니다.',

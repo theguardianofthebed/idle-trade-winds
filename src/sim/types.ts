@@ -390,6 +390,8 @@ export interface Incident {
   endT: number;
   /** generic strength 0..1 */
   power: number;
+  /** incidents born of the same sea-wide trouble share a group id */
+  group?: number;
   /** rumor: is it actually true? */
   truth?: boolean;
 }

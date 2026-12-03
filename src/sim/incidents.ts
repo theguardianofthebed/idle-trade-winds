@@ -17,8 +17,17 @@ function activeAt(w: World, portId: string, kind: string) {
 export function dailyIncidents(w: World) {
   const day = dayOf(w.t);
   // --- expire
+  const endedGroups = new Set<number>();
   w.incidents = w.incidents.filter((i) => {
     if (w.t < i.endT) return true;
+    if (i.kind === 'blight' && i.group !== undefined) {
+      // a lean season ends everywhere at once: one line in the chronicle, not six
+      if (!endedGroups.has(i.group)) {
+        endedGroups.add(i.group);
+        emit(w, { type: 'ev.leanEnd', tag: 'port', weight: 2, data: { good: i.good ?? '' } });
+      }
+      return false;
+    }
     if (i.kind === 'blight') emit(w, { type: 'ev.blightEnd', tag: 'port', weight: 1, portId: i.portId, pos: PORT[i.portId!].dock, data: { good: i.good ?? '' } });
     if (i.kind === 'dispute') {
       w.ports[i.portId!].standing[i.factionA!] = clamp((w.ports[i.portId!].standing[i.factionA!] ?? 0) + 35, -100, 100);
@@ -50,6 +59,19 @@ export function dailyIncidents(w: World) {
       w.incidents.push({ id: w.nextId++, kind: 'blight', portId: p.id, good: g, startT: w.t, endT: w.t + 24 * len, power: range(w, 0.6, 1) });
       emit(w, { type: 'ev.blight', tag: 'port', weight: 2, portId: p.id, pos: PORT[p.id].dock, data: { good: g, days: Math.round(len) } });
     }
+  }
+  // --- a lean season: one staple fails across every harbour that makes it
+  if (chance(w, 0.024) && !w.incidents.some((i) => i.group !== undefined)) {
+    const g: GoodId = chance(w, 0.5) ? 'grain' : 'fish';
+    const makers = ports.filter((p) => PROD_BASE[p.id][g] > 0);
+    const len = irange(w, 10, 15);
+    const power = range(w, 0.6, 0.85);
+    const group = w.nextId++;
+    for (const p of makers) {
+      w.incidents = w.incidents.filter((i) => !(i.kind === 'blight' && i.portId === p.id && i.good === g));
+      w.incidents.push({ id: w.nextId++, kind: 'blight', portId: p.id, good: g, startT: w.t, endT: w.t + 24 * len, power, group });
+    }
+    emit(w, { type: 'ev.lean', tag: 'port', weight: 3, data: { good: g, days: len } });
   }
   // --- bounty / rich vein / great catch
   if (chance(w, 0.05)) {
