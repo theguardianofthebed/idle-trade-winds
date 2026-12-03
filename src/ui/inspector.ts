@@ -1,0 +1,399 @@
+// The agent inspector: who they are, what they are doing, and why.
+import { FACTION, FACTIONS, GOOD, GOODS, GOOD_IDS, PORT, WATER, WATERS, waterAt } from '../sim/data';
+import { CONS_BASE, PROD_BASE, consRate, portNeeds, prodRate, tariffFor } from '../sim/economy';
+import { portPathWaters } from '../sim/nav';
+import { DEEDS, canDeed, type DeedId } from '../sim/player';
+import { weatherAt } from '../sim/sailing';
+import { cargoUnits, netWorth } from '../sim/world';
+import type { ChronicleEvent, Decision, GoodId, Selection, Ship, Traits, World } from '../sim/types';
+import { bars, biMeter, meter, spark } from './charts';
+import { ICON, goodIcon, iconFor } from './icons';
+import { L, dayLabel, ent, esc, eventHtml, fmt, goodChip, t, tx } from './i18n';
+import { crestSvg, portEmblem, portraitSvg } from './portrait';
+
+export function findEvent(w: World, id: number): ChronicleEvent | undefined {
+  const a = w.chronicle;
+  let lo = 0, hi = a.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (a[mid].id === id) return a[mid];
+    if (a[mid].id < id) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return undefined;
+}
+
+export function logHtml(w: World, ids: number[], max = 8): string {
+  const rows: string[] = [];
+  for (let i = ids.length - 1; i >= 0 && rows.length < max; i--) {
+    const e = findEvent(w, ids[i]);
+    if (!e) continue;
+    rows.push(`<li class="log-row w${e.weight}" data-ev="${e.id}"><span class="log-ico tag-${e.tag}">${iconFor(e.type, e.tag)}</span><span class="log-day">${dayLabel(e.t)}</span><span class="log-txt">${eventHtml(e)}</span></li>`);
+  }
+  return rows.length ? `<ul class="log">${rows.join('')}</ul>` : `<p class="muted">${t('ui.none')}</p>`;
+}
+
+function blk(title: string, body: string, cls = ''): string {
+  return `<section class="blk ${cls}"><h4>${title}</h4>${body}</section>`;
+}
+
+function deedBtn(w: World, deed: DeedId, target: string): string {
+  const can = canDeed(w, deed, target);
+  const tip = t(`deed.${deed}.tip`) + (can.ok ? '' : ' — ' + t(can.why!));
+  return `<button class="deed" data-deed="${deed}" data-target="${target}" ${can.ok ? '' : 'disabled'} title="${esc(tip)}"><span class="deed-name">${t('deed.' + deed)}</span><span class="deed-cost">${ICON.spark}${DEEDS[deed].cost}</span></button>`;
+}
+
+const PART_FMT: Record<string, (v: number) => string> = {
+  profit: (v) => (v >= 0 ? '+' : '') + fmt(v),
+  risk: (v) => fmt(v),
+  habit: (v) => '×' + v.toFixed(2),
+  days: (v) => v.toFixed(1) + t('ui.daysShort'),
+  danger: (v) => v + '%',
+  rich: (v) => fmt(v),
+  heat: (v) => v + '%',
+  dist: (v) => fmt(v),
+  rivals: (v) => String(v),
+  value: (v) => fmt(v),
+  odds: (v) => v + '%',
+  rel: (v) => (v > 0 ? '+' : '') + v,
+  alarm: (v) => v + '%',
+  others: (v) => String(v),
+  ward: (v) => (v ? '✓' : '—'),
+  strength: (v) => v + '%',
+};
+
+function decisionHtml(d: Decision | null): string {
+  if (!d) return `<p class="goal">${t('goal.none')}</p>`;
+  let out = `<p class="goal">${tx(d.key, d.params)}</p>`;
+  if (d.reasons.length) {
+    out += `<h5>${t('insp.why')}</h5><ul class="reasons">`;
+    for (const r of d.reasons) {
+      const wgt = r.weight ?? 0;
+      out += `<li class="${wgt > 0.05 ? 'pro' : wgt < -0.05 ? 'con' : 'neu'}"><i class="pip" style="--w:${Math.min(1, Math.abs(wgt)).toFixed(2)}"></i><span>${tx(r.key, r.params ?? {})}</span></li>`;
+    }
+    out += `</ul>`;
+  }
+  if (d.options.length > 1) {
+    const max = Math.max(...d.options.map((o) => o.score), 1);
+    const min = Math.min(...d.options.map((o) => o.score), 0);
+    out += `<h5>${t('insp.considered')}</h5><ol class="options">`;
+    for (const o of d.options) {
+      const k = (o.score - min) / (max - min || 1);
+      const parts = Object.entries(o.parts)
+        .filter(([key, v]) => PART_FMT[key] && !(key === 'dist' && v === 0) && !(key === 'value' && v === 0 && o.key === 'opt.keepWaiting') && !(key === 'odds' && o.key === 'opt.keepWaiting') && !(key === 'rel' && o.key === 'opt.keepWaiting'))
+        .slice(0, 4)
+        .map(([key, v]) => `<span class="part part-${key}"><em>${t('part.' + key)}</em>${PART_FMT[key](v)}</span>`)
+        .join('');
+      out += `<li class="${o.chosen ? 'chosen' : ''}"><div class="opt-top"><span class="opt-name">${tx(o.key, o.params)}</span>${o.chosen ? `<span class="badge">${t('insp.chosen')}</span>` : ''}<span class="opt-score">${fmt(o.score)}</span></div><div class="opt-bar"><i style="width:${Math.round(8 + k * 92)}%"></i></div><div class="parts">${parts}</div></li>`;
+    }
+    out += `</ol>`;
+  }
+  return out;
+}
+
+function traitsHtml(tr: Traits): string {
+  const keys: (keyof Traits)[] = ['bold', 'greed', 'cunning', 'honor', 'wander'];
+  let out = `<div class="traits">`;
+  for (const k of keys) out += `<div class="trait"><span>${t('trait.' + k)}</span>${meter(tr[k], 'trait')}<b>${Math.round(tr[k] * 100)}</b></div>`;
+  out += `</div>`;
+  const strong = keys.map((k) => ({ k, d: tr[k] - 0.5 })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).filter((x) => Math.abs(x.d) > 0.14).slice(0, 2);
+  const notes = strong.map((x) => t(`trait.${x.k}.${x.d > 0 ? 'hi' : 'lo'}`));
+  out += `<p class="note">${notes.length ? notes.map((n) => n.charAt(0).toUpperCase() + n.slice(1)).join(' · ') : t('note.steady')}</p>`;
+  return out;
+}
+
+function cargoHtml(s: Ship): string {
+  const units = cargoUnits(s);
+  if (s.capacity <= 0) return '';
+  let chips = '';
+  for (const g of GOOD_IDS) if (s.cargo[g]) chips += `<span class="cargo-chip">${goodIcon(g)}<b>${Math.round(s.cargo[g]!)}</b> ${esc(L(GOOD[g].name))}</span>`;
+  let seg = '';
+  for (const g of GOOD_IDS) if (s.cargo[g]) seg += `<i style="width:${(s.cargo[g]! / s.capacity) * 100}%;background:${GOOD[g].color}"></i>`;
+  return `<div class="hold"><div class="hold-bar">${seg}</div><span class="hold-n">${Math.round(units)} / ${s.capacity}</span></div><div class="cargo">${chips || `<span class="muted">${t('insp.empty')}</span>`}</div>`;
+}
+
+function shipWhere(w: World, s: Ship): string {
+  const params: Record<string, string> = { water: waterAt(s.pos.x, s.pos.y), port: s.portId ?? '' };
+  return tx('state.' + s.state, params);
+}
+
+function shipInspector(w: World, s: Ship, following: boolean): string {
+  const f = FACTION[s.factionId];
+  const day = Math.floor(w.t / 24);
+  let out = `<header class="insp-head" style="--fc:${f.color}">
+    <div class="insp-portrait">${portraitSvg(s.captain, s.factionId, s.kind, 92)}</div>
+    <div class="insp-id">
+      <div class="kicker">${t('kind.' + s.kind)} · ${ent('faction', s.factionId)}</div>
+      <h2>${esc(L(s.name))}</h2>
+      <div class="sub">${esc(L(s.captain.title))} <b>${esc(L(s.captain.name))}</b> · ${t('insp.age', { n: s.captain.age })}</div>
+      <div class="where">${shipWhere(w, s)}</div>
+    </div>
+  </header>`;
+  const flags: string[] = [];
+  if (s.blessedUntil > w.t) flags.push(`<span class="flag good">${ICON.spark}${t('insp.blessed')}</span>`);
+  if (s.omenUntil > w.t) flags.push(`<span class="flag bad">${t('insp.omen')}</span>`);
+  if (s.insightUntil > w.t) flags.push(`<span class="flag good">${t('insp.insight')}</span>`);
+  if (s.pursuerId) flags.push(`<span class="flag bad">${tx('insp.pursuedBy', { ship: s.pursuerId })}</span>`);
+  if (s.targetShipId) flags.push(`<span class="flag warn">${tx('insp.targeting', { ship: s.targetShipId })}</span>`);
+  out += `<div class="insp-actions"><button class="chip-btn ${following ? 'on' : ''}" data-act="follow">${ICON.eye}${t(following ? 'ui.following' : 'ui.follow')}</button><button class="chip-btn" data-act="locate">${ICON.target}${t('ui.locate')}</button>${flags.join('')}</div>`;
+
+  out += blk(t('insp.now'), decisionHtml(s.decision), 'blk-now');
+
+  // --- status
+  let status = `<div class="stats">
+    <div class="stat"><span>${t('insp.gold')}</span><b class="${s.gold < 0 ? 'neg' : ''}">${fmt(s.gold)}</b></div>
+    <div class="stat"><span>${t('insp.crew')}</span><b>${s.crew}<small>/${s.maxCrew}</small></b></div>
+    <div class="stat"><span>${t('insp.speed')}</span><b>${s.speed.toFixed(1)}<small>/${s.baseSpeed.toFixed(1)}</small></b></div>
+    <div class="stat"><span>${t('insp.arms')}</span><b>${(s.arms * 10).toFixed(0)}</b></div>
+  </div>
+  <div class="bar-row"><span>${t('insp.hull')}</span>${meter(s.hull / 100, s.hull < 40 ? 'bad' : s.hull < 70 ? 'warn' : 'good')}<b>${Math.round(s.hull)}%</b></div>
+  <div class="bar-row"><span>${t('insp.morale')}</span>${meter(s.morale, s.morale < 0.3 ? 'bad' : s.morale < 0.5 ? 'warn' : 'good')}<b>${Math.round(s.morale * 100)}%</b></div>`;
+  if (s.debt > 0) status += `<div class="bar-row"><span>${t('insp.debt')}</span><b class="neg">${fmt(s.debt)}</b></div>`;
+  if (s.kind !== 'warden') status += `<h5>${t('insp.cargo')}</h5>${cargoHtml(s)}`;
+  if (s.stats.worth.length > 2) status += `<h5>${t('insp.worth')}</h5><div class="spark-row">${spark(s.stats.worth, 250, 36, f.color)}<b>${fmt(netWorth(w, s))}</b></div>`;
+  out += blk(t('insp.status'), status);
+
+  out += blk(t('insp.traits'), traitsHtml(s.captain.traits));
+
+  // --- learned
+  let learned = '';
+  if (s.merchant) {
+    const m = s.merchant;
+    const routes = Object.entries(m.routePref).sort((a, b) => b[1] - a[1]);
+    const liked = routes.filter(([, v]) => v > 1.08).slice(0, 4);
+    const shunned = routes.filter(([, v]) => v < 0.88).slice(-3).reverse();
+    const routeRow = ([k, v]: [string, number]) => {
+      const [a, b] = k.split('>');
+      return `<li><span>${ent('port', a)} → ${ent('port', b)}</span>${biMeter((v - 1) / 1)}<b class="${v >= 1 ? 'pos' : 'neg'}">×${v.toFixed(2)}</b></li>`;
+    };
+    learned += `<h5>${t('insp.routes')}</h5>` + (liked.length ? `<ul class="kv">${liked.map(routeRow).join('')}</ul>` : `<p class="muted">${t('insp.routesNone')}</p>`);
+    if (shunned.length) learned += `<h5>${t('insp.shunned')}</h5><ul class="kv">${shunned.map(routeRow).join('')}</ul>`;
+    const fears = Object.entries(m.danger).filter(([, v]) => v > 0.22).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    learned += `<h5>${t('insp.fears')}</h5>` + (fears.length ? `<ul class="kv">${fears.map(([k, v]) => `<li><span>${ent('water', k)}</span>${meter(v, 'bad')}<b>${Math.round(v * 100)}%</b></li>`).join('')}</ul>` : `<p class="muted">${t('insp.fearsNone')}</p>`);
+    const notes = Object.values(m.prices);
+    const avgAge = notes.length ? notes.reduce((a, n) => a + Math.max(0, day - n.day), 0) / notes.length : 0;
+    learned += `<p class="note">${t('insp.news.line', { n: notes.length, age: avgAge.toFixed(1) })}</p>`;
+  } else if (s.pirate) {
+    const rows = WATERS.map((wd) => ({ id: wd.id, rich: s.pirate!.rich[wd.id] ?? 0, heat: s.pirate!.heat[wd.id] ?? 0 })).sort((a, b) => b.rich - a.rich).slice(0, 6);
+    const maxR = Math.max(60, ...rows.map((r) => r.rich));
+    learned += `<h5>${t('insp.richness')}</h5><ul class="kv kv2">${rows.map((r) => `<li><span>${ent('water', r.id)}</span><div class="duo">${meter(r.rich / maxR, 'gold', t('insp.rich'))}${meter(r.heat, 'bad', t('insp.heat'))}</div><b>${fmt(r.rich)}</b></li>`).join('')}</ul><p class="legend"><i class="dot gold"></i>${t('insp.rich')} <i class="dot bad"></i>${t('insp.heat')}</p>`;
+  } else if (s.warden) {
+    const rows = Object.entries(s.warden.alarm).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    learned += `<h5>${t('insp.alarm')}</h5><ul class="kv">${rows.map(([k, v]) => `<li><span>${ent('water', k)}</span>${meter(v, 'warn')}<b>${Math.round(v * 100)}%</b></li>`).join('')}</ul>`;
+  }
+  out += blk(t('insp.learned'), learned);
+
+  // --- record / ledger
+  let rec = '';
+  if (s.kind === 'merchant') rec += `<p class="note">${t('insp.record.merchant', { trips: s.stats.trips, profit: fmt(s.stats.profit), attacked: s.stats.attacked, escaped: s.stats.escaped })}</p>`;
+  else if (s.kind === 'pirate') rec += `<p class="note">${t('insp.record.pirate', { won: s.stats.raidsWon, lost: s.stats.raidsLost, loot: fmt(s.stats.loot) })}</p>`;
+  else rec += `<p class="note">${t('insp.record.warden', { captures: s.stats.captures })}</p>`;
+  if (s.merchant) {
+    rec += `<h5>${t('insp.ledger')}</h5>`;
+    rec += s.merchant.ledger.length
+      ? `<ul class="ledger">${s.merchant.ledger.slice(0, 6).map((l) => `<li><span class="lg-route">${ent('port', l.from)} → ${ent('port', l.to)}</span>${l.good ? goodIcon(l.good) : ''}<b class="${l.profit >= 0 ? 'pos' : 'neg'}">${l.profit >= 0 ? '+' : ''}${fmt(l.profit)}</b><small>${l.expected ? t('insp.expected', { n: fmt(l.expected) }) : ''}</small></li>`).join('')}</ul>`
+      : `<p class="muted">${t('insp.ledger.none')}</p>`;
+  }
+  if (s.pirate && s.pirate.raids.length) {
+    rec += `<h5>${t('insp.raids')}</h5><ul class="ledger">${s.pirate.raids.slice(0, 6).map((r) => `<li><span class="lg-route">${ent('ship', r.victim)} · ${ent('water', r.water)}</span><b class="${r.loot > 0 ? 'pos' : 'neg'}">${r.loot > 0 ? '+' + fmt(r.loot) : '✕'}</b></li>`).join('')}</ul>`;
+  }
+  if (s.ties.length) {
+    rec += `<h5>${t('insp.ties')}</h5><ul class="ties">${s.ties.map((x) => `<li class="tie-${x.kind}">${tx('insp.tie.' + x.kind, { ship: x.ship })} <small>${t('ui.day', { n: x.day + 1 })}</small></li>`).join('')}</ul>`;
+  }
+  out += blk(t('insp.record'), rec);
+
+  out += blk(t('insp.history'), logHtml(w, s.log, 8));
+
+  // --- deeds
+  const deeds: DeedId[] = s.kind === 'merchant' ? ['bless', 'whisper'] : s.kind === 'pirate' ? ['omen'] : ['bless'];
+  out += blk(t('insp.deeds'), `<div class="deeds">${deeds.map((d) => deedBtn(w, d, s.id)).join('')}</div>`, 'blk-deeds');
+  return out;
+}
+
+function priceTone(r: number): string {
+  if (r > 1.6) return 'dear2';
+  if (r > 1.2) return 'dear1';
+  if (r < 0.65) return 'cheap2';
+  if (r < 0.85) return 'cheap1';
+  return 'fair';
+}
+
+export function portStatusChips(w: World, portId: string): string {
+  const port = w.ports[portId];
+  const chips: string[] = [];
+  if (port.festivalUntil > w.t) chips.push(`<span class="flag good">${ICON.lantern}${t('port.status.festival')}</span>`);
+  for (const inc of w.incidents) {
+    if (inc.portId !== portId) continue;
+    if (inc.kind === 'blight') chips.push(`<span class="flag bad">${t('port.status.blight', { good: L(GOOD[inc.good!].name) })}</span>`);
+    else if (inc.kind === 'bounty') chips.push(`<span class="flag good">${t('port.status.bounty', { good: L(GOOD[inc.good!].name) })}</span>`);
+    else if (inc.kind === 'shortage') chips.push(`<span class="flag bad">${t('port.status.shortage', { good: L(GOOD[inc.good!].name) })}</span>`);
+    else if (inc.kind === 'unrest') chips.push(`<span class="flag bad">${t('port.status.unrest')}</span>`);
+    else if (inc.kind === 'dispute') chips.push(`<span class="flag warn">${t('port.status.dispute', { faction: L(FACTION[inc.factionA!].name) })}</span>`);
+  }
+  return chips.length ? chips.join('') : `<span class="flag calm">${t('port.status.calm')}</span>`;
+}
+
+function portInspector(w: World, id: string): string {
+  const def = PORT[id];
+  const port = w.ports[id];
+  const col = def.homeFaction ? FACTION[def.homeFaction].color : '#e8c27a';
+  let out = `<header class="insp-head" style="--fc:${col}">
+    <div class="insp-portrait">${portEmblem(def.kind, col, 84)}</div>
+    <div class="insp-id">
+      <div class="kicker">${t('portkind.' + def.kind)}${def.homeFaction ? ' · ' + ent('faction', def.homeFaction) : ''}</div>
+      <h2>${esc(L(def.name))}</h2>
+      <div class="sub"><i>${esc(L(def.epithet))}</i></div>
+    </div>
+  </header>
+  <p class="blurb">${esc(L(def.blurb))}</p>
+  <div class="insp-actions"><button class="chip-btn" data-act="locate">${ICON.target}${t('ui.locate')}</button>${def.hidden ? '' : portStatusChips(w, id)}</div>`;
+
+  const here = w.ships.filter((s) => s.alive && s.state === 'docked' && s.portId === id);
+  const bound = w.ships.filter((s) => s.alive && s.state !== 'docked' && s.destPortId === id);
+  const shipsBlk = `<h5>${t('port.inHarbour')}</h5>` + (here.length ? `<div class="ent-list">${here.map((s) => ent('ship', s.id)).join('')}</div>` : `<p class="muted">${t('port.inHarbour.none')}</p>`) + (bound.length ? `<h5>${t('port.bound')}</h5><div class="ent-list">${bound.map((s) => ent('ship', s.id)).join('')}</div>` : '');
+
+  if (def.hidden) {
+    out += `<p class="note">${t('port.hidden')}</p>`;
+    out += blk(t('port.inHarbour'), shipsBlk);
+    out += blk(t('port.events'), logHtml(w, port.log, 8));
+    return out;
+  }
+
+  out += blk(t('insp.status'), `<div class="stats">
+      <div class="stat"><span>${t('port.pop')}</span><b>${fmt(Math.round(port.pop * 100))}</b></div>
+      <div class="stat"><span>${t('port.works')}</span><b>${port.works.toFixed(1)}</b></div>
+      <div class="stat"><span>${t('port.tariff')}</span><b>${Math.round(port.tariff * 100)}%</b></div>
+      <div class="stat"><span>${t('alm.col.trade')}</span><b>${fmt(avg(port.history.trade.slice(-7)))}</b></div>
+    </div>
+    <div class="bar-row"><span>${t('port.prosperity')}</span>${meter(port.prosperity, 'gold')}<b>${Math.round(port.prosperity * 100)}</b></div>
+    <div class="bar-row"><span>${t('port.unrest')}</span>${meter(port.unrest, port.unrest > 0.5 ? 'bad' : 'warn')}<b>${Math.round(port.unrest * 100)}</b></div>
+    <div class="spark-row">${spark(port.history.prosperity, 250, 30, col)}</div>`);
+
+  // --- why
+  const needs = portNeeds(port);
+  const why: string[] = [];
+  for (const inc of w.incidents) {
+    if (inc.portId !== id) continue;
+    if (inc.kind === 'blight') why.push(tx('port.why.blight', { good: inc.good! }));
+    if (inc.kind === 'bounty') why.push(tx('port.why.bounty', { good: inc.good! }));
+    if (inc.kind === 'unrest') why.push(t('port.why.unrest'));
+  }
+  if (port.festivalUntil > w.t) why.push(t('port.why.festival'));
+  for (const g of needs.scarce.slice(0, 2)) {
+    const prod = prodRate(w, port, g);
+    const cons = consRate(w, port, g);
+    why.push(prod > 0.5 ? tx('port.why.scarceProd', { good: g, prod: prod.toFixed(1) }) : tx('port.why.scarceNoProd', { good: g, cons: cons.toFixed(1), cover: port.cover[g].toFixed(1) }));
+  }
+  for (const g of needs.plenty.slice(0, 2)) why.push(tx('port.why.plenty', { good: g, prod: prodRate(w, port, g).toFixed(1), cons: consRate(w, port, g).toFixed(1) }));
+  if (!why.length) why.push(t('port.why.balanced'));
+
+  // --- market
+  let rows = '';
+  for (const g of GOODS) {
+    const r = port.price[g.id] / g.basePrice;
+    const prod = PROD_BASE[id][g.id] > 0 ? prodRate(w, port, g.id) : 0;
+    const cons = CONS_BASE[id][g.id] > 0 ? consRate(w, port, g.id) : 0;
+    if (prod === 0 && cons < 0.05) continue;
+    rows += `<tr class="tone-${priceTone(r)}"><td class="g">${goodIcon(g.id)}<span>${esc(L(g.name))}</span></td><td class="p"><b>${fmt(port.price[g.id])}</b><small>${r >= 1 ? '+' : ''}${Math.round((r - 1) * 100)}%</small></td><td class="sp">${spark(port.history.price[g.id].slice(-30), 56, 18, 'currentColor', false)}</td><td class="st">${fmt(Math.round(port.stock[g.id]))}<small>${port.cover[g.id] >= 29 ? '∞' : port.cover[g.id].toFixed(0) + t('ui.daysShort')}</small></td><td class="fl">${prod ? `<span class="pos">+${prod.toFixed(1)}</span>` : ''}${cons ? `<span class="neg">−${cons.toFixed(1)}</span>` : ''}</td></tr>`;
+  }
+  out += blk(t('port.market'), `<table class="market"><thead><tr><th>${t('port.good')}</th><th>${t('port.price')}</th><th></th><th>${t('port.stock')}</th><th>${t('port.flow')}</th></tr></thead><tbody>${rows}</tbody></table><h5>${t('port.why')}</h5><ul class="reasons plain">${why.map((x) => `<li><span>${x}</span></li>`).join('')}</ul>`);
+
+  out += blk(t('port.inHarbour'), shipsBlk);
+
+  const standing = FACTIONS.filter((f) => f.kind === 'merchant').map((f) => `<li><span>${ent('faction', f.id)}</span>${biMeter((port.standing[f.id] ?? 0) / 100)}<b>${Math.round(tariffFor(port, f.id) * 100)}%</b></li>`).join('');
+  out += blk(t('port.standing'), `<ul class="kv">${standing}</ul>`);
+  out += blk(t('port.events'), logHtml(w, port.log, 8));
+  out += blk(t('insp.deeds'), `<div class="deeds">${(['invest', 'relief', 'festival'] as DeedId[]).map((d) => deedBtn(w, d, id)).join('')}</div>`, 'blk-deeds');
+  return out;
+}
+
+const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+
+export function dangerLevel(d: number): number {
+  return d < 0.08 ? 0 : d < 0.25 ? 1 : d < 0.5 ? 2 : 3;
+}
+
+function waterInspector(w: World, id: string): string {
+  const def = WATER[id];
+  const wa = w.waters[id];
+  const lvl = dangerLevel(wa.danger);
+  let out = `<header class="insp-head water-head" style="--fc:#7fe3d0">
+    <div class="insp-portrait"><div class="water-emblem lvl${lvl}">${ICON.wind}</div></div>
+    <div class="insp-id">
+      <div class="kicker">${t('app.reach')}</div>
+      <h2>${esc(L(def.name))}</h2>
+      <div class="sub"><i>${esc(L(def.blurb))}</i></div>
+    </div>
+  </header>`;
+  const flags: string[] = [];
+  const daysLeft = (x: number) => Math.max(1, Math.ceil((x - w.t) / 24));
+  if (wa.fairWindUntil > w.t) flags.push(`<span class="flag good">${t('water.fair', { n: daysLeft(wa.fairWindUntil) })}</span>`);
+  if (wa.illWindUntil > w.t) flags.push(`<span class="flag bad">${t('water.ill', { n: daysLeft(wa.illWindUntil) })}</span>`);
+  if (wa.wardUntil > w.t) flags.push(`<span class="flag good">${ICON.shield}${t('water.ward', { n: daysLeft(wa.wardUntil) })}</span>`);
+  const wx = weatherAt(w, def.center);
+  if (wx.storm > 0.2) flags.push(`<span class="flag bad">${ICON.storm}${t('alm.weather.storm')}</span>`);
+  else if (wx.fog > 0.2) flags.push(`<span class="flag warn">${ICON.fog}${t('alm.weather.fog')}</span>`);
+  else if (wx.rain > 0.2) flags.push(`<span class="flag calm">${ICON.rain}${t('alm.weather.rain')}</span>`);
+  out += `<div class="insp-actions"><button class="chip-btn" data-act="locate">${ICON.target}${t('ui.locate')}</button>${flags.join('')}</div>`;
+
+  out += blk(t('water.danger'), `<div class="danger-gauge lvl${lvl}"><div class="dg-bar"><i style="width:${Math.round(wa.danger * 100)}%"></i></div><b>${t('water.danger.' + lvl)}</b></div>
+    <h5>${t('water.incidents')}</h5><div class="spark-row">${bars(wa.history.length ? wa.history : [0], 250, 34)}</div><p class="note">${t('water.total', { n: wa.incidents })}</p>`);
+
+  const here = w.ships.filter((s) => s.alive && s.state !== 'docked' && waterAt(s.pos.x, s.pos.y) === id);
+  out += blk(t('water.here'), here.length ? `<ul class="here">${here.map((s) => `<li class="k-${s.kind}">${ent('ship', s.id)}<small>${tx(s.decision?.key ?? 'goal.none', s.decision?.params ?? {})}</small></li>`).join('')}</ul>` : `<p class="muted">${t('water.here.none')}</p>`);
+
+  const lanes = Object.values(w.stats.lanes).filter((l) => (portPathWaters(l.from, l.to)[id] ?? 0) > 0.12).sort((a, b) => b.trips - a.trips).slice(0, 5);
+  const maxT = Math.max(1, ...lanes.map((l) => l.trips));
+  out += blk(t('water.lanes'), lanes.length ? `<ul class="kv">${lanes.map((l) => `<li><span>${ent('port', l.from)} → ${ent('port', l.to)} ${l.topGood ? goodIcon(l.topGood) : ''}</span>${meter(l.trips / maxT, l.raids > 0.5 ? 'bad' : 'gold')}<b>${l.trips.toFixed(1)}</b></li>`).join('')}</ul>` : `<p class="muted">${t('water.lanes.none')}</p>`);
+  out += blk(t('water.events'), logHtml(w, wa.log, 8));
+  out += blk(t('insp.deeds'), `<div class="deeds">${(['fairwind', 'ward', 'illwind'] as DeedId[]).map((d) => deedBtn(w, d, id)).join('')}</div>`, 'blk-deeds');
+  return out;
+}
+
+export function relLevel(v: number): number {
+  return v <= -60 ? -3 : v <= -30 ? -2 : v <= -8 ? -1 : v < 15 ? 0 : v < 55 ? 1 : 2;
+}
+
+function factionInspector(w: World, id: string): string {
+  const f = FACTION[id];
+  const fs = w.factions[id];
+  let out = `<header class="insp-head" style="--fc:${f.color}">
+    <div class="insp-portrait">${crestSvg(id, 88)}</div>
+    <div class="insp-id">
+      <div class="kicker">${t('fkind.' + f.kind)} · ${t('fac.home')}: ${ent('port', f.homePortId)}</div>
+      <h2>${esc(L(f.name))}</h2>
+      <div class="sub"><i>“${esc(L(f.motto))}”</i></div>
+    </div>
+  </header>
+  <p class="blurb">${esc(L(f.blurb))}</p>`;
+  const crews = w.ships.filter((s) => s.alive && s.factionId === id);
+  out += blk(t('fac.worth'), `<div class="stats"><div class="stat"><span>${t('fac.treasury')}</span><b>${fmt(fs.treasury)}</b></div><div class="stat"><span>${t('fac.crews')}</span><b>${crews.length}</b></div></div><div class="spark-row">${spark(fs.worth, 250, 36, f.color)}</div>${fs.respawnAt.length ? `<p class="note">${t('fac.replacing', { n: fs.respawnAt.length })}</p>` : ''}`);
+  out += blk(t('fac.crews'), `<ul class="here">${crews.map((s) => `<li class="k-${s.kind}">${ent('ship', s.id)}<small>${esc(L(s.captain.name))} · ${tx(s.decision?.key ?? 'goal.none', s.decision?.params ?? {})}</small></li>`).join('')}</ul>`);
+  const rel = FACTIONS.filter((o) => o.id !== id).map((o) => {
+    const v = fs.relations[o.id] ?? 0;
+    const note = fs.relationNotes.find((n) => n.other === o.id);
+    return `<li><span>${ent('faction', o.id)}</span>${biMeter(v / 100)}<b class="rel${relLevel(v)}">${t('rel.' + relLevel(v))}</b>${note ? `<small class="rel-note">${note.delta > 0 ? '▲' : '▼'} ${tx(note.key, note.params ?? {})} · ${t('ui.day', { n: note.day + 1 })}</small>` : ''}</li>`;
+  }).join('');
+  out += blk(t('fac.relations'), `<ul class="kv rel-list">${rel}</ul>`);
+  out += blk(t('fac.events'), logHtml(w, fs.log, 8));
+  return out;
+}
+
+export function inspectorHtml(w: World, sel: Selection, following: boolean): string {
+  if (!sel) return '';
+  if (sel.kind === 'ship') {
+    const s = w.ships.find((x) => x.id === sel.id);
+    if (!s) {
+      const g = w.graveyard.find((x) => x.id === sel.id);
+      if (!g) return '';
+      return `<header class="insp-head" style="--fc:${FACTION[g.factionId].color}"><div class="insp-id"><div class="kicker">${t('kind.' + g.kind)} · ${ent('faction', g.factionId)}</div><h2>${esc(L(g.name))}</h2><div class="sub">${esc(L(g.captain))}</div><div class="where">${t('alm.fate.' + g.fate)} · ${t('ui.day', { n: g.day + 1 })}</div></div></header>`;
+    }
+    return shipInspector(w, s, following);
+  }
+  if (sel.kind === 'port') return w.ports[sel.id] ? portInspector(w, sel.id) : '';
+  if (sel.kind === 'water') return w.waters[sel.id] ? waterInspector(w, sel.id) : '';
+  if (sel.kind === 'faction') return w.factions[sel.id] ? factionInspector(w, sel.id) : '';
+  return '';
+}
+
+export { goodChip };

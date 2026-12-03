@@ -92,7 +92,6 @@ function shipName(w: World, kind: ShipKind): LText {
   return { en: `The ${a.en} ${n.en} ${'I'.repeat(Math.min(3, k - 1))}`, ko: `${a.ko} ${n.ko} ${k}호` };
 }
 
-let shipSerial = 0;
 
 export function makeShip(w: World, factionId: string, homePortId?: string): Ship {
   const f = FACTION[factionId];
@@ -122,7 +121,7 @@ export function makeShip(w: World, factionId: string, homePortId?: string): Ship
     gold = 400;
   }
   const dock = PORT[home].dock;
-  const id = `${kind[0]}${(++shipSerial).toString(36)}${Math.floor(rand(w) * 1296).toString(36)}`;
+  const id = `${kind[0]}${(w.nextId++).toString(36)}${Math.floor(rand(w) * 1296).toString(36)}`;
   const s: Ship = {
     id, kind, name: shipName(w, kind), factionId, captain, homePortId: home, alive: true, bornT: w.t,
     pos: { x: dock.x + range(w, -8, 8), y: dock.y + range(w, -8, 8) },
@@ -161,7 +160,6 @@ export function makeShip(w: World, factionId: string, homePortId?: string): Ship
 }
 
 export function createWorld(seed = 20261203): World {
-  shipSerial = 0;
   const w: World = {
     version: SAVE_VERSION,
     seed,

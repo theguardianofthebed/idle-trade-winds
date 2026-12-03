@@ -1,0 +1,678 @@
+// The whole interface: time ribbon, chronicle feed, inspector, almanac,
+// petitions, dawn ledger, tooltips, menu and intro.
+import { GOOD, MARKET_PORTS, PORT, WATER, waterAt } from '../sim/data';
+import { daylight, hourOf } from '../sim/chronicle';
+import { portNeeds, seasonOf } from '../sim/economy';
+import { DEEDS, answerPetition, canDeed, doDeed, type DeedId } from '../sim/player';
+import type { ChronicleEvent, Selection, Vec2, World } from '../sim/types';
+import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
+import { ICON } from './icons';
+import { L, bindWorld, clock, ent, esc, eventHtml, fmt, getLang, setLang, t, tx, type Lang } from './i18n';
+import { dangerLevel, findEvent, inspectorHtml, portStatusChips } from './inspector';
+
+/** the part of the 3D renderer the interface talks to */
+export interface RendererLike {
+  setSelection(sel: Selection): void;
+  setHover(sel: Selection): void;
+  focusOn(target: Vec2 | Selection, opts?: { distance?: number; instant?: boolean }): void;
+  follow(shipId: string | null): void;
+  setOverlays(o: Partial<{ lanes: boolean; danger: boolean; weather: boolean; labels: boolean }>): void;
+  setLang(lang: Lang): void;
+  setPortBadges(b: Record<string, { text: string; tone?: 'good' | 'warn' | 'bad' | 'info' }>): void;
+  setQuality(q: 'low' | 'medium' | 'high'): void;
+}
+
+export interface Settings {
+  lang: Lang;
+  quality: 'low' | 'medium' | 'high';
+  lanes: boolean;
+  danger: boolean;
+  labels: boolean;
+  cinema: boolean;
+  feedOpen: boolean;
+  seenIntro: boolean;
+}
+
+export interface AppHost {
+  world: World;
+  renderer: RendererLike | null;
+  settings: Settings;
+  /** day number of a stored chronicle, if this world was loaded from one */
+  loadedDay: number | null;
+  saveSettings(): void;
+  saveWorld(): void;
+  newWorld(): void;
+}
+
+export const SPEEDS = [1, 3, 8, 24];
+/** game hours per real second at speed 1 (one day a minute) */
+export const BASE_RATE = 0.4;
+
+const $ = <T extends HTMLElement = HTMLElement>(root: ParentNode, sel: string) => root.querySelector(sel) as T;
+
+function parseSel(v: string | null | undefined): Selection {
+  if (!v) return null;
+  const i = v.indexOf(':');
+  const kind = v.slice(0, i);
+  const id = v.slice(i + 1);
+  if (kind === 'ship' || kind === 'port' || kind === 'water' || kind === 'faction') return { kind, id };
+  return null;
+}
+const sameSel = (a: Selection, b: Selection) => (!a && !b) || (!!a && !!b && a.kind === b.kind && a.id === b.id);
+
+export class App {
+  paused = true;
+  speedIdx = 0;
+  sel: Selection = null;
+  following: string | null = null;
+
+  private root: HTMLElement;
+  private host: AppHost;
+  private el!: Record<string, HTMLElement>;
+  private almOpen = false;
+  private almTab: AlmTab = 'glance';
+  private menuOpen = false;
+  private introOpen = true;
+  private feedFilter: ChronFilter = { tags: new Set(), notable: false };
+  private almFilter: ChronFilter = { tags: new Set(), notable: true };
+  private pointerDown = false;
+  private last: Record<string, string> = {};
+  private timers = { insp: 0, alm: 0, slow: 0, cinema: 0, gazette: 0, banner: 0 };
+  private lastChronLen = -1;
+  private lastEvId = 0;
+  private bannerQueue: ChronicleEvent[] = [];
+  private bannerEv: ChronicleEvent | null = null;
+  private lastDay = -1;
+  private mouse = { x: 0, y: 0 };
+  private hoverSel: Selection = null;
+  private cinemaSeen = 0;
+  private gazetteHover = false;
+
+  constructor(root: HTMLElement, host: AppHost) {
+    this.root = root;
+    this.host = host;
+    setLang(host.settings.lang);
+    bindWorld(host.world);
+    this.lastDay = Math.floor(host.world.t / 24);
+    this.lastEvId = host.world.chronicle.length ? host.world.chronicle[host.world.chronicle.length - 1].id : 0;
+    this.build();
+    this.bind();
+    this.applyOverlays();
+    this.refreshAll();
+  }
+
+  get w(): World {
+    return this.host.world;
+  }
+  timeScale(): number {
+    return this.paused || this.introOpen ? 0 : SPEEDS[this.speedIdx] * BASE_RATE;
+  }
+
+  // --- skeleton --------------------------------------------------------------
+  private build() {
+    const s = this.host.settings;
+    this.root.innerHTML = `
+    <div class="ltw-ui ${this.introOpen ? 'intro-on' : ''}">
+      <div class="vignette"></div>
+      <header class="topbar">
+        <div class="brand panel">
+          <button class="icon-btn" data-act="menu" title="${t('ui.menu')}">${ICON.menu}</button>
+          <div class="brand-txt"><b>${t('app.title')}</b><small>${t('app.reach')}</small></div>
+        </div>
+        <div class="ribbon panel">
+          <div class="dial"><div class="dial-sky"></div><div class="dial-orbit"><span class="sun">${ICON.sun}</span><span class="moon">${ICON.moon}</span></div><div class="dial-sea"></div></div>
+          <div class="when"><b class="r-day"></b><small class="r-season"></small></div>
+          <div class="clock"><b class="r-clock"></b><small class="r-tod"></small></div>
+          <div class="sky"><span class="r-sky-ico"></span><small class="r-sky"></small></div>
+          <div class="speeds">
+            <button class="spd pause" data-act="pause" title="${t('ui.pause')} (Space)"></button>
+            ${SPEEDS.map((v, i) => `<button class="spd" data-speed="${i}" title="${t('ui.speed')} ×${v} (${i + 1})">×${v}</button>`).join('')}
+          </div>
+        </div>
+        <div class="tools">
+          <div class="favor panel" title="${esc(t('ui.favor.tip'))}"><span class="favor-ico">${ICON.spark}</span><div><small>${t('ui.favor')}</small><div class="favor-bar"><i></i></div></div><b class="favor-n"></b></div>
+          <button class="big-btn panel" data-act="almanac" title="Tab">${ICON.book}<span>${t('ui.almanac')}</span></button>
+        </div>
+      </header>
+      <div class="toggles">
+        <button class="tgl" data-act="tgl-lanes" title="${esc(t('ui.winds.tip'))} (L)">${ICON.wind}<span>${t('ui.winds')}</span></button>
+        <button class="tgl" data-act="tgl-danger" title="${esc(t('ui.peril.tip'))} (P)">${ICON.skull}<span>${t('ui.peril')}</span></button>
+        <button class="tgl" data-act="tgl-labels" title="${esc(t('ui.labels.tip'))}">${ICON.tag}<span>${t('ui.labels')}</span></button>
+        <button class="tgl" data-act="tgl-cinema" title="${esc(t('ui.cinema.tip'))}">${ICON.film}<span>${t('ui.cinema')}</span></button>
+      </div>
+      <div class="banner"></div>
+      <aside class="feed panel ${s.feedOpen ? '' : 'shut'}">
+        <header><button class="feed-head" data-act="feed-toggle">${ICON.book}<b>${t('ui.chronicle')}</b><span class="caret">${ICON.down}</span></button></header>
+        <div class="feed-chips"></div>
+        <div class="feed-list"></div>
+      </aside>
+      <aside class="insp panel"><button class="x" data-act="insp-close" title="${t('ui.close')} (Esc)">${ICON.close}</button><div class="insp-body"></div></aside>
+      <div class="petitions"></div>
+      <div class="gazette panel"></div>
+      <div class="toasts"></div>
+      <div class="tip"></div>
+      <section class="almanac panel">
+        <header><div class="alm-title">${ICON.book}<b>${t('ui.almanac')}</b><small>${t('app.reach')}</small></div><nav class="tabs">${ALM_TABS.map((k) => `<button class="tab" data-tab="${k}">${t('alm.' + k)}</button>`).join('')}</nav><button class="x" data-act="almanac" title="${t('ui.close')} (Esc)">${ICON.close}</button></header>
+        <div class="alm-body"></div>
+      </section>
+      <div class="overlay menu"><div class="sheet panel">
+        <button class="x" data-act="menu" title="${t('ui.close')}">${ICON.close}</button>
+        <h2>${t('app.title')}</h2><p class="sub">${t('app.subtitle')}</p>
+        <div class="menu-row"><span>Language · 언어</span><div class="seg"><button data-lang="ko" class="${getLang() === 'ko' ? 'on' : ''}">한국어</button><button data-lang="en" class="${getLang() === 'en' ? 'on' : ''}">English</button></div></div>
+        <div class="menu-row"><span>${t('ui.quality')}</span><div class="seg">${(['low', 'medium', 'high'] as const).map((q) => `<button data-quality="${q}" class="${s.quality === q ? 'on' : ''}">${t('ui.quality.' + q)}</button>`).join('')}</div></div>
+        <div class="menu-row"><button class="btn" data-act="save">${t('ui.save')}</button><button class="btn danger" data-act="new-world">${t('ui.newWorld')}</button></div>
+        <h3>${t('help.title')}</h3>
+        <ul class="help">${['camera', 'select', 'time', 'overlays', 'deeds', 'almanac', 'keys'].map((k) => `<li>${t('help.' + k)}</li>`).join('')}</ul>
+      </div></div>
+      <div class="overlay intro ${this.introOpen ? 'open' : ''}"><div class="intro-card">
+        <div class="intro-mark">${ICON.wind}</div>
+        <h1>${t('app.title')}</h1><p class="sub">${t('app.subtitle')}</p>
+        <p>${t('intro.line1')}</p><p>${t('intro.line2')}</p><p>${t('intro.line3')}</p>
+        <div class="intro-btns">
+          ${this.host.loadedDay != null ? `<button class="btn primary" data-act="begin">${t('intro.continue', { n: this.host.loadedDay + 1 })}</button><button class="btn" data-act="new-world">${t('intro.fresh')}</button>` : `<button class="btn primary" data-act="begin">${t('intro.begin')}</button>`}
+        </div>
+        <div class="intro-lang"><button data-lang="ko" class="${getLang() === 'ko' ? 'on' : ''}">한국어</button> · <button data-lang="en" class="${getLang() === 'en' ? 'on' : ''}">English</button></div>
+      </div></div>
+      ${this.host.renderer ? '' : `<div class="nogl panel">${t('ui.webglFail')}</div>`}
+    </div>`;
+    const q = (s2: string) => $(this.root, s2);
+    this.el = {
+      ui: q('.ltw-ui'), day: q('.r-day'), season: q('.r-season'), clock: q('.r-clock'), tod: q('.r-tod'), sky: q('.r-sky'), skyIco: q('.r-sky-ico'),
+      orbit: q('.dial-orbit'), dialSky: q('.dial-sky'), favorBar: q('.favor-bar i'), favorN: q('.favor-n'), favor: q('.favor'),
+      feed: q('.feed'), feedChips: q('.feed-chips'), feedList: q('.feed-list'), insp: q('.insp'), inspBody: q('.insp-body'),
+      petitions: q('.petitions'), gazette: q('.gazette'), toasts: q('.toasts'), tip: q('.tip'), almanac: q('.almanac'), almBody: q('.alm-body'),
+      menu: q('.overlay.menu'), intro: q('.overlay.intro'), banner: q('.banner'), speeds: q('.speeds'), toggles: q('.toggles'),
+    };
+    this.last = {};
+    this.lastChronLen = -1;
+  }
+
+  // --- events ----------------------------------------------------------------
+  private bind() {
+    const root = this.root;
+    root.addEventListener('pointerdown', () => (this.pointerDown = true));
+    window.addEventListener('pointerup', () => (this.pointerDown = false));
+    window.addEventListener('pointermove', (e) => {
+      this.mouse.x = e.clientX;
+      this.mouse.y = e.clientY;
+      if (this.hoverSel) this.placeTip();
+    });
+    root.addEventListener('click', (e) => this.onClick(e));
+    root.addEventListener('mouseover', (e) => {
+      const a = (e.target as HTMLElement).closest?.('[data-sel]') as HTMLElement | null;
+      if (a) this.host.renderer?.setHover(parseSel(a.dataset.sel));
+    });
+    root.addEventListener('mouseout', (e) => {
+      const a = (e.target as HTMLElement).closest?.('[data-sel]') as HTMLElement | null;
+      if (a) this.host.renderer?.setHover(null);
+    });
+    this.root.addEventListener('mouseenter', (e) => { if ((e.target as HTMLElement).classList?.contains('gazette')) this.gazetteHover = true; }, true);
+    this.root.addEventListener('mouseleave', (e) => { if ((e.target as HTMLElement).classList?.contains('gazette')) this.gazetteHover = false; }, true);
+    window.addEventListener('keydown', (e) => this.onKey(e));
+  }
+
+  private onKey(e: KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (this.introOpen) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.begin(); }
+      return;
+    }
+    const k = e.key;
+    if (k === ' ') { e.preventDefault(); this.togglePause(); }
+    else if (k >= '1' && k <= '4') this.setSpeed(+k - 1);
+    else if (k === 'Tab') { e.preventDefault(); this.toggleAlmanac(); }
+    else if (k === 'Escape') {
+      if (this.menuOpen) this.toggleMenu();
+      else if (this.almOpen) this.toggleAlmanac();
+      else if (this.sel) this.select(null);
+    } else if (k === 'f' || k === 'F') this.toggleFollow();
+    else if (k === 'l' || k === 'L') this.toggleSetting('lanes');
+    else if (k === 'p' || k === 'P') this.toggleSetting('danger');
+  }
+
+  private onClick(e: MouseEvent) {
+    const target = e.target as HTMLElement;
+    const hit = (attr: string) => target.closest?.(`[${attr}]`) as HTMLElement | null;
+    let n: HTMLElement | null;
+    if ((n = hit('data-deed'))) { this.deed(n.dataset.deed as DeedId, n.dataset.target!); return; }
+    if ((n = hit('data-pet'))) { this.petition(+n.dataset.pet!, n.dataset.choice!); return; }
+    if ((n = hit('data-filter'))) { this.setFilter(n.closest('[data-scope]')?.getAttribute('data-scope') === 'alm' ? this.almFilter : this.feedFilter, n.dataset.filter!); return; }
+    if ((n = hit('data-tab'))) { this.almTab = n.dataset.tab as AlmTab; this.el.almBody.scrollTop = 0; this.renderAlmanac(true); return; }
+    if ((n = hit('data-speed'))) { this.setSpeed(+n.dataset.speed!); return; }
+    if ((n = hit('data-lang'))) { this.setLanguage(n.dataset.lang as Lang); return; }
+    if ((n = hit('data-quality'))) { this.host.settings.quality = n.dataset.quality as Settings['quality']; this.host.renderer?.setQuality(this.host.settings.quality); this.host.saveSettings(); this.rebuild(); return; }
+    if ((n = hit('data-sel'))) { this.select(parseSel(n.dataset.sel), true); return; }
+    if ((n = hit('data-act'))) { this.act(n.dataset.act!); return; }
+    if ((n = hit('data-ev'))) { this.focusEvent(+n.dataset.ev!); return; }
+    if (target.classList.contains('overlay') && target.classList.contains('menu')) this.toggleMenu();
+  }
+
+  private act(a: string) {
+    switch (a) {
+      case 'pause': this.togglePause(); break;
+      case 'almanac': this.toggleAlmanac(); break;
+      case 'menu': this.toggleMenu(); break;
+      case 'insp-close': this.select(null); break;
+      case 'follow': this.toggleFollow(); break;
+      case 'locate': if (this.sel) this.focus(this.sel); break;
+      case 'feed-toggle': this.host.settings.feedOpen = !this.host.settings.feedOpen; this.el.feed.classList.toggle('shut', !this.host.settings.feedOpen); this.host.saveSettings(); break;
+      case 'tgl-lanes': this.toggleSetting('lanes'); break;
+      case 'tgl-danger': this.toggleSetting('danger'); break;
+      case 'tgl-labels': this.toggleSetting('labels'); break;
+      case 'tgl-cinema': this.toggleSetting('cinema'); break;
+      case 'gazette-close': this.timers.gazette = 0; this.el.gazette.classList.remove('open'); break;
+      case 'banner': if (this.bannerEv) this.focusEvent(this.bannerEv.id); break;
+      case 'save': this.host.saveWorld(); this.toast(t('ui.saved'), 'good'); break;
+      case 'new-world': if (window.confirm(t('ui.newWorld.confirm'))) this.host.newWorld(); break;
+      case 'begin': this.begin(); break;
+    }
+  }
+
+  // --- actions ---------------------------------------------------------------
+  private begin() {
+    this.introOpen = false;
+    this.paused = false;
+    this.host.settings.seenIntro = true;
+    this.host.saveSettings();
+    this.el.intro.classList.remove('open');
+    this.el.ui.classList.remove('intro-on');
+    this.renderSpeeds();
+  }
+  togglePause() {
+    this.paused = !this.paused;
+    this.renderSpeeds();
+  }
+  setSpeed(i: number) {
+    this.speedIdx = Math.max(0, Math.min(SPEEDS.length - 1, i));
+    this.paused = false;
+    this.renderSpeeds();
+  }
+  private toggleAlmanac() {
+    this.almOpen = !this.almOpen;
+    this.el.almanac.classList.toggle('open', this.almOpen);
+    if (this.almOpen) this.renderAlmanac(true);
+  }
+  private toggleMenu() {
+    this.menuOpen = !this.menuOpen;
+    this.el.menu.classList.toggle('open', this.menuOpen);
+  }
+  private toggleSetting(k: 'lanes' | 'danger' | 'labels' | 'cinema') {
+    const s = this.host.settings;
+    s[k] = !s[k];
+    if (k === 'cinema') {
+      this.timers.cinema = 0;
+      if (!s.cinema) this.setFollow(null);
+    }
+    this.applyOverlays();
+    this.host.saveSettings();
+  }
+  private applyOverlays() {
+    const s = this.host.settings;
+    this.host.renderer?.setOverlays({ lanes: s.lanes, danger: s.danger, labels: s.labels, weather: true });
+    const btns = this.el.toggles.querySelectorAll('.tgl');
+    (['lanes', 'danger', 'labels', 'cinema'] as const).forEach((k, i) => btns[i]?.classList.toggle('on', s[k]));
+  }
+  private setLanguage(lang: Lang) {
+    this.host.settings.lang = lang;
+    setLang(lang);
+    this.host.renderer?.setLang(lang);
+    this.host.saveSettings();
+    this.rebuild();
+  }
+  private rebuild() {
+    this.build();
+    this.el.menu.classList.toggle('open', this.menuOpen);
+    this.el.almanac.classList.toggle('open', this.almOpen);
+    this.applyOverlays();
+    this.refreshAll();
+  }
+  private setFilter(f: ChronFilter, v: string) {
+    if (v === 'all') f.tags.clear();
+    else if (v === 'notable') f.notable = !f.notable;
+    else if (f.tags.has(v)) f.tags.delete(v);
+    else f.tags.add(v);
+    if (f === this.feedFilter) { this.lastChronLen = -1; this.renderFeed(); }
+    else this.renderAlmanac(true);
+  }
+
+  select(sel: Selection, focus = false) {
+    if (sel && sel.kind === 'ship') {
+      const id = sel.id;
+      if (!this.w.ships.some((s) => s.id === id) && !this.w.graveyard.some((g) => g.id === id)) sel = null;
+    }
+    this.sel = sel;
+    this.host.renderer?.setSelection(sel);
+    if (this.following && (!sel || sel.kind !== 'ship' || sel.id !== this.following)) this.setFollow(null);
+    this.el.ui.classList.toggle('has-insp', !!sel);
+    this.el.insp.classList.toggle('open', !!sel);
+    if (sel) {
+      this.el.inspBody.scrollTop = 0;
+      this.renderInspector(true);
+      if (focus) this.focus(sel);
+    }
+  }
+  /** a click on the 3D world */
+  pick(sel: Selection) {
+    if (this.introOpen) return;
+    if (this.host.settings.cinema && sel) this.toggleSetting('cinema');
+    this.select(sel);
+  }
+  hover(sel: Selection) {
+    if (sameSel(sel, this.hoverSel)) return;
+    this.hoverSel = sel;
+    if (!sel || this.introOpen) { this.el.tip.classList.remove('open'); return; }
+    this.el.tip.innerHTML = this.tipHtml(sel);
+    this.el.tip.classList.add('open');
+    this.placeTip();
+  }
+  private placeTip() {
+    const tip = this.el.tip;
+    const x = Math.min(window.innerWidth - tip.offsetWidth - 12, this.mouse.x + 18);
+    const y = Math.min(window.innerHeight - tip.offsetHeight - 12, this.mouse.y + 18);
+    tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
+  private tipHtml(sel: NonNullable<Selection>): string {
+    const w = this.w;
+    if (sel.kind === 'ship') {
+      const s = w.ships.find((x) => x.id === sel.id);
+      if (!s) return '';
+      return `<b>${esc(L(s.name))}</b><small>${t('kind.' + s.kind)} · ${esc(L(s.captain.name))}</small><p>${tx(s.decision?.key ?? 'goal.none', s.decision?.params ?? {})}</p>`;
+    }
+    if (sel.kind === 'port') {
+      const p = PORT[sel.id];
+      if (!p) return '';
+      const needs = p.hidden ? null : portNeeds(w.ports[sel.id]);
+      return `<b>${esc(L(p.name))}</b><small>${t('portkind.' + p.kind)} · ${esc(L(p.epithet))}</small>${needs ? `<p class="tip-flags">${portStatusChips(w, sel.id)}</p>` + (needs.scarce.length ? `<p>${t('alm.col.needs')}: ${needs.scarce.slice(0, 3).map((g) => esc(L(GOOD[g].name))).join(', ')}</p>` : '') : ''}`;
+    }
+    if (sel.kind === 'water') {
+      const wd = WATER[sel.id];
+      if (!wd) return '';
+      return `<b>${esc(L(wd.name))}</b><small>${t('water.danger')}: ${t('water.danger.' + dangerLevel(w.waters[sel.id].danger))}</small>`;
+    }
+    return '';
+  }
+
+  private focus(sel: NonNullable<Selection>) {
+    if (sel.kind === 'faction') return;
+    if (sel.kind === 'ship' && !this.w.ships.some((s) => s.id === sel.id && s.alive)) return;
+    this.host.renderer?.focusOn(sel);
+  }
+  private toggleFollow() {
+    if (!this.sel || this.sel.kind !== 'ship') return;
+    this.setFollow(this.following === this.sel.id ? null : this.sel.id);
+    this.renderInspector(true);
+  }
+  private setFollow(id: string | null) {
+    this.following = id;
+    this.host.renderer?.follow(id);
+  }
+
+  private focusEvent(id: number) {
+    const e = findEvent(this.w, id);
+    if (!e) return;
+    const ship = e.ships?.map((sid) => this.w.ships.find((s) => s.id === sid && s.alive)).find(Boolean);
+    if (e.pos) this.host.renderer?.focusOn(e.pos);
+    if (ship && !e.pos) this.select({ kind: 'ship', id: ship.id }, true);
+    else if (ship) this.select({ kind: 'ship', id: ship.id });
+    else if (e.portId) this.select({ kind: 'port', id: e.portId }, !e.pos);
+    else if (e.waterId) this.select({ kind: 'water', id: e.waterId }, !e.pos);
+    else if (e.factions?.[0]) this.select({ kind: 'faction', id: e.factions[0] });
+    else if (e.ships?.[0]) this.select({ kind: 'ship', id: e.ships[0] });
+  }
+
+  private deed(deed: DeedId, target: string) {
+    const can = canDeed(this.w, deed, target);
+    if (!can.ok) { this.toast(t(can.why ?? 'deed.badTarget'), 'bad'); return; }
+    if (doDeed(this.w, deed, target)) {
+      this.toast(`${t('deed.' + deed)} — ${t('deed.done')}`, 'good');
+      this.el.favor.classList.remove('pulse');
+      void this.el.favor.offsetWidth;
+      this.el.favor.classList.add('pulse');
+      this.refreshAll();
+    }
+  }
+  private petition(id: number, choice: string) {
+    const ok = answerPetition(this.w, id, choice);
+    if (!ok) this.toast(t('deed.noFavor'), 'bad');
+    else if (choice !== 'decline') this.toast(t('deed.done'), 'good');
+    this.refreshAll();
+  }
+
+  toast(msg: string, tone = '') {
+    const d = document.createElement('div');
+    d.className = `toast ${tone}`;
+    d.textContent = msg;
+    this.el.toasts.appendChild(d);
+    setTimeout(() => d.classList.add('out'), 2600);
+    setTimeout(() => d.remove(), 3200);
+  }
+
+  // --- rendering ---------------------------------------------------------------
+  private set(key: string, el: HTMLElement, html: string): boolean {
+    if (this.last[key] === html) return false;
+    this.last[key] = html;
+    el.innerHTML = html;
+    return true;
+  }
+  private txt(key: string, el: HTMLElement, s: string) {
+    if (this.last[key] === s) return;
+    this.last[key] = s;
+    el.textContent = s;
+  }
+
+  private renderSpeeds() {
+    const btns = this.el.speeds.querySelectorAll('.spd');
+    btns[0].innerHTML = this.paused ? ICON.play : ICON.pause;
+    btns[0].classList.toggle('on', this.paused);
+    for (let i = 0; i < SPEEDS.length; i++) btns[i + 1].classList.toggle('on', !this.paused && i === this.speedIdx);
+    this.el.ui.classList.toggle('is-paused', this.paused && !this.introOpen);
+  }
+
+  private renderRibbon() {
+    const w = this.w;
+    const day = Math.floor(w.t / 24);
+    const h = hourOf(w.t);
+    this.txt('day', this.el.day, t('ui.day', { n: day + 1 }));
+    this.txt('season', this.el.season, `${t('season.' + seasonOf(w.t))} · ${t('ui.year', { n: Math.floor(day / 96) + 1 })}`);
+    this.txt('clock', this.el.clock, clock(w.t));
+    const tod = h < 5 ? 'night' : h < 7.5 ? 'dawn' : h < 11 ? 'morning' : h < 14 ? 'noon' : h < 18 ? 'afternoon' : h < 20.5 ? 'dusk' : 'night';
+    this.txt('tod', this.el.tod, t('time.' + tod));
+    this.el.orbit.style.transform = `rotate(${(((h - 13) / 24) * 360).toFixed(1)}deg)`;
+    const dl = daylight(w.t);
+    this.el.dialSky.style.opacity = (0.15 + dl * 0.85).toFixed(2);
+    let sky = 'clear';
+    let worst = 0;
+    for (const c of w.cells) {
+      const rank = c.kind === 'storm' ? 3 : c.kind === 'fog' ? 2 : 1;
+      if (c.intensity > 0.3 && rank > worst) { worst = rank; sky = c.kind; }
+    }
+    if (!worst && w.overcast > 0.55) sky = 'cloudy';
+    if (this.last.sky !== sky) {
+      this.last.sky = sky;
+      this.el.sky.textContent = t('sky.' + sky);
+      this.el.skyIco.innerHTML = sky === 'storm' ? ICON.storm : sky === 'fog' ? ICON.fog : sky === 'rain' ? ICON.rain : sky === 'cloudy' ? ICON.cloud : dl > 0.3 ? ICON.sun : ICON.moon;
+      this.el.skyIco.className = 'r-sky-ico sky-' + sky;
+    }
+    const f = w.player.favor;
+    this.txt('favorN', this.el.favorN, String(Math.floor(f)));
+    this.el.favorBar.style.width = `${(f / w.player.favorMax) * 100}%`;
+  }
+
+  private renderFeed() {
+    const w = this.w;
+    if (this.lastChronLen === w.chronicle.length && this.last.feedLang === getLang()) return;
+    const prevMax = this.lastChronLen < 0 ? Infinity : this.lastEvId;
+    this.lastChronLen = w.chronicle.length;
+    this.last.feedLang = getLang();
+    this.set('feedChips', this.el.feedChips, filterChips(this.feedFilter, 'feed'));
+    const rows: string[] = [];
+    for (let i = w.chronicle.length - 1; i >= 0 && rows.length < 36; i--) {
+      const e = w.chronicle[i];
+      if (!passes(e, this.feedFilter)) continue;
+      const row = headlineRow(e, Math.floor(e.t / 24) !== Math.floor(w.t / 24));
+      rows.push(e.id > prevMax ? row.replace('class="log-row', 'class="log-row fresh') : row);
+    }
+    if (this.pointerDown) { this.lastChronLen = -1; return; }
+    this.set('feed', this.el.feedList, rows.length ? `<ul class="log">${rows.join('')}</ul>` : `<p class="muted pad">${t('ui.noEvents')}</p>`);
+    // banners for the great events
+    for (let i = w.chronicle.length - 1; i >= 0; i--) {
+      const e = w.chronicle[i];
+      if (e.id <= this.lastEvId) break;
+      if (e.weight >= 3) this.bannerQueue.unshift(e);
+    }
+    if (w.chronicle.length) this.lastEvId = w.chronicle[w.chronicle.length - 1].id;
+    if (this.bannerQueue.length > 3) this.bannerQueue.splice(0, this.bannerQueue.length - 3);
+  }
+
+  private renderBanner(dt: number) {
+    this.timers.banner -= dt;
+    if (this.timers.banner > 0) return;
+    const next = this.bannerQueue.shift();
+    if (!next) {
+      if (this.bannerEv) { this.bannerEv = null; this.el.banner.classList.remove('open'); }
+      return;
+    }
+    this.bannerEv = next;
+    this.el.banner.innerHTML = `<button class="banner-card tag-${next.tag}" data-act="banner"><span class="b-ico">${ICON[next.tag === 'piracy' ? 'skull' : next.tag === 'weather' ? 'storm' : next.tag === 'faction' ? 'faction' : 'spark']}</span><span class="b-txt">${eventHtml(next).replace(/<a /g, '<span ').replace(/<\/a>/g, '</span>').replace(/data-sel="[^"]*"/g, '')}</span></button>`;
+    this.el.banner.classList.remove('open');
+    void this.el.banner.offsetWidth;
+    this.el.banner.classList.add('open');
+    this.timers.banner = 6.5;
+  }
+
+  private renderInspector(force = false) {
+    if (!this.sel) return;
+    if (!force && this.pointerDown) return;
+    const body = this.el.inspBody;
+    const top = body.scrollTop;
+    const html = inspectorHtml(this.w, this.sel, this.following === this.sel.id);
+    if (!html) { this.select(null); return; }
+    if (this.set('insp', body, html)) body.scrollTop = top;
+  }
+
+  private renderAlmanac(force = false) {
+    if (!this.almOpen) return;
+    if (!force && this.pointerDown) return;
+    const body = this.el.almBody;
+    const top = body.scrollTop;
+    this.el.almanac.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.tab === this.almTab));
+    if (this.set('alm', body, `<div class="alm-tab alm-${this.almTab}">${almanacHtml(this.w, this.almTab, this.sel, this.almFilter)}</div>`)) body.scrollTop = top;
+  }
+
+  private renderPetitions() {
+    const w = this.w;
+    const html = w.petitions.map((p) => {
+      const params: Record<string, string | number> = { ...p.data };
+      if (getLang() === 'ko' && params.stormKo) params.storm = params.stormKo;
+      if (p.portId) params.port = p.portId;
+      if (p.shipId) params.ship = p.shipId;
+      if (p.waterId) params.water = p.waterId;
+      if (p.good) params.good = p.good;
+      const left = Math.max(1, Math.round(p.expiresT - w.t));
+      return `<div class="petition panel"><header>${ICON.lantern}<b>${t('pet.title')}</b><small>${t('pet.expires', { n: left })}</small></header><p>${tx(p.type, params)}</p><div class="pet-btns">${p.choices.map((c) => `<button class="btn ${c.key === 'decline' ? 'ghost' : 'primary'}" data-pet="${p.id}" data-choice="${c.key}" ${c.cost > w.player.favor ? 'disabled' : ''}>${t('pet.choice.' + c.key)}${c.cost ? `<span class="deed-cost">${ICON.spark}${c.cost}</span>` : ''}</button>`).join('')}</div></div>`;
+    }).join('');
+    if (this.pointerDown) return;
+    this.set('pets', this.el.petitions, html);
+  }
+
+  private renderBadges() {
+    const r = this.host.renderer;
+    if (!r) return;
+    const w = this.w;
+    const out: Record<string, { text: string; tone?: 'good' | 'warn' | 'bad' | 'info' }> = {};
+    for (const p of MARKET_PORTS) {
+      const st = w.ports[p.id];
+      const inc = w.incidents.filter((i) => i.portId === p.id);
+      const short = inc.find((i) => i.kind === 'shortage');
+      const blight = inc.find((i) => i.kind === 'blight');
+      if (inc.some((i) => i.kind === 'unrest')) out[p.id] = { text: t('port.status.unrest'), tone: 'bad' };
+      else if (short) out[p.id] = { text: t('port.status.shortage', { good: L(GOOD[short.good!].name) }), tone: 'bad' };
+      else if (st.festivalUntil > w.t) out[p.id] = { text: t('port.status.festival'), tone: 'good' };
+      else if (blight) out[p.id] = { text: t('port.status.blight', { good: L(GOOD[blight.good!].name) }), tone: 'warn' };
+    }
+    const key = JSON.stringify(out);
+    if (this.last.badges !== key) { this.last.badges = key; r.setPortBadges(out); }
+  }
+
+  private dawn() {
+    const html = gazetteHtml(this.w);
+    if (!html) return;
+    this.el.gazette.innerHTML = html;
+    this.el.gazette.classList.add('open');
+    this.timers.gazette = SPEEDS[this.speedIdx] >= 24 ? 7 : 14;
+  }
+
+  /** let the camera wander to wherever something is happening */
+  private cinema(dt: number) {
+    if (!this.host.settings.cinema || this.introOpen || this.almOpen) return;
+    this.timers.cinema -= dt;
+    if (this.timers.cinema > 0) return;
+    const w = this.w;
+    for (let i = w.chronicle.length - 1; i >= 0; i--) {
+      const e = w.chronicle[i];
+      if (w.t - e.t > 8 || e.id <= this.cinemaSeen) break;
+      if (e.weight >= 2 && e.type !== 'ev.petition') {
+        this.cinemaSeen = e.id;
+        this.focusEvent(e.id);
+        const ship = this.sel && this.sel.kind === 'ship' ? this.sel.id : null;
+        if (ship) this.setFollow(ship);
+        this.timers.cinema = 11;
+        return;
+      }
+    }
+    const lively = w.ships.filter((s) => s.alive && (s.state === 'hunting' || s.state === 'fleeing'));
+    const pool = lively.length ? lively : w.ships.filter((s) => s.alive && s.state !== 'docked' && s.id !== this.following);
+    if (pool.length) {
+      const s = pool[Math.floor(Math.random() * pool.length)];
+      this.select({ kind: 'ship', id: s.id }, true);
+      this.setFollow(s.id);
+    }
+    this.timers.cinema = lively.length ? 12 : 16;
+  }
+
+  private refreshAll() {
+    this.renderSpeeds();
+    this.renderRibbon();
+    this.lastChronLen = -1;
+    this.renderFeed();
+    this.renderInspector(true);
+    this.renderAlmanac(true);
+    this.renderPetitions();
+    this.renderBadges();
+  }
+
+  /** once per frame */
+  update(dt: number) {
+    const w = this.w;
+    this.renderRibbon();
+    this.renderFeed();
+    this.renderBanner(dt);
+    this.cinema(dt);
+    const day = Math.floor(w.t / 24);
+    if (day !== this.lastDay) {
+      this.lastDay = day;
+      this.dawn();
+    }
+    if (this.timers.gazette > 0 && !this.gazetteHover) {
+      this.timers.gazette -= dt;
+      if (this.timers.gazette <= 0) this.el.gazette.classList.remove('open');
+    }
+    if ((this.timers.insp -= dt) <= 0) {
+      this.timers.insp = 0.4;
+      this.renderInspector();
+    }
+    if ((this.timers.alm -= dt) <= 0) {
+      this.timers.alm = this.almTab === 'glance' ? 0.6 : 1;
+      this.renderAlmanac();
+    }
+    if ((this.timers.slow -= dt) <= 0) {
+      this.timers.slow = 0.8;
+      this.renderPetitions();
+      this.renderBadges();
+      if (this.hoverSel) this.el.tip.innerHTML = this.tipHtml(this.hoverSel);
+      if (this.following && !w.ships.some((s) => s.id === this.following && s.alive)) this.setFollow(null);
+    }
+  }
+}
+
+export { ent, fmt, waterAt };
