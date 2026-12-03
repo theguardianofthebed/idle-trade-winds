@@ -29,9 +29,27 @@
     },
     "win": {
       "target": [
-        "nsis",
-        "zip"
-      ]
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Little-Trade-Winds-${version}-win-x64.${ext}"
     },
     "mac": {
       "target": [
@@ -47,6 +65,23 @@
     },
     "extraMetadata": {
       "main": "electron/main.cjs"
+    },
+    "electronLanguages": [
+      "en-US",
+      "ko"
+    ],
+    "nsis": {
+      "artifactName": "Little-Trade-Winds-Setup-${version}.${ext}",
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Little Trade Winds",
+      "uninstallDisplayName": "Little Trade Winds",
+      "runAfterFinish": true
+    },
+    "portable": {
+      "artifactName": "Little-Trade-Winds-${version}-portable.${ext}"
     }
   },
   "devDependencies": {

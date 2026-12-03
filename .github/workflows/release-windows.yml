@@ -1,0 +1,82 @@
+# Windows 실행 파일을 만들어 이 저장소의 Release 에 올립니다.
+#
+# 언제 도나요?
+#   - package.json 의 "version" 을 올려서 작업 브랜치에 푸시했을 때 (같은 버전의 Release 가 이미 있으면 아무것도 하지 않음)
+#   - Actions 탭 → "Release Windows build" → "Run workflow" 를 눌렀을 때
+#
+# 저장소가 비공개이므로 Release 도 접근 권한이 있는 사람만 받을 수 있습니다(공개 배포 아님).
+# Windows 러너는 무료 사용량이 2배로 계산됩니다(한 번에 실제 6~8분 → 12~16분 차감). 꼭 필요할 때만 버전을 올리세요.
+name: Release Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude/little-trade-winds
+    paths:
+      - package.json
+      - .github/workflows/release-windows.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # 값싼 Linux 러너에서 "이 버전이 이미 올라가 있는지"만 먼저 확인합니다.
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release v$version already exists - nothing to do."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.exists != 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist -- --win --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Publish to the repository's Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          notes="docs/releases/v$VERSION.md"
+          if [ ! -f "$notes" ]; then notes="docs/releases/default.md"; fi
+          ls -la release
+          gh release create "v$VERSION" \
+            release/Little-Trade-Winds-Setup-*.exe \
+            release/Little-Trade-Winds-*-portable.exe \
+            release/Little-Trade-Winds-*-win-x64.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Little Trade Winds $VERSION (Windows)" \
+            --notes-file "$notes"

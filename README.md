@@ -21,12 +21,24 @@
 
 ## 실행하기
 
-### 준비물 (처음 한 번)
+### Windows — 파일 하나 받아서 실행 (가장 쉬운 방법)
+
+1. 이 저장소의 **[Releases](https://github.com/theguardianofthebed/little-trade-wind/releases)** 로 갑니다(저장소 오른쪽의 "Releases").
+2. 맨 위 버전의 **Assets** 에서 `Little-Trade-Winds-Setup-….exe` 를 내려받습니다.
+3. 더블클릭하면 설치되고 게임이 바로 켜집니다. 다음부터는 바탕 화면의 **Little Trade Winds** 로 실행합니다.
+
+- **"Windows 의 PC 보호" 창이 뜨면** `추가 정보` → `실행` 을 누릅니다. 유료 코드 서명을 하지 않아서 뜨는 경고입니다.
+- 설치하고 싶지 않으면 `…-portable.exe`(파일 하나로 실행, 시작이 조금 느림)나 `…-win-x64.zip`(압축을 풀어 실행)을 받으세요.
+- Node.js, Git, 터미널은 필요 없습니다. 저장소가 비공개라 GitHub 에 로그인한 상태여야 내려받을 수 있습니다.
+
+### 소스에서 직접 실행 (개발용)
+
+#### 준비물 (처음 한 번)
 
 1. **Node.js 22 이상** — <https://nodejs.org> 에서 "LTS" 버전을 내려받아 설치합니다.
 2. **Git** — <https://git-scm.com> (이미 있으면 건너뜁니다).
 
-### 내려받아 실행
+#### 내려받아 실행
 
 터미널(Windows 는 PowerShell)을 열고 한 줄씩 실행합니다.
 
@@ -59,8 +71,11 @@ npm start
 npm run dist
 ```
 
-`release/` 폴더에 Windows 는 설치 파일(.exe)과 zip, macOS 는 .dmg, Linux 는 .AppImage 가 생깁니다.
+`release/` 폴더에 Windows 는 설치 파일(.exe)·휴대용(.exe)·zip, macOS 는 .dmg, Linux 는 .AppImage 가 생깁니다.
 (자기 운영체제용만 만들어집니다.)
+
+저장소의 Release 에 올라가는 Windows 파일은 GitHub Actions(`.github/workflows/release-windows.yml`)가 만듭니다.
+`package.json` 의 `version` 을 올려 푸시하면 새 버전이 자동으로 빌드되어 올라갑니다.
 
 ### 브라우저로 열어 보기 (개발용)
 
