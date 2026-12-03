@@ -4,7 +4,7 @@ _마지막 갱신: 2026-12-03 (세션 3 — 예약 실행)_
 
 - **작업 브랜치:** `claude/little-trade-winds`. `main` 은 없습니다(소유자 지시: main 병합 금지). 공개 배포도 하지 않았습니다.
   - 예약 실행 세션은 시스템이 정해 준 임시 브랜치(`claude/fervent-ramanujan-…` 같은 이름)에도 같은 커밋을 올립니다. 내용은 작업 브랜치와 같으니 무시하거나 지워도 됩니다.
-- **Windows 실행 파일:** 저장소의 [Releases](https://github.com/theguardianofthebed/little-trade-wind/releases) 에 있습니다(비공개 저장소라 권한이 있는 사람만 받을 수 있음). **최신은 v0.4.0** (2026-12-03, 빌드가 끝났는지는 Releases 에서 확인).
+- **Windows 실행 파일:** 저장소의 [Releases](https://github.com/theguardianofthebed/little-trade-wind/releases) 에 있습니다(비공개 저장소라 권한이 있는 사람만 받을 수 있음). **최신은 v0.4.0** (2026-12-03, 빌드 성공·파일 3개 올라감 확인).
   - v0.1.0 = 세션 1 끝의 게임 · v0.2.0 = 음악·효과음·렉 줄이기 · v0.3.0 = 커 가는 항구(등급·공방·선단) · v0.4.0 = 빈 섬의 새 정착지
   - 지금까지 Windows 빌드를 5번 돌렸습니다(세션 2에서 3번, 세션 3에서 2번 — 그중 한 번은 테스트 하나가 느린 빌드 서버에서 5초 제한을 넘겨 실패해서 제한을 늘리고 다시 돌림. 무료 사용량 약 55분 차감, 월 2,000분 중). 돈이 드는 것은 쓰지 않았습니다.
   `package.json` 의 `version` 을 올려 작업 브랜치에 푸시하면 GitHub Actions 가 새 버전을 빌드해 올립니다(Windows 빌드 1회 ≈ 무료 사용량 12분).
