@@ -193,7 +193,11 @@ export function dailyPort(w: World, port: PortState) {
   port.unrest = clamp(port.unrest + dUnrest - festive * 0.2, 0, 1);
 
   // people drift toward prosperous, fed towns
-  const growth = (port.prosperity - 0.45) * 0.004 - (hunger > 0.6 ? 0.006 : 0);
+  // ...but a town can only grow as far as its larder allows: growth slows as it fills up,
+  // and hungry or restless towns lose people until the ships can feed those who stay
+  const size = port.pop / def.pop;
+  const room = clamp((1.7 - size) / 0.5, 0, 1);
+  const growth = Math.max(0, port.prosperity - 0.45) * 0.004 * room - Math.max(0, 0.45 - port.prosperity) * 0.004 - hunger * hunger * 0.02 - port.unrest * 0.003;
   port.pop = clamp(port.pop * (1 + growth), def.pop * 0.6, def.pop * 1.7);
 
   port.treasury += port.tradeToday * port.tariff;

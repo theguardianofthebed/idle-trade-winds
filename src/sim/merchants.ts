@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 import { dayOf, emit, fx } from './chronicle';
 import { FACTION, GOOD, GOOD_IDS, MARKET_PORTS, PORT, WATER } from './data';
+import { settleDebts } from './crew';
 import { buyCost, priceFor, sellValue, targetStock, tariffFor } from './economy';
 import { portPath, portPathWaters, seaPath, pathLength } from './nav';
 import { shiftRelation } from './relations';
@@ -138,6 +139,9 @@ function prospect(w: World, s: Ship, portId: string): number {
 }
 
 export function merchantPlan(w: World, s: Ship) {
+  // a captain with no credit left cannot buy a single crate: settle it now, in harbour,
+  // instead of sailing empty for weeks hoping the books fix themselves
+  if (s.gold + CREDIT <= 0 && cargoUnits(s) === 0 && !settleDebts(w, s)) return;
   const here = w.ports[s.portId!];
   const m = s.merchant!;
   const tr = s.captain.traits;
@@ -528,9 +532,10 @@ export function merchantThreat(w: World, s: Ship, pirate: Ship, ownStrength: num
 /** the chase is over without a fight */
 export function merchantShookOff(w: World, s: Ship, pirate: Ship) {
   s.pursuerId = null;
+  const m = s.merchant;
+  if (!m) return; // it turned pirate while being chased
   s.stats.escaped++;
   s.morale = clamp(s.morale + 0.04, 0, 1);
-  const m = s.merchant!;
   const here = pirate.destWaterId ?? '';
   if (m && here) m.danger[here] = clamp((m.danger[here] ?? 0.1) + 0.2, 0, 1);
   emit(w, { type: 'ev.escaped', tag: 'piracy', weight: 1, ships: [s.id, pirate.id], pos: { ...s.pos }, factions: [s.factionId, pirate.factionId], data: {} });

@@ -20,6 +20,7 @@ export function dailyIncidents(w: World) {
   const endedGroups = new Set<number>();
   w.incidents = w.incidents.filter((i) => {
     if (w.t < i.endT) return true;
+    if (i.kind === 'unrest') return true; // ends only when the town has calmed (below), so the tariff is always rolled back
     if (i.kind === 'blight' && i.group !== undefined) {
       // a lean season ends everywhere at once: one line in the chronicle, not six
       if (!endedGroups.has(i.group)) {
@@ -177,7 +178,7 @@ export function dailyIncidents(w: World) {
 // --- petitions --------------------------------------------------------------
 
 export function dailyPetitions(w: World) {
-  w.petitions = w.petitions.filter((p) => w.t < p.expiresT);
+  w.petitions = w.petitions.filter((p) => w.t < p.expiresT && !(p.type === 'pet.storm' && !w.cells.some((c) => c.id === p.data.cell)));
   if (w.petitions.length >= 2 || !chance(w, 0.45)) return;
   const mk = (p: Omit<Petition, 'id' | 'bornT' | 'expiresT'>) => {
     if (w.petitions.some((x) => x.type === p.type && x.portId === p.portId && x.shipId === p.shipId && x.waterId === p.waterId)) return;

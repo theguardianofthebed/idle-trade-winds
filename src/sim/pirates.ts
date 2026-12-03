@@ -2,7 +2,7 @@
 // Pirate crews: pick a hunting ground, lie in wait, weigh each prey, go home
 // to fence the loot — and learn which waters pay and which bite back.
 // ---------------------------------------------------------------------------
-import { dayOf, emit, fx } from './chronicle';
+import { TICK, dayOf, emit, fx } from './chronicle';
 import { cargoValue, resolveRaid } from './combat';
 import { GOOD, GOOD_IDS, PORT, WATER, WATERS, waterAt } from './data';
 import { sellValue } from './economy';
@@ -165,6 +165,10 @@ export function pirateDock(w: World, s: Ship) {
 
 /** look around: wardens to avoid, prey worth the risk */
 function perceive(w: World, s: Ship): void {
+  // one look every tenth of an hour, however finely time is being stepped
+  const mem = s.pirate!;
+  if (w.t - (mem.lookT ?? -1) < TICK - 1e-9) return;
+  mem.lookT = w.t;
   const tr = s.captain.traits;
   const vis = visibility(w, s.pos);
   const night = vis < 0.6;
@@ -282,7 +286,7 @@ export function stepPirate(w: World, s: Ship, dt: number) {
         s.pathIdx = 0;
         s.decision = { t: w.t, key: 'goal.lurk', params: { water: s.destWaterId ?? '' }, reasons: [{ key: 'why.lostPrey', weight: -0.3 }], options: [] };
       };
-      if (!t || !t.alive || t.state === 'docked') return giveUp(false);
+      if (!t || !t.alive || t.state === 'docked' || t.kind !== 'merchant') return giveUp(false);
       const d = dist(t.pos, s.pos);
       const vis = visibility(w, s.pos);
       if (w.t - s.phaseT > 11 || d > 340) return giveUp(true);

@@ -27,14 +27,12 @@ export function shiftRelation(w: World, a: string, b: string, delta: number, key
   const mixed = (FACTION[a].kind === 'pirate') !== (FACTION[b].kind === 'pirate') && FACTION[a].kind !== 'warden' && FACTION[b].kind !== 'warden';
   // thresholds crossed become stories
   if (bothMerchant && before > -45 && after <= -45) {
-    w.incidents.push({ id: w.nextId++, kind: 'feud', factionA: a, factionB: b, startT: w.t, endT: w.t + 24 * 200, power: 1 });
-    emit(w, { type: 'ev.feud', tag: 'faction', weight: 3, factions: [a, b], data: {} });
-  } else if (bothMerchant && before < -22 && after >= -22) {
-    const inc = w.incidents.find((i) => i.kind === 'feud' && ((i.factionA === a && i.factionB === b) || (i.factionA === b && i.factionB === a)));
-    if (inc) {
-      w.incidents = w.incidents.filter((i) => i !== inc);
-      emit(w, { type: 'ev.reconcile', tag: 'faction', weight: 2, factions: [a, b], data: {} });
+    if (!feuding(w, a, b)) {
+      w.incidents.push({ id: w.nextId++, kind: 'feud', factionA: a, factionB: b, startT: w.t, endT: w.t + 24 * 200, power: 1 });
+      emit(w, { type: 'ev.feud', tag: 'faction', weight: 3, factions: [a, b], data: {} });
     }
+  } else if (bothMerchant && before < -22 && after >= -22) {
+    reconcile(w, a, b);
   } else if (bothMerchant && before < 60 && after >= 60) {
     emit(w, { type: 'ev.alliance', tag: 'faction', weight: 2, factions: [a, b], data: {} });
   } else if (mixed && before < 22 && after >= 22) {
@@ -42,6 +40,13 @@ export function shiftRelation(w: World, a: string, b: string, delta: number, key
   } else if (mixed && before >= 22 && after < 22) {
     emit(w, { type: 'ev.understandingEnd', tag: 'faction', weight: 2, factions: [a, b], data: {} });
   }
+}
+
+/** end a feud between two houses, if there is one */
+function reconcile(w: World, a: string, b: string) {
+  if (!feuding(w, a, b)) return;
+  w.incidents = w.incidents.filter((i) => !(i.kind === 'feud' && ((i.factionA === a && i.factionB === b) || (i.factionA === b && i.factionB === a))));
+  emit(w, { type: 'ev.reconcile', tag: 'faction', weight: 2, factions: [a, b], data: {} });
 }
 
 export function feuding(w: World, a: string, b: string): boolean {
@@ -54,7 +59,10 @@ export function driftRelations(w: World, baseline: Record<string, Record<string,
     for (const b in w.factions[a].relations) {
       const base = baseline[a]?.[b] ?? 0;
       const cur = w.factions[a].relations[b];
-      w.factions[a].relations[b] = cur + (base - cur) * 0.012;
+      const next = cur + (base - cur) * 0.012;
+      w.factions[a].relations[b] = next;
+      // time heals: a feud ends when tempers have cooled, even with no single act of peace
+      if (cur < -22 && next >= -22 && a < b) reconcile(w, a, b);
     }
   }
 }

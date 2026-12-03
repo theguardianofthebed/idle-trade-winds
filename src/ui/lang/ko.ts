@@ -467,6 +467,7 @@ export const ko: Record<string, string> = {
   'deed.maxed': '이 시설은 더 키울 수 없습니다.',
   'deed.badTarget': '여기서는 할 수 없습니다.',
   'deed.done': '이루어졌습니다.',
+  'pet.tooLate': '너무 늦었습니다. 때가 지났습니다.',
 
   'alm.glance': '한눈에',
   'alm.trade': '교역',
@@ -540,6 +541,7 @@ export const ko: Record<string, string> = {
   'alm.fate.captured': '수호대에 체포',
   'alm.fate.bankrupt': '파산',
   'alm.fate.disbanded': '무리 해산',
+  'alm.fate.paidOff': '평화로워 퇴역',
   'alm.watersRank': '위험도 순 바다',
   'alm.weatherNow': '해역의 날씨',
   'alm.weather.none': '해역 전체가 맑습니다.',

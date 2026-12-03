@@ -479,6 +479,7 @@ export const en: Record<string, string> = {
   'deed.maxed': 'These works can grow no further.',
   'deed.badTarget': 'That cannot be done here.',
   'deed.done': 'It is done.',
+  'pet.tooLate': 'Too late — the moment has passed.',
 
   // --- almanac
   'alm.glance': 'At a glance',
@@ -553,6 +554,7 @@ export const en: Record<string, string> = {
   'alm.fate.captured': 'captured by the Wardens',
   'alm.fate.bankrupt': 'ruined',
   'alm.fate.disbanded': 'band broke up',
+  'alm.fate.paidOff': 'paid off in peacetime',
   'alm.watersRank': 'Waters by peril',
   'alm.weatherNow': 'Weather abroad',
   'alm.weather.none': 'Fair weather over the whole Reach.',

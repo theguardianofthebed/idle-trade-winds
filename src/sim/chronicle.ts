@@ -2,6 +2,9 @@
 import { waterAt } from './data';
 import type { ChronicleEvent, FxEvent, Ship, World } from './types';
 
+/** the simulation's standard step, in game hours */
+export const TICK = 0.1;
+
 const CAP = 2500;
 const LOG_CAP = 40;
 
@@ -33,6 +36,21 @@ export function emit(w: World, ev: Omit<ChronicleEvent, 'id' | 't'>): ChronicleE
   if (e.factions) for (const f of e.factions) if (w.factions[f] && e.weight >= 2) pushLog(w.factions[f].log, e.id);
   if (e.weight >= 2) w.stats.today.headlines.push(e.id);
   return e;
+}
+
+/** record a ship that is gone, and make sure nobody keeps chasing or fleeing from it */
+export function bury(w: World, s: Ship, fate: string) {
+  w.graveyard.unshift({ id: s.id, name: s.name, captain: s.captain.name, factionId: s.factionId, kind: s.kind, day: dayOf(w.t), fate });
+  if (w.graveyard.length > 60) w.graveyard.pop();
+  forgetShip(w, s.id);
+}
+
+/** clear every chase that involves this ship */
+export function forgetShip(w: World, id: string) {
+  for (const o of w.ships) {
+    if (o.targetShipId === id) o.targetShipId = null;
+    if (o.pursuerId === id) o.pursuerId = null;
+  }
 }
 
 export function fx(w: World, f: FxEvent) {

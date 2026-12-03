@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // The main loop. One tick = 0.1 game hours.
 // ---------------------------------------------------------------------------
-import { dayOf, emit } from './chronicle';
+import { TICK, dayOf, emit } from './chronicle';
 import { sinkShip } from './combat';
 import { dailyCrews } from './crew';
 import { FACTIONS, GOOD_IDS, MARKET_PORTS, PORTS, WATERS, waterAt } from './data';
@@ -17,7 +17,7 @@ import { tickWeather } from './weather';
 import { emptyDay, netWorth } from './world';
 import type { World } from './types';
 
-export const TICK = 0.1;
+export { TICK };
 
 let baseline: Record<string, Record<string, number>> | null = null;
 function relationBaseline(): Record<string, Record<string, number>> {

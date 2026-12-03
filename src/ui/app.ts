@@ -80,7 +80,7 @@ export class App {
   private pointerDown = false;
   private last: Record<string, string> = {};
   private timers = { insp: 0, alm: 0, slow: 0, cinema: 0, gazette: 0, banner: 0 };
-  private lastChronLen = -1;
+  private lastFeedId = -1;
   private lastEvId = 0;
   private bannerQueue: ChronicleEvent[] = [];
   private bannerEv: ChronicleEvent | null = null;
@@ -189,7 +189,7 @@ export class App {
       menu: q('.overlay.menu'), intro: q('.overlay.intro'), banner: q('.banner'), speeds: q('.speeds'), toggles: q('.toggles'),
     };
     this.last = {};
-    this.lastChronLen = -1;
+    this.lastFeedId = -1;
   }
 
   // --- events ----------------------------------------------------------------
@@ -331,6 +331,8 @@ export class App {
     this.build();
     this.el.menu.classList.toggle('open', this.menuOpen);
     this.el.almanac.classList.toggle('open', this.almOpen);
+    this.el.ui.classList.toggle('has-insp', !!this.sel);
+    this.el.insp.classList.toggle('open', !!this.sel);
     this.applyOverlays();
     this.refreshAll();
   }
@@ -339,7 +341,7 @@ export class App {
     else if (v === 'notable') f.notable = !f.notable;
     else if (f.tags.has(v)) f.tags.delete(v);
     else f.tags.add(v);
-    if (f === this.feedFilter) { this.lastChronLen = -1; this.renderFeed(); }
+    if (f === this.feedFilter) { this.lastFeedId = -1; this.renderFeed(); }
     else this.renderAlmanac(true);
   }
 
@@ -440,9 +442,10 @@ export class App {
     }
   }
   private petition(id: number, choice: string) {
-    const ok = answerPetition(this.w, id, choice);
-    if (!ok) this.toast(t('deed.noFavor'), 'bad');
-    else if (choice !== 'decline') this.toast(t('deed.done'), 'good');
+    const res = answerPetition(this.w, id, choice);
+    if (res === 'noFavor') this.toast(t('deed.noFavor'), 'bad');
+    else if (res === 'gone') this.toast(t('pet.tooLate'), 'bad');
+    else if (res === 'done') this.toast(t('deed.done'), 'good');
     this.refreshAll();
   }
 
@@ -508,9 +511,12 @@ export class App {
 
   private renderFeed() {
     const w = this.w;
-    if (this.lastChronLen === w.chronicle.length && this.last.feedLang === getLang()) return;
-    const prevMax = this.lastChronLen < 0 ? Infinity : this.lastEvId;
-    this.lastChronLen = w.chronicle.length;
+    // compare the newest event id, not the array length: the chronicle is capped,
+    // so after a few hundred days its length never changes again
+    const newest = w.chronicle.length ? w.chronicle[w.chronicle.length - 1].id : 0;
+    if (this.lastFeedId === newest && this.last.feedLang === getLang()) return;
+    const prevMax = this.lastFeedId < 0 ? Infinity : this.lastEvId;
+    this.lastFeedId = newest;
     this.last.feedLang = getLang();
     this.set('feedChips', this.el.feedChips, filterChips(this.feedFilter, 'feed'));
     const rows: string[] = [];
@@ -520,7 +526,7 @@ export class App {
       const row = headlineRow(e, Math.floor(e.t / 24) !== Math.floor(w.t / 24));
       rows.push(e.id > prevMax ? row.replace('class="log-row', 'class="log-row fresh') : row);
     }
-    if (this.pointerDown) { this.lastChronLen = -1; return; }
+    if (this.pointerDown) { this.lastFeedId = -1; return; }
     this.set('feed', this.el.feedList, rows.length ? `<ul class="log">${rows.join('')}</ul>` : `<p class="muted pad">${t('ui.noEvents')}</p>`);
     // banners for the great events
     for (let i = w.chronicle.length - 1; i >= 0; i--) {
@@ -642,7 +648,7 @@ export class App {
   private refreshAll() {
     this.renderSpeeds();
     this.renderRibbon();
-    this.lastChronLen = -1;
+    this.lastFeedId = -1;
     this.renderFeed();
     this.renderInspector(true);
     this.renderAlmanac(true);

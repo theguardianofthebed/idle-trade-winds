@@ -1,5 +1,5 @@
 // Daily life aboard: wages, morale, desertion, mutiny, bankruptcy, new crews.
-import { dayOf, emit, fx } from './chronicle';
+import { bury, emit, forgetShip, fx } from './chronicle';
 import { FACTION, FACTIONS, PORT, WATERS } from './data';
 import { seaPath } from './nav';
 import { chance, clamp, irange, range } from './rng';
@@ -11,8 +11,33 @@ function retire(w: World, s: Ship, fate: string) {
   s.alive = false;
   s.state = 'sunk';
   s.busyUntil = w.t; // removed at once (no sinking animation)
-  w.graveyard.unshift({ id: s.id, name: s.name, captain: s.captain.name, factionId: s.factionId, kind: s.kind, day: dayOf(w.t), fate });
+  bury(w, s, fate);
   w.factions[s.factionId].respawnAt.push(w.t + 24 * range(w, 6, 12));
+}
+
+/**
+ * A merchant deep in the red: the house covers the debt, or the captain turns pirate, or the
+ * ship is sold off. Returns false when the ship is no longer a merchant afterwards.
+ */
+export function settleDebts(w: World, s: Ship): boolean {
+  const tr = s.captain.traits;
+  const fac = w.factions[s.factionId];
+  // enough to clear the debt and leave a little to trade with
+  const need = Math.max(450, Math.round(150 - s.gold));
+  if (fac.treasury > need + 300 && s.debt + need <= 2600) {
+    fac.treasury -= need;
+    s.gold += need;
+    s.debt += need;
+    emit(w, { type: 'ev.bailout', tag: 'crew', weight: 1, ships: [s.id], portId: s.portId ?? undefined, factions: [s.factionId], pos: { ...s.pos }, data: { gold: need } });
+    return true;
+  }
+  if (tr.bold > 0.62 && tr.honor < 0.42) {
+    turnPirate(w, s, 'ev.turnPirate');
+    return false;
+  }
+  emit(w, { type: 'ev.bankrupt', tag: 'crew', weight: 2, ships: [s.id], portId: s.portId ?? undefined, factions: [s.factionId], pos: { ...s.pos }, data: {} });
+  retire(w, s, 'bankrupt');
+  return false;
 }
 
 function turnPirate(w: World, s: Ship, type: string) {
@@ -23,6 +48,10 @@ function turnPirate(w: World, s: Ship, type: string) {
   s.factionId = band;
   s.homePortId = FACTION[band].homePortId;
   s.merchant = undefined;
+  // nobody hunts a merchant that is no longer one, and it stops running
+  forgetShip(w, s.id);
+  s.pursuerId = null;
+  s.targetShipId = null;
   s.pirate = { rich: {}, heat: {}, sortieStartT: w.t, sortieLoot: 0, lastRaidT: -99, raids: [] };
   for (const wd of WATERS) { s.pirate.rich[wd.id] = 35; s.pirate.heat[wd.id] = 0.1; }
   s.arms = Math.max(s.arms, 0.9);
@@ -60,22 +89,7 @@ export function dailyCrews(w: World) {
       // beliefs about danger relax when nothing happens
       for (const k in m.danger) m.danger[k] = Math.max(0.03, m.danger[k] * 0.975);
       // --- bankruptcy
-      if (s.gold < -380 && s.state === 'docked' && cargoUnits(s) === 0) {
-        const fac = w.factions[s.factionId];
-        if (fac.treasury > 500 && s.debt < 900) {
-          fac.treasury -= 450;
-          s.gold += 450;
-          if (fac.treasury < 4000) s.debt += 450;
-          emit(w, { type: 'ev.bailout', tag: 'crew', weight: 1, ships: [s.id], portId: s.portId ?? undefined, factions: [s.factionId], pos: { ...s.pos }, data: { gold: 450 } });
-        } else if (tr.bold > 0.62 && tr.honor < 0.42) {
-          turnPirate(w, s, 'ev.turnPirate');
-          continue;
-        } else {
-          emit(w, { type: 'ev.bankrupt', tag: 'crew', weight: 2, ships: [s.id], portId: s.portId ?? undefined, factions: [s.factionId], pos: { ...s.pos }, data: {} });
-          retire(w, s, 'bankrupt');
-          continue;
-        }
-      }
+      if (s.gold < -380 && s.state === 'docked' && cargoUnits(s) === 0 && !settleDebts(w, s)) continue;
       if (s.debt > 0 && s.gold > 500) { const pay = Math.min(s.debt, 120); s.gold -= pay; s.debt -= pay; w.factions[s.factionId].treasury += pay; }
     }
 
@@ -135,6 +149,7 @@ export function dailyCrews(w: World) {
         const s = cutters.find((x) => x.state === 'docked');
         if (s) {
           s.alive = false; s.state = 'sunk'; s.busyUntil = w.t;
+          bury(w, s, 'paidOff');
           emit(w, { type: 'ev.cutterPaidOff', tag: 'faction', weight: 1, ships: [s.id], portId: s.homePortId, factions: ['wardens'], pos: PORT[s.homePortId].dock, data: {} });
         }
       }

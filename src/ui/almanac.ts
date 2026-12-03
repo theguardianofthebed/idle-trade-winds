@@ -278,7 +278,7 @@ function crewsTab(w: World): string {
   out += `<div class="two"><section class="card"><h3>${t('alm.pirates')} <em>${pir.length}</em></h3><table class="tbl"><thead><tr><th>${t('alm.col.ship')}</th><th>${t('alm.col.house')}</th><th class="num">${t('alm.col.loot')}</th><th class="num">${t('alm.col.raids')}</th><th>${t('alm.col.doing')}</th></tr></thead><tbody>${pir.map((s) => `<tr>${nameCell(s)}<td class="num neg">${fmt(s.stats.loot)}</td><td class="num">${s.stats.raidsWon}</td><td class="doing">${doing(s)}</td></tr>`).join('')}</tbody></table></section>`;
   const war = alive.filter((s) => s.kind === 'warden').sort((a, b) => b.stats.captures - a.stats.captures);
   out += `<section class="card"><h3>${t('alm.wardens')} <em>${war.length}</em></h3><table class="tbl"><thead><tr><th>${t('alm.col.ship')}</th><th class="num">${t('alm.col.captures')}</th><th>${t('alm.col.doing')}</th></tr></thead><tbody>${war.map((s) => `<tr><td>${ent('ship', s.id)}<small class="cap">${esc(L(s.captain.name))}</small></td><td class="num">${s.stats.captures}</td><td class="doing">${doing(s)}</td></tr>`).join('')}</tbody></table>`;
-  const gone = w.graveyard.slice(-10).reverse();
+  const gone = w.graveyard.slice(0, 10); // newest first
   out += `<h3 class="sub">${t('alm.graveyard')}</h3>` + (gone.length ? `<ul class="grave">${gone.map((g) => `<li><span class="k-${g.kind}">${esc(L(g.name))}</span><small>${esc(L(g.captain))} · ${t('alm.fate.' + g.fate)} · ${t('ui.day', { n: g.day + 1 })}</small></li>`).join('')}</ul>` : `<p class="muted">${t('ui.none')}</p>`);
   out += `</section></div>`;
   return out;

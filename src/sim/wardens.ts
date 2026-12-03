@@ -120,13 +120,14 @@ export function stepWarden(w: World, s: Ship, dt: number) {
     case 'hunting': {
       const t = w.ships.find((x) => x.id === s.targetShipId);
       const lose = () => {
+        if (t && t.pursuerId === s.id) t.pursuerId = null;
         s.targetShipId = null;
         s.state = 'patrolling';
         s.path = [];
         s.pathIdx = 0;
         s.decision = { t: w.t, key: 'goal.patrol', params: { water: s.destWaterId ?? '' }, reasons: [{ key: 'why.lostPrey', weight: -0.2 }], options: [] };
       };
-      if (!t || !t.alive || t.state === 'docked') return lose();
+      if (!t || !t.alive || t.state === 'docked' || t.kind !== 'pirate') return lose();
       const d = dist(t.pos, s.pos);
       if (w.t - s.phaseT > 7 || d > 300) return lose();
       const lead = clamp(d / s.baseSpeed, 0, 6) * 0.7;

@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { GOOD_IDS, MARKET_PORTS, PORTS, WORLD_BOUNDS } from '../src/sim/data';
 import { isLand, portPath } from '../src/sim/nav';
+import { answerPetition } from '../src/sim/player';
 import { deserialize, serialize } from '../src/sim/save';
 import { TICK, advance } from '../src/sim/sim';
 import { createWorld } from '../src/sim/world';
@@ -112,5 +113,36 @@ describe('navigation', () => {
           }
         }
       }
+  });
+
+  it('keeps ids unique across a save and a fresh start, and never stacks feuds', () => {
+    const w = createWorld(5);
+    advance(w, 24 * 30);
+    // a reload is a new process as far as module state goes: ids must come from the world itself
+    const again = deserialize(serialize(w))!;
+    advance(again, 24 * 60);
+    const cells = again.cells.map((c) => c.id);
+    expect(new Set(cells).size).toBe(cells.length);
+    const ships = again.ships.map((x) => x.id);
+    expect(new Set(ships).size).toBe(ships.length);
+    const feuds = again.incidents.filter((i) => i.kind === 'feud').map((i) => [i.factionA, i.factionB].sort().join('|'));
+    expect(new Set(feuds).size).toBe(feuds.length);
+    // nobody is left running from a hunter that has given up or gone
+    for (const x of again.ships) {
+      if (!x.alive || !x.pursuerId) continue;
+      const hunter = again.ships.find((h) => h.id === x.pursuerId);
+      expect(hunter?.alive).toBe(true);
+    }
+  });
+
+  it('tells the player when a petition can no longer be answered', () => {
+    const w = createWorld(3);
+    advance(w, 24);
+    w.player.favor = 100;
+    w.petitions.push({ id: w.nextId++, type: 'pet.storm', portId: 'auremar', data: { cell: -1 }, choices: [{ key: 'calm', cost: 20 }, { key: 'decline', cost: 0 }], bornT: w.t, expiresT: w.t + 48 });
+    const id = w.petitions[w.petitions.length - 1].id;
+    expect(answerPetition(w, id, 'calm')).toBe('gone');
+    expect(w.player.favor).toBe(100);
+    expect(w.petitions.some((p) => p.id === id)).toBe(false);
   });
 });

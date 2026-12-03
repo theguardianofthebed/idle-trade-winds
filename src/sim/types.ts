@@ -196,6 +196,8 @@ export interface PirateMemory {
   sortieStartT: number;
   sortieLoot: number;
   lastRaidT: number;
+  /** when the lookout last scanned the horizon */
+  lookT?: number;
   raids: { day: number; water: string; victim: string; loot: number; outcome: string }[];
 }
 

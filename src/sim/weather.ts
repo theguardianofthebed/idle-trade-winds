@@ -1,11 +1,9 @@
 // Wind and weather cells (rain, storms, fog) that drift across the Reach.
-import { emit, fx, hourOf } from './chronicle';
+import { TICK, emit, fx, hourOf } from './chronicle';
 import { PORTS, STORM_NAMES, WATER, WORLD_BOUNDS } from './data';
 import { seasonOf } from './economy';
 import { chance, clamp, dist, pick, rand, range } from './rng';
 import type { WeatherCell, WeatherKind, World } from './types';
-
-let cellSerial = 1;
 
 export function spawnCell(w: World, kind: WeatherKind, at?: { x: number; y: number }, intensity?: number): WeatherCell {
   const fromWest = Math.cos(w.wind.dir) > 0;
@@ -21,7 +19,7 @@ export function spawnCell(w: World, kind: WeatherKind, at?: { x: number; y: numb
   const speed = kind === 'fog' ? range(w, 0.5, 2) : kind === 'storm' ? range(w, 7, 12) : range(w, 5, 9);
   const dir = w.wind.dir + range(w, -0.35, 0.35);
   const cell: WeatherCell = {
-    id: cellSerial++, kind, pos,
+    id: w.nextId++, kind, pos,
     vel: { x: Math.cos(dir) * speed, y: Math.sin(dir) * speed },
     radius: kind === 'storm' ? range(w, 170, 290) : kind === 'rain' ? range(w, 200, 340) : range(w, 150, 260),
     intensity: power, bornT: w.t, dieT: w.t + (kind === 'fog' ? range(w, 8, 20) : range(w, 40, 90)),
@@ -42,7 +40,7 @@ export function tickWeather(w: World, dt: number) {
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
   w.wind.dir += d * dt * 0.05;
-  w.wind.speed = clamp(w.wind.speed + range(w, -0.02, 0.02) * dt * 4, 0.25, 1);
+  w.wind.speed = clamp(w.wind.speed + range(w, -0.02, 0.02) * Math.sqrt(dt * TICK) * 4, 0.25, 1);
 
   const season = seasonOf(w.t);
   const stormRate = [0.012, 0.007, 0.022, 0.028][season];
@@ -82,5 +80,5 @@ export function tickWeather(w: World, dt: number) {
   void before;
   const cover = w.cells.reduce((s, c) => s + (c.kind === 'fog' ? 0.08 : c.kind === 'rain' ? 0.18 : 0.3) * c.intensity, 0);
   const seasonal = [0.25, 0.12, 0.35, 0.45][season];
-  w.overcast = clamp(w.overcast + (clamp(seasonal + cover, 0, 1) - w.overcast) * dt * 0.08 + (rand(w) - 0.5) * dt * 0.01, 0, 1);
+  w.overcast = clamp(w.overcast + (clamp(seasonal + cover, 0, 1) - w.overcast) * dt * 0.08 + (rand(w) - 0.5) * Math.sqrt(dt * TICK) * 0.01, 0, 1);
 }

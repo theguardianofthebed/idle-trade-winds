@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Encounters at sea: raids, tribute, fights, captures and sinkings.
 // ---------------------------------------------------------------------------
-import { dayOf, emit, fx } from './chronicle';
+import { bury, dayOf, emit, fx } from './chronicle';
 import { FACTION, GOOD, GOOD_IDS, PORT, waterAt } from './data';
 import { seaPath } from './nav';
 import { relation, shiftRelation } from './relations';
@@ -62,8 +62,6 @@ export function sinkShip(w: World, s: Ship, cause: string, by?: Ship) {
   s.speed = 0;
   s.busyUntil = w.t + 3; // lingers a few hours for the renderer, then is cleared
   const waterId = waterAt(s.pos.x, s.pos.y);
-  w.graveyard.unshift({ id: s.id, name: s.name, captain: s.captain.name, factionId: s.factionId, kind: s.kind, day: dayOf(w.t), fate: cause });
-  if (w.graveyard.length > 60) w.graveyard.pop();
   w.factions[s.factionId].respawnAt.push(w.t + 24 * range(w, 5, 10));
   w.stats.today.sunk++;
   w.stats.totals.sunk++;
@@ -72,15 +70,14 @@ export function sinkShip(w: World, s: Ship, cause: string, by?: Ship) {
     type: 'ev.sunk.' + cause, tag: cause === 'storm' ? 'weather' : 'piracy', weight: 3, ships: by ? [s.id, by.id] : [s.id], pos: { ...s.pos }, waterId,
     factions: by ? [s.factionId, by.factionId] : [s.factionId], data: { value: Math.round(cargoValue(s)) },
   });
-  for (const o of w.ships) {
-    if (o.targetShipId === s.id) o.targetShipId = null;
-    if (o.pursuerId === s.id) o.pursuerId = null;
-  }
+  bury(w, s, cause);
 }
 
 function sendHome(w: World, s: Ship, key: string) {
   s.state = 'returning';
   s.targetShipId = null;
+  // whoever it was chasing can breathe again
+  for (const o of w.ships) if (o.pursuerId === s.id) o.pursuerId = null;
   s.destPortId = s.homePortId;
   setPath(s, seaPath(s.pos, s.homePortId));
   s.decision = { t: w.t, key, params: { port: s.homePortId }, reasons: [{ key: 'why.licking', weight: -0.6 }], options: [] };
@@ -237,13 +234,12 @@ export function resolveArrest(w: World, warden: Ship, pirate: Ship) {
       warden.stats.captures++;
       warden.warden!.captures++;
       w.stats.totals.captures++;
-      w.graveyard.unshift({ id: pirate.id, name: pirate.name, captain: pirate.captain.name, factionId: pirate.factionId, kind: pirate.kind, day: dayOf(w.t), fate: 'captured' });
+      bury(w, pirate, 'captured');
       w.factions[pirate.factionId].respawnAt.push(w.t + 24 * range(w, 7, 13));
       w.factions['wardens'].treasury += 150 + seized * 0.5;
       warden.morale = clamp(warden.morale + 0.2, 0, 1);
       emit(w, { ...base, type: 'ev.captured', tag: 'piracy', weight: 3, data: { seized: Math.round(seized) } });
       fx(w, { kind: 'capture', pos, shipId: pirate.id });
-      for (const o of w.ships) if (o.targetShipId === pirate.id) o.targetShipId = null;
     } else {
       pirate.cargo = {};
       warden.morale = clamp(warden.morale + 0.08, 0, 1);

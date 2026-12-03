@@ -158,6 +158,7 @@ async function boot() {
   });
 
   let last = performance.now();
+  let simErrors = 0;
   let savedDay = Math.floor(world.t / 24);
   const frame = (now: number) => {
     const realDt = Math.min(0.1, Math.max(0, (now - last) / 1000));
@@ -167,7 +168,12 @@ async function boot() {
     if (hours > 0) {
       const steps = Math.min(40, Math.ceil(hours / TICK));
       const each = hours / steps;
-      for (let i = 0; i < steps; i++) stepWorld(world, each);
+      try {
+        for (let i = 0; i < steps; i++) stepWorld(world, each);
+      } catch (err) {
+        // one bad tick must not freeze the whole game: report it and carry on with the next frame
+        if (simErrors++ < 5) console.error('simulation step failed', err);
+      }
     }
     if (renderer) {
       try {
@@ -177,7 +183,11 @@ async function boot() {
       }
     }
     world.fx.length = 0;
-    app!.update(realDt);
+    try {
+      app!.update(realDt);
+    } catch (err) {
+      if (simErrors++ < 5) console.error('interface update failed', err);
+    }
     const day = Math.floor(world.t / 24);
     if (day !== savedDay) {
       savedDay = day;

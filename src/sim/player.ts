@@ -145,19 +145,19 @@ export function doDeed(w: World, deed: DeedId, targetId: string): boolean {
 }
 
 /** answer a petition; choice 'decline' simply dismisses it */
-export function answerPetition(w: World, id: number, choice: string): boolean {
+export type PetitionResult = 'done' | 'declined' | 'noFavor' | 'gone';
+export function answerPetition(w: World, id: number, choice: string): PetitionResult {
   const pet = w.petitions.find((p) => p.id === id);
-  if (!pet) return false;
-  let ok = true;
-  if (choice === 'relief' && pet.portId) ok = doDeed(w, 'relief', pet.portId);
-  else if (choice === 'calm') ok = doDeed(w, 'calm', String(pet.data.cell));
-  else if (choice === 'bless' && pet.shipId) ok = doDeed(w, 'bless', pet.shipId);
-  else if (choice === 'ward' && pet.waterId) ok = doDeed(w, 'ward', pet.waterId);
-  if (!ok && choice !== 'decline') {
-    // target vanished (storm blew out, ship sank): just drop the petition
-    const d = choice === 'relief' ? 'relief' : choice === 'calm' ? 'calm' : choice === 'bless' ? 'bless' : 'ward';
-    if (w.player.favor < DEEDS[d as DeedId].cost) return false;
+  if (!pet) return 'gone';
+  let result: PetitionResult = 'declined';
+  if (choice !== 'decline') {
+    const deed: DeedId = choice === 'relief' ? 'relief' : choice === 'calm' ? 'calm' : choice === 'bless' ? 'bless' : 'ward';
+    const target = deed === 'relief' ? pet.portId : deed === 'calm' ? String(pet.data.cell) : deed === 'bless' ? pet.shipId : pet.waterId;
+    const can = target ? canDeed(w, deed, target) : { ok: false, why: 'deed.badTarget' };
+    if (!can.ok && can.why === 'deed.noFavor') return 'noFavor'; // keep the petition: Favour may yet come
+    // anything else that stops it means the moment has passed (storm blown out, ship lost, already done)
+    result = can.ok && doDeed(w, deed, target!) ? 'done' : 'gone';
   }
   w.petitions = w.petitions.filter((p) => p !== pet);
-  return true;
+  return result;
 }
