@@ -530,6 +530,9 @@ b.rel1, b.rel2 { color: var(--good); }
 .intro-on .petitions { transform: translateX(420px); opacity: 0; }
 .nogl { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); max-width: 460px; padding: 12px 18px; text-align: center; color: var(--cream); font-size: 12.5px; }
 .intro-on .nogl { display: none; }
+/* the title card reads cleaner without harbour names showing through it */
+#app .ltw-labels { transition: opacity 0.9s ease; }
+#app:has(.intro-on) .ltw-labels { opacity: 0; }
 
 @media (max-width: 1280px) {
   .brand-txt small, .sky, .favor small { display: none; }
