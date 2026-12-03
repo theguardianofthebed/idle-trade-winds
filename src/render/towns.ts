@@ -310,6 +310,10 @@ class Town {
       case 'wren': labelY = this.wren(); break;
       case 'hook': labelY = this.hook(); break;
       case 'bell': labelY = this.bell(); break;
+      case 'cairn': labelY = this.landing({ walls: [rgb('#8f8a80'), rgb('#a39c8e'), rgb('#77736b')], roofs: [rgb('#4d5a66'), rgb('#3e4a54'), rgb('#6a5a4a')], hulls: [rgb('#c8d2dc'), rgb('#8a4a3a')], heap: rgb('#6f7684'), cairn: true }); break;
+      case 'gullrock': labelY = this.landing({ walls: [WHITE, rgb('#ece6d8'), rgb('#dcd6c6')], roofs: [rgb('#7fa0b8'), rgb('#9ab4c4'), rgb('#c9b890')], hulls: [WHITE, rgb('#7fa8d9')], heap: rgb('#f4f4f0'), pans: true }); break;
+      case 'stillmeadow': labelY = this.landing({ walls: [rgb('#e6d9bc'), rgb('#d4c39c'), WHITE], roofs: [rgb('#8a6a3e'), rgb('#a8843e'), rgb('#6f7a3e')], hulls: [rgb('#6f9a5a'), rgb('#e8c85a')], heap: rgb('#dcc068'), fields: true }); break;
+      case 'lampwick': labelY = this.landing({ walls: [rgb('#e8dcc0'), WHITE, rgb('#d9c8a4')], roofs: [rgb('#c96a4a'), rgb('#d9a04a'), rgb('#6a94c8')], hulls: [rgb('#d9694a'), rgb('#e8c85a'), rgb('#7fa8d9')], heap: rgb('#c9b890'), lamps: true }); break;
       default: this.rows({ walls: [WHITE], roofs: [rgb('#a8503a')], rows: 2, gap: 7, half: 16, w: [3.5, 4.5], h: [2.4, 3.2] });
     }
     const dockD = this.R + 22 - this.rT;
@@ -1192,6 +1196,75 @@ class Town {
     this.s.ambient(0, ch.x, 3, ch.z, GREEN, 1.1, Math.round(16 * this.detail), 22);
     return 21;
   }
+  // ---- a new landing on a shore that was empty when the chronicle opened ---------------------
+  // A handful of huts, one pier and whatever the settlers came for. It grows like any town (grow()).
+  landing(o: { walls: RGB[]; roofs: RGB[]; hulls: RGB[]; heap: RGB; cairn?: boolean; pans?: boolean; fields?: boolean; lamps?: boolean }): number {
+    const m = this.m;
+    const st: Style = { walls: o.walls, roofs: o.roofs, rows: 2, gap: 6.2, half: 10.5, w: [3.2, 4.1], h: [2.0, 2.7], steep: true, density: 0.85 };
+    this.rows(st);
+    this.pier(1.5, 6, 2.2, WOOD_L);
+    // crates and sacks by the pier head, and what the place sells heaped beside them
+    const q = this.P(this.rF - 3.2, -3.5);
+    const qy = Math.max(0.6, this.H(q.x, q.z));
+    m.at(q.x, qy, q.z, this.rot(q.ang) + 0.3).fx({});
+    m.box(0, 0, 0, 1.1, 0.9, 1.1, WOOD); m.box(1.3, 0, 0.2, 0.9, 0.7, 0.9, WOOD_L); m.box(0.5, 0.9, 0.1, 0.8, 0.6, 0.8, WOOD_D);
+    this.heap(q.x + Math.cos(q.ang + 1.57) * 3.2, q.z + Math.sin(q.ang + 1.57) * 3.2, 1.5, o.heap);
+    // boats: one pulled up, two at anchor
+    for (let i = 0; i < 3; i++) {
+      const a = this.fa + (i - 1) * 0.34 + 0.12;
+      const rc = this.sh.coastR(a);
+      const beached = i === 0;
+      const r = beached ? rc - 1.4 : rc + 5 + this.rnd() * 5;
+      const x = this.sh.cx + Math.cos(a) * r, z = this.sh.cz + Math.sin(a) * r;
+      this.boat(x, beached ? this.H(x, z) + 0.05 : -0.05, z, this.rot(a) + this.rr(-0.6, 0.6), this.pick(o.hulls), 1.05);
+    }
+    if (o.cairn) {
+      // the old luck-cairn the place is named for, with a tin lamp on top
+      const c = this.P(this.rT - 7, 9);
+      const y = this.H(c.x, c.z);
+      m.at(c.x, y - 0.3, c.z).fx({});
+      m.lathe(0, 0, 0, [[1.9, 0], [1.5, 1.6], [1.0, 3.0], [0.55, 4.2], [0.3, 4.6]], 6, [STONE_D, STONE, STONE_D, STONE, STONE]);
+      m.fx({ glow: 1 }); m.box(0, 4.6, 0, 0.45, 0.55, 0.45, mul3(WARM_L, 1.6)); m.fx({});
+      // smokehouse
+      const h = this.P(this.rF - 12, -9);
+      if (this.H(h.x, h.z) > 1.3) this.house(h.x, h.z, this.rot(h.ang), 3.0, 3.0, 3.4, rgb('#5c5650'), rgb('#3a3632'), { steep: true, chimney: true, lit: 0.3 });
+    }
+    if (o.pans) {
+      // salt pans on the flat by the water, with white heaps along their edges
+      for (let i = 0; i < 6; i++) {
+        const p = this.P(this.rF - 4 - (i % 2) * 4.6, -15 - Math.floor(i / 2) * 5.2);
+        const y = this.H(p.x, p.z);
+        if (y < 0.5 || y > 3.2) continue;
+        m.at(p.x, y + 0.06, p.z, this.rot(p.ang)).fx({});
+        m.box(0, 0, 0, 4.2, 0.12, 4.4, rgb('#cfe4ea'), rgb('#eef6f8'));
+        m.box(0, 0, 2.3, 4.4, 0.3, 0.3, STONE);
+        if (i % 2 === 0) this.heap(p.x + Math.cos(p.ang) * 2.6, p.z + Math.sin(p.ang) * 2.6, 0.9, rgb('#f6f6f2'));
+      }
+    }
+    if (o.fields) {
+      // the first ploughed strips behind the huts
+      const cols = [rgb('#b89a52'), rgb('#8fa85a'), rgb('#d2bc64'), rgb('#7a9a50')];
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
+        const p = this.P(this.rT - 6 - j * 3.6, (i - 1.5) * 4.4 + 15);
+        const y = this.H(p.x, p.z);
+        if (y < 1.4 || Math.hypot(p.x - this.port.town.x, p.z - this.port.town.y) < 7) continue;
+        m.at(p.x, y + 0.1, p.z, this.rot(p.ang)).fx({ veg: 0.25, sway: 0.05 });
+        m.box(0, 0, 0, 3.9, 0.45, 3.2, cols[(i + j) % cols.length]);
+      }
+    }
+    if (o.lamps) {
+      // lamp poles for the night fishery, out on the bar
+      for (let i = 0; i < 5; i++) {
+        const a = this.fa + (i - 2) * 0.3 - 0.9;
+        const r = this.sh.coastR(a) + 3 + (i % 2) * 3;
+        const x = this.sh.cx + Math.cos(a) * r, z = this.sh.cz + Math.sin(a) * r;
+        m.at(x, 0, z).fx({});
+        m.box(0, -2, 0, 0.18, 5.2, 0.18, WOOD_D);
+        m.fx({ glow: 1 }); m.box(0, 3.2, 0, 0.4, 0.5, 0.4, mul3(rgb('#ffd890'), 1.7)); m.fx({});
+      }
+    }
+    return 10;
+  }
 }
 
 const QUIET: Sinks = { light() {}, ambient() {}, gulls() {}, puff() {}, beacon() {} };
@@ -1202,7 +1275,8 @@ const QUIET: Sinks = { light() {}, ambient() {}, gulls() {}, puff() {}, beacon()
  * to be shown later when the simulation says the town has grown.
  */
 export function buildTown(m: Mesher, sh: Shape, sinks: Sinks, detail: number, growth: Mesher[] = []): PortInfo {
-  const t = new Town(m, sh, sinks, detail);
+  // a shore that starts empty gets no fixed lights or smoke: those cannot be hidden while nobody lives there
+  const t = new Town(m, sh, sh.port?.frontier ? QUIET : sinks, detail);
   const info = t.build();
   m.at(0, 0, 0).fx({});
   t.s = QUIET;

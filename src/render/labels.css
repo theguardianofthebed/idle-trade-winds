@@ -160,3 +160,7 @@
 .ltw-ship-label[data-kind='warden'] {
   border-color: rgba(150, 190, 255, 0.6);
 }
+
+/* an empty shore: its name is only shown while you point at it, and looks unclaimed */
+.ltw-port-label.ltw-vacant .ltw-port-name { font-style: italic; opacity: 0.8; }
+.ltw-port-label.ltw-vacant .ltw-port-badge { display: none; }

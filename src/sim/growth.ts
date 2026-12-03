@@ -21,7 +21,7 @@
 //   a quiet one lets them fall into disrepair unless a patron steps in (a house, a
 //   generous captain, the crown, or the watcher).
 import { emit, fx } from './chronicle';
-import { DAYS_PER_SEASON, FACTION, GOOD, GOOD_IDS, MARKET_PORTS, PORT } from './data';
+import { DAYS_PER_SEASON, FACTION, GOOD, GOOD_IDS, PORT, openPorts } from './data';
 import { CONS_BASE, PROD_BASE, RANK_CAP } from './economy';
 
 export { RANK_CAP };
@@ -172,7 +172,7 @@ function demote(w: World, port: PortState, quiet = false) {
  */
 export function dailyFortune(w: World) {
   const day = Math.floor(w.t / 24);
-  const ports = MARKET_PORTS.map((p) => w.ports[p.id]);
+  const ports = openPorts(w).map((p) => w.ports[p.id]);
   if (day % DAYS_PER_SEASON === 0) {
     for (const p of ports) p.land = clamp(p.land + gauss(w) * 0.05 + (1 - p.land) * 0.03, 0.6, 1.45);
   }
@@ -201,7 +201,7 @@ function mainGood(port: PortState): GoodId {
 /** once a day per market harbour, after its ordinary daily bookkeeping */
 export function dailyGrowth(w: World, port: PortState) {
   const def = PORT[port.id];
-  if (def.hidden) return;
+  if (def.hidden || port.vacant) return;
   // quays silt up and cranes rust unless the town can pay for their upkeep out of its harbour dues
   const upkeep = UPKEEP * port.works;
   if (port.treasury >= upkeep) port.treasury -= upkeep;

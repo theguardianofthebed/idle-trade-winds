@@ -60,7 +60,7 @@ export function tickWeather(w: World, dt: number) {
       // lightning for the renderer
       if (chance(w, dt * 1.2)) fx(w, { kind: 'lightning', pos: { x: c.pos.x + range(w, -c.radius, c.radius) * 0.6, y: c.pos.y + range(w, -c.radius, c.radius) * 0.6 }, power: c.intensity });
       for (const p of PORTS) {
-        if (p.hidden) continue;
+        if (p.hidden || w.ports[p.id]?.vacant) continue;
         const key = 'hit' + p.id;
         const near = dist(p.dock, c.pos) < c.radius * 0.55;
         const tagged = (c as unknown as Record<string, number>)[key];

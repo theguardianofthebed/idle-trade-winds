@@ -3,7 +3,7 @@
 // and the occasional petition that reaches the player.
 // ---------------------------------------------------------------------------
 import { dayOf, emit, fx } from './chronicle';
-import { FACTION, FACTIONS, GOOD, GOOD_IDS, MARKET_PORTS, PORT, WATERS } from './data';
+import { FACTION, FACTIONS, GOOD, GOOD_IDS, PORT, WATERS, openPorts } from './data';
 import { PROD_BASE } from './economy';
 import { shiftRelation, relation } from './relations';
 import { chance, clamp, dist, irange, pick, rand, range } from './rng';
@@ -37,7 +37,7 @@ export function dailyIncidents(w: World) {
     return false;
   });
 
-  const ports = MARKET_PORTS.map((p) => w.ports[p.id]);
+  const ports = openPorts(w).map((p) => w.ports[p.id]);
 
   // --- festival
   if (chance(w, 0.07)) {
@@ -188,7 +188,7 @@ export function dailyPetitions(w: World) {
   };
   const roll = rand(w);
   if (roll < 0.3) {
-    const hungry = MARKET_PORTS.map((p) => w.ports[p.id]).filter((p) => p.cover.grain < 2 || p.cover.fish < 2);
+    const hungry = openPorts(w).map((p) => w.ports[p.id]).filter((p) => p.cover.grain < 2 || p.cover.fish < 2);
     if (hungry.length) {
       const p = pick(w, hungry);
       const g: GoodId = p.cover.grain < p.cover.fish ? 'grain' : 'fish';
@@ -201,7 +201,7 @@ export function dailyPetitions(w: World) {
       // which harbour lies in its path?
       let target: string | null = null;
       let bd = 600;
-      for (const p of MARKET_PORTS) {
+      for (const p of openPorts(w)) {
         const ahead = { x: storm.pos.x + storm.vel.x * 14, y: storm.pos.y + storm.vel.y * 14 };
         const d = dist(p.dock, ahead);
         if (d < bd) { bd = d; target = p.id; }

@@ -2,7 +2,7 @@
 // Runs a long stretch without a screen and prints one line per window of days,
 // so it is easy to see whether trade dries up, events stop varying, a harbour
 // never recovers, or everything freezes into one shape.
-import { GOOD, GOOD_IDS, MARKET_PORTS } from '../src/sim/data';
+import { FRONTIER_PORTS, GOOD, GOOD_IDS, MARKET_PORTS } from '../src/sim/data';
 import { advance } from '../src/sim/sim';
 import { createWorld, netWorth } from '../src/sim/world';
 
@@ -45,6 +45,7 @@ for (let d = 0; d < days; d += win) {
     `${String(d + win).padStart(5)} | ${String(ms.length).padStart(5)} ${String(alive('pirate').length).padStart(3)} ${String(alive('warden').length).padStart(4)} | ${avg((x) => x.trades).toFixed(1).padStart(8)} ${avg((x) => x.raids).toFixed(2).padStart(7)} | ${String(types.size).padStart(5)} | ${String(worth[worth.length >> 1] ?? 0).padStart(11)} | ${totalPop.toFixed(0).padStart(6)} ${ratios[0].r.toFixed(2)}(${ratios[0].id.slice(0, 6)})..${ratios[ratios.length - 1].r.toFixed(2)}(${ratios[ratios.length - 1].id.slice(0, 6)}) | ${String(unrestDays).padStart(6)} ${String(lowPros).padStart(8)} ${String(pinned).padStart(6)} | ${String(born).padStart(3)} ${String(sunk).padStart(4)} ${String(gone.length - sunk).padStart(4)} | ${gold[0]}..${gold[gold.length - 1]}`,
   );
   console.log('        ranks ' + MARKET_PORTS.map((p) => `${p.id.slice(0, 4)}:${w.ports[p.id].rank}${w.ports[p.id].rank > w.ports[p.id].rank0 ? '+' : w.ports[p.id].rank < w.ports[p.id].rank0 ? '-' : ''}(w${w.ports[p.id].works.toFixed(1)})`).join(' ') + ' | charters ' + Object.values(w.factions).map((f) => f.charter).join('') + ' | crafts ' + MARKET_PORTS.flatMap((p) => Object.keys(w.ports[p.id].crafts).map((g) => `${p.id.slice(0, 4)}:${g}`)).join(' ') + ' | port gold ' + MARKET_PORTS.map((p) => Math.round(w.ports[p.id].treasury / 100) / 10).join(','));
+  console.log('        shores ' + FRONTIER_PORTS.map((p) => { const st = w.ports[p.id]; return st.vacant ? `${p.id.slice(0, 5)}:— (${Math.round((st.settle ?? 0) * 100)}%)` : `${p.id.slice(0, 5)}:r${st.rank} pop${st.pop.toFixed(1)} pros${st.prosperity.toFixed(2)} tr${Math.round(st.history.trade.reduce((a, v) => a + v, 0) / Math.max(1, st.history.trade.length))} day${Math.round((st.foundedT ?? 0) / 24)}`; }).join(' | '));
   if (process.argv.includes('types')) console.log('      ', [...types.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k.replace('ev.', '')}:${v}`).join(' '));
 }
 console.log(`${days} days in ${((Date.now() - t0) / 1000).toFixed(1)} s`);

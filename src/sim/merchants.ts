@@ -2,7 +2,7 @@
 // Merchant crews: imperfect knowledge, scored options, learning from results.
 // ---------------------------------------------------------------------------
 import { dayOf, emit, fx } from './chronicle';
-import { FACTION, GOOD, GOOD_IDS, MARKET_PORTS, PORT, WATER } from './data';
+import { FACTION, GOOD, GOOD_IDS, PORT, WATER, openPorts } from './data';
 import { settleDebts } from './crew';
 import { buyCost, priceFor, sellValue, targetStock, tariffFor } from './economy';
 import { portPath, portPathWaters, seaPath, pathLength } from './nav';
@@ -128,7 +128,7 @@ function prospect(w: World, s: Ship, portId: string): number {
   let best = 0;
   for (const g of GOOD_IDS) {
     const here = believedPrice(w, s, portId, g).p;
-    for (const o of MARKET_PORTS) {
+    for (const o of openPorts(w)) {
       if (o.id === portId) continue;
       const there = believedPrice(w, s, o.id, g).p;
       const m = (there * 0.9 - here * 1.05) * Math.min(s.capacity, (s.gold + CREDIT) / Math.max(1, here));
@@ -171,7 +171,7 @@ export function merchantPlan(w: World, s: Ship) {
   const homesick = s.morale < 0.45 || (tr.honor > 0.6 && here.id !== s.homePortId && rand(w) < 0.15);
   const noiseScale = 0.06 + 0.22 * tr.wander + 0.1 * (1 - tr.cunning);
 
-  for (const d of MARKET_PORTS) {
+  for (const d of openPorts(w)) {
     if (d.id === here.id) continue;
     const path = portPath(here.id, d.id);
     const days = path.len / (s.baseSpeed * 24) + 0.45;
@@ -286,7 +286,7 @@ function shareNews(w: World, s: Ship, port: PortState) {
   const m = s.merchant!;
   const day = dayOf(w.t);
   const cunning = s.captain.traits.cunning;
-  for (const p of MARKET_PORTS) {
+  for (const p of openPorts(w)) {
     if (p.id === port.id) continue;
     const mine = m.prices[p.id];
     const theirs = port.news.prices[p.id];
@@ -487,7 +487,7 @@ export function merchantThreat(w: World, s: Ship, pirate: Ship, ownStrength: num
   // nearest refuge by sea
   let refuge = s.destPortId ?? s.homePortId;
   let refD = Infinity;
-  for (const p of MARKET_PORTS) {
+  for (const p of openPorts(w)) {
     if (p.kind === 'haven') continue;
     const d = dist(p.dock, s.pos);
     // don't run toward the pirate

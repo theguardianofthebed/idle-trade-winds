@@ -7,7 +7,7 @@ import { RANK_CAP, RANK_OF_KIND } from './growth';
 import { clamp, gauss, irange, pick, rand, range } from './rng';
 import type { Captain, DaySummary, GoodId, LText, PortState, Ship, ShipKind, Traits, World } from './types';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export function emptyDay(day: number): DaySummary {
   return { day, trades: 0, tradeValue: 0, raids: 0, raidLoot: 0, sunk: 0, storms: 0, headlines: [], avgPrice: {}, merchantWorth: 0, pirateWorth: 0, pop: 0 };
@@ -25,8 +25,8 @@ function makePort(w: World, id: string): PortState {
     prosperity: def.kind === 'capital' ? 0.7 : def.kind === 'major' ? 0.6 : 0.5,
     unrest: def.kind === 'haven' ? 0.2 : 0.05,
     works: 0,
-    rank: RANK_OF_KIND[def.kind],
-    rank0: RANK_OF_KIND[def.kind],
+    rank: def.frontier ? 0 : RANK_OF_KIND[def.kind],
+    rank0: def.frontier ? 0 : RANK_OF_KIND[def.kind],
     rise: 0,
     land: def.hidden ? 1 : clamp(1 + gauss(w) * 0.15, 0.7, 1.35),
     crafts: {},
@@ -49,9 +49,20 @@ function makePort(w: World, id: string): PortState {
     visitsToday: 0,
     log: [],
   };
+  if (def.frontier) {
+    // an empty shore: no people, no stores, no market until settlers come (settle.ts)
+    p.vacant = true;
+    p.settle = 0;
+    p.pop = 0;
+    p.prosperity = 0.5;
+    p.treasury = 0;
+    for (const g of GOOD_IDS) p.stock[g] = 0;
+  }
   refreshPrices(p);
   return p;
 }
+
+export { makePort as makePortState };
 
 export function makeTraits(w: World, bias: Partial<Traits>): Traits {
   const t = (b = 0) => clamp(0.5 + b + gauss(w) * 0.17, 0.04, 0.97);

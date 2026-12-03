@@ -2,7 +2,7 @@
 // The world of Little Trade Winds: the Lantern Reach.
 // All lore lives here. Keep names consistent with docs/vision.md.
 // ---------------------------------------------------------------------------
-import type { FactionDef, GoodDef, GoodId, IslandDef, LText, PortDef, WaterDef } from './types';
+import type { FactionDef, GoodDef, GoodId, IslandDef, LText, PortDef, WaterDef, World } from './types';
 
 export const WORLD_BOUNDS = { minX: -1080, maxX: 1080, minY: -740, maxY: 740 };
 
@@ -50,10 +50,11 @@ export const ISLANDS: IslandDef[] = [
   { id: 'teeth1', center: { x: 310, y: 160 }, radius: 28, height: 46, biome: 'rocky', seed: 201 },
   { id: 'teeth2', center: { x: 372, y: 218 }, radius: 22, height: 38, biome: 'rocky', seed: 202 },
   { id: 'teeth3', center: { x: 262, y: 238 }, radius: 18, height: 30, biome: 'rocky', seed: 203 },
-  { id: 'northrock', center: { x: -150, y: -570 }, radius: 30, height: 34, biome: 'rocky', seed: 204 },
-  { id: 'gullrock', center: { x: 560, y: -30 }, radius: 24, height: 28, biome: 'pale', seed: 205 },
-  { id: 'quietisle', center: { x: -520, y: 580 }, radius: 32, height: 22, biome: 'verdant', seed: 206 },
-  { id: 'shoal', center: { x: -60, y: 290 }, radius: 20, height: 12, biome: 'pale', seed: 207 },
+  // empty shores: nobody lives here when the chronicle opens, but each has room for a landing (see settle.ts)
+  { id: 'northrock', center: { x: -150, y: -570 }, radius: 46, height: 38, biome: 'rocky', seed: 204, portId: 'cairn' },
+  { id: 'gullrock', center: { x: 560, y: -30 }, radius: 42, height: 26, biome: 'pale', seed: 205, portId: 'gullrock' },
+  { id: 'quietisle', center: { x: -520, y: 580 }, radius: 48, height: 24, biome: 'verdant', seed: 206, portId: 'stillmeadow' },
+  { id: 'shoal', center: { x: -60, y: 290 }, radius: 38, height: 13, biome: 'pale', seed: 207, portId: 'lampwick' },
 ];
 export const ISLAND: Record<string, IslandDef> = Object.fromEntries(ISLANDS.map((i) => [i.id, i]));
 
@@ -265,10 +266,89 @@ export const PORTS: PortDef[] = [
     hidden: true,
     homeFaction: 'lanterns',
   }),
+  // --- empty shores, settled as the years go by ---------------------------------
+  mkPort({
+    id: 'cairn',
+    islandId: 'northrock',
+    name: { en: 'Cairn Light', ko: '돌무지 등대' },
+    epithet: { en: 'The Cold Landing', ko: '찬 바람 나루' },
+    blurb: {
+      en: 'A rock in the Northwind Passage where passing crews once only piled stones for luck. Now there are huts, a smokehouse and a tin lamp.',
+      ko: '북풍 항로 한가운데의 바위섬. 지나던 뱃사람들이 행운을 빌며 돌만 쌓던 곳에 오두막과 훈제장, 양철 등불이 들어섰다.',
+    },
+    kind: 'village',
+    frontier: true,
+    facing: 1.25,
+    pop: 8,
+    produces: { ore: 7, fish: 9 },
+    wants: { grain: 1.3, fish: 0.4, salt: 1, timber: 1.2, cloth: 0.9, wine: 0.8, tea: 0.7 },
+  }),
+  mkPort({
+    id: 'gullrock',
+    name: { en: 'Gullrock Pans', ko: '갈매기바위 염전' },
+    epithet: { en: 'The White Rock', ko: '하얀 바위' },
+    blurb: {
+      en: 'A pale rock halfway between the mountain and the spice shore. Salt pans, drying racks and more gulls than people.',
+      ko: '울리는 산과 향신료 해안 사이의 하얀 바위. 염전과 건조대, 그리고 사람보다 많은 갈매기.',
+    },
+    kind: 'village',
+    frontier: true,
+    facing: 3.0,
+    pop: 8,
+    produces: { salt: 11, fish: 8 },
+    wants: { grain: 1.3, fish: 0.4, timber: 1.1, cloth: 0.9, wine: 1, tea: 0.7, ore: 0.4 },
+  }),
+  mkPort({
+    id: 'stillmeadow',
+    islandId: 'quietisle',
+    name: { en: 'Stillmeadow', ko: '고요풀밭' },
+    epithet: { en: 'The Far Field', ko: '먼 들판' },
+    blurb: {
+      en: 'Good black soil at the edge of Bell Sound, left alone for a hundred years because of what tolls there at night.',
+      ko: '종소리 만 가장자리의 기름진 검은 흙. 밤마다 울리는 그 소리 때문에 백 년 동안 아무도 손대지 않았다.',
+    },
+    kind: 'village',
+    frontier: true,
+    facing: -0.75,
+    pop: 8,
+    produces: { grain: 13, timber: 6 },
+    wants: { grain: 0.4, fish: 1.2, salt: 1.2, cloth: 0.9, ore: 0.6, wine: 0.7, tea: 0.6 },
+  }),
+  mkPort({
+    id: 'lampwick',
+    islandId: 'shoal',
+    name: { en: 'Lampwick Bar', ko: '등심지 모래톱' },
+    epithet: { en: 'The Night Fishery', ko: '밤 고기잡이터' },
+    blurb: {
+      en: 'A sandbar in the Lantern Shoals where the night fishers used to beach their boats. Somebody stayed.',
+      ko: '등불 여울의 모래톱. 밤 고기잡이 배들이 잠시 올려 두던 곳에 누군가 눌러앉았다.',
+    },
+    kind: 'village',
+    frontier: true,
+    facing: -1.2,
+    pop: 8,
+    produces: { fish: 14, tea: 3 },
+    wants: { grain: 1.3, fish: 0.3, salt: 1.4, timber: 1.1, cloth: 1, wine: 0.8 },
+  }),
 ];
 export const PORT: Record<string, PortDef> = Object.fromEntries(PORTS.map((p) => [p.id, p]));
-/** ports that take part in the open economy */
-export const MARKET_PORTS = PORTS.filter((p) => !p.hidden);
+/** the harbours that take part in the open economy from the first day */
+export const MARKET_PORTS = PORTS.filter((p) => !p.hidden && !p.frontier);
+/** empty shores that may be settled later */
+export const FRONTIER_PORTS = PORTS.filter((p) => p.frontier);
+
+const openCache = new WeakMap<World, PortDef[]>();
+/** every harbour trading today: the founding ones plus the shores settled since */
+export function openPorts(w: World): PortDef[] {
+  let n = MARKET_PORTS.length;
+  for (const p of FRONTIER_PORTS) if (w.ports[p.id] && !w.ports[p.id].vacant) n++;
+  let c = openCache.get(w);
+  if (!c || c.length !== n) {
+    c = MARKET_PORTS.concat(FRONTIER_PORTS.filter((p) => w.ports[p.id] && !w.ports[p.id].vacant));
+    openCache.set(w, c);
+  }
+  return c;
+}
 
 // --- waters ----------------------------------------------------------------
 

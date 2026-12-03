@@ -4,9 +4,10 @@
 import { TICK, dayOf, emit } from './chronicle';
 import { sinkShip } from './combat';
 import { dailyCrews } from './crew';
-import { FACTIONS, GOOD_IDS, MARKET_PORTS, PORTS, WATERS, waterAt } from './data';
+import { FACTIONS, GOOD_IDS, PORTS, WATERS, openPorts, waterAt } from './data';
 import { dailyPort, shortageWatch, tickPort } from './economy';
 import { dailyFortune, dailyGrowth } from './growth';
+import { dailySettling } from './settle';
 import { dailyIncidents, dailyPetitions } from './incidents';
 import { stepMerchant } from './merchants';
 import { pirateDaily, stepPirate } from './pirates';
@@ -77,6 +78,7 @@ function endOfDay(w: World) {
     dailyGrowth(w, w.ports[p.id]);
     shortageWatch(w, w.ports[p.id]);
   }
+  dailySettling(w);
   for (const s of w.ships) if (s.alive && s.pirate) pirateDaily(w, s);
 
   // waters calm down unless trouble keeps coming
@@ -106,18 +108,19 @@ function endOfDay(w: World) {
 
   // --- close the day's page
   const today = st.today;
+  const open = openPorts(w);
   today.day = day;
   for (const g of GOOD_IDS) {
     let sum = 0;
-    for (const p of MARKET_PORTS) sum += w.ports[p.id].price[g];
-    const avg = sum / MARKET_PORTS.length;
+    for (const p of open) sum += w.ports[p.id].price[g];
+    const avg = sum / open.length;
     today.avgPrice[g] = Math.round(avg * 10) / 10;
     st.priceHistory[g].push(today.avgPrice[g]!);
     if (st.priceHistory[g].length > 60) st.priceHistory[g].shift();
   }
   today.merchantWorth = Math.round(w.ships.filter((s) => s.alive && s.kind === 'merchant').reduce((a, s) => a + netWorth(w, s), 0));
   today.pirateWorth = Math.round(w.ships.filter((s) => s.alive && s.kind === 'pirate').reduce((a, s) => a + netWorth(w, s), 0));
-  today.pop = Math.round(MARKET_PORTS.reduce((a, p) => a + w.ports[p.id].pop, 0));
+  today.pop = Math.round(open.reduce((a, p) => a + w.ports[p.id].pop, 0));
   st.days.push(today);
   if (st.days.length > 90) st.days.shift();
   st.today = emptyDay(day + 1);

@@ -44,6 +44,7 @@ docs/         기획 원문과 설계 문서.
 - **모든 판단은 설명을 남긴다.** 에이전트가 계획을 바꿀 때 `Decision { key, params, reasons[], options[] }` 를
   채운다. 인스펙터의 "왜 그런가 / 함께 저울질한 선택지"가 이것을 그대로 보여 준다.
 - `stepWorld(w, dt)` 는 dt 가 달라져도 결과의 성격이 같아야 한다(확률은 시간당 비율 × dt).
+- 항구 목록은 셋입니다: `PORTS`(전부), `MARKET_PORTS`(처음부터 열린 시장), `openPorts(w)`(지금 열린 시장 = 처음 것 + 정착된 빈 섬). **"지금 교역하는 항구"를 돌 때는 `openPorts(w)`** 를 쓰세요. 빈 섬은 `port.vacant` 입니다.
 - `World` 모양을 바꾸면 `SAVE_VERSION`(src/sim/world.ts)을 올리고, 될 수 있으면 `src/sim/save.ts` 에 옛 저장을 새 모양으로 고치는 함수를 더한다(소유자가 키우던 세계를 잃지 않게). 고칠 수 없는 저장만 버려진다.
 
 ## 자주 쓰는 명령

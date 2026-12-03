@@ -2,6 +2,7 @@
 import { FACTION, FACTIONS, GOOD, GOODS, GOOD_IDS, PORT, WATER, WATERS, waterAt } from '../sim/data';
 import { CONS_BASE, consRate, makes, portNeeds, prodRate, tariffFor } from '../sim/economy';
 import { RANK_MAX, rankOutlook, riseDays, seatFor } from '../sim/growth';
+import { settleOutlook } from '../sim/settle';
 import { portPathWaters } from '../sim/nav';
 import { DEEDS, canDeed, type DeedId } from '../sim/player';
 import { weatherAt } from '../sim/sailing';
@@ -276,13 +277,26 @@ function portInspector(w: World, id: string): string {
   let out = `<header class="insp-head" style="--fc:${col}">
     <div class="insp-portrait">${portEmblem(def.kind, col, 84)}</div>
     <div class="insp-id">
-      <div class="kicker">${def.hidden ? t('portkind.' + def.kind) : rankLabel(port.rank, def.kind)}${def.homeFaction ? ' · ' + ent('faction', def.homeFaction) : ''}</div>
+      <div class="kicker">${port.vacant ? t('port.vacant.kicker') : def.hidden ? t('portkind.' + def.kind) : rankLabel(port.rank, def.kind)}${def.homeFaction ? ' · ' + ent('faction', def.homeFaction) : ''}</div>
       <h2>${esc(L(def.name))}</h2>
       <div class="sub"><i>${esc(L(def.epithet))}</i></div>
     </div>
   </header>
-  <p class="blurb">${esc(L(def.blurb))}</p>
-  <div class="insp-actions"><button class="chip-btn" data-act="locate">${ICON.target}${t('ui.locate')}</button>${def.hidden ? '' : portStatusChips(w, id)}</div>`;
+  ${port.vacant ? '' : `<p class="blurb">${esc(L(def.blurb))}</p>`}
+  <div class="insp-actions"><button class="chip-btn" data-act="locate">${ICON.target}${t('ui.locate')}</button>${def.hidden || port.vacant ? '' : portStatusChips(w, id)}</div>`;
+
+  if (port.vacant) {
+    // an empty shore: say plainly what would bring people here, and how near that is
+    const so = settleOutlook(w, id);
+    out += `<p class="note">${t('port.vacant.note')}</p>`;
+    let body = `<ul class="checks">${so.mothers.map((m) => `<li class="${m.ready ? 'ok' : 'no'}"><i>${m.ready ? '✓' : '·'}</i><span>${ent('port', m.id)}</span><b>${t(m.ready ? 'port.vacant.ready' : 'port.vacant.notReady')}</b></li>`).join('')}</ul>`;
+    body += `<div class="bar-row"><span>${t('port.vacant.progress')}</span>${meter(so.progress, 'gold')}<b>${so.progress >= 1 ? '✓' : t('port.growth.days', { n: so.daysLeft })}</b></div>`;
+    if (so.wait > 0) body += `<p class="note">${t('port.vacant.wait', { n: so.wait })}</p>`;
+    body += `<p class="muted">${t('port.vacant.hint')}</p>`;
+    out += blk(t('port.vacant.mothers'), body);
+    out += blk(t('port.vacant.offers'), `<p class="growth-line">${Object.keys(def.produces).map((g) => goodChip(g)).join(' ')}</p>`);
+    return out;
+  }
 
   const here = w.ships.filter((s) => s.alive && s.state === 'docked' && s.portId === id);
   const bound = w.ships.filter((s) => s.alive && s.state !== 'docked' && s.destPortId === id);
@@ -306,7 +320,7 @@ function portInspector(w: World, id: string): string {
     <div class="spark-row">${spark(port.history.prosperity, 250, 30, col)}</div>`);
 
   out += blk(t('insp.deeds'), `<div class="deeds">${(['invest', 'relief', 'festival'] as DeedId[]).map((d) => deedBtn(w, d, id)).join('')}</div>`, 'blk-deeds');
-  out += blk(t('port.growth'), growthHtml(w, port));
+  out += blk(t('port.growth'), growthHtml(w, port) + (port.foundedT !== undefined && port.mother ? `<p class="muted">${tx('port.founded', { mother: port.mother, day: Math.floor(port.foundedT / 24) + 1 })}</p>` : ''));
 
   // --- why
   const needs = portNeeds(port);

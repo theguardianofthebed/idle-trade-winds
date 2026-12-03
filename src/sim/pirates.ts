@@ -206,7 +206,7 @@ function perceive(w: World, s: Ship): void {
     if (d > R) continue;
     // too close to a harbour's guns
     let nearPort = false;
-    for (const pid in w.ports) { const pd = PORT[pid]; if (!pd.hidden && pd.kind !== 'haven' && dist(pd.dock, o.pos) < 70) nearPort = true; }
+    for (const pid in w.ports) { const pd = PORT[pid]; if (!pd.hidden && !w.ports[pid].vacant && pd.kind !== 'haven' && dist(pd.dock, o.pos) < 70) nearPort = true; }
     if (nearPort) continue;
     const value = cargoValue(o) * (0.75 + 0.5 * rand(w)) + Math.max(0, o.gold) * 0.08; // an estimate from a distance
     const theirs = fighting(o);

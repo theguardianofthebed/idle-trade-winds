@@ -28,7 +28,7 @@ export function canDeed(w: World, deed: DeedId, targetId: string): { ok: boolean
   if (w.player.favor < d.cost) return { ok: false, why: 'deed.noFavor' };
   if (d.target === 'port') {
     const p = w.ports[targetId];
-    if (!p || PORT[targetId].hidden) return { ok: false, why: 'deed.badTarget' };
+    if (!p || PORT[targetId].hidden || p.vacant) return { ok: false, why: 'deed.badTarget' };
     if (deed === 'festival' && p.festivalUntil > w.t) return { ok: false, why: 'deed.already' };
     if (deed === 'invest' && p.works >= 5) return { ok: false, why: 'deed.maxed' };
   } else if (d.target === 'water') {

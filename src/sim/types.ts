@@ -73,6 +73,8 @@ export interface PortDef {
   wants: Partial<Record<GoodId, number>>;
   /** hidden from merchants (pirate lair) */
   hidden?: boolean;
+  /** an empty shore at the world's birth, settled later from a crowded harbour nearby (see settle.ts) */
+  frontier?: boolean;
   homeFaction?: string;
 }
 
@@ -282,6 +284,14 @@ export interface Ship {
 
 export interface PortState {
   id: string;
+  /** true while nobody lives here yet (frontier shores only) */
+  vacant?: boolean;
+  /** 0..1: how near settlers are to setting out for this empty shore */
+  settle?: number;
+  /** the harbour whose people are (or were) the settlers */
+  mother?: string;
+  /** hour the settlement was founded */
+  foundedT?: number;
   pop: number;
   prosperity: number; // 0..1
   unrest: number; // 0..1

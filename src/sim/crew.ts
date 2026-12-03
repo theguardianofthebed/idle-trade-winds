@@ -1,6 +1,6 @@
 // Daily life aboard: wages, morale, desertion, mutiny, bankruptcy, new crews.
 import { bury, emit, forgetShip, fx } from './chronicle';
-import { FACTION, FACTIONS, MARKET_PORTS, PORT, WATERS } from './data';
+import { FACTION, FACTIONS, PORT, WATERS, openPorts } from './data';
 import { CHARTER_MAX } from './growth';
 import { seaPath } from './nav';
 import { chance, clamp, irange, range } from './rng';
@@ -155,7 +155,7 @@ export function dailyCrews(w: World) {
         fx(w, { kind: 'spawn', pos: PORT[s.homePortId].dock, shipId: s.id });
       } else if (fs.treasury > 8000 && chance(w, 0.15)) {
         // the crown's surplus goes back into the harbours: a grant of works for the town that has the least
-        const poor = MARKET_PORTS.filter((p) => p.kind !== 'haven' && w.ports[p.id].works < 5)
+        const poor = openPorts(w).filter((p) => p.kind !== 'haven' && w.ports[p.id].works < 5)
           .sort((a, b) => w.ports[a.id].works - w.ports[b.id].works || w.ports[a.id].prosperity - w.ports[b.id].prosperity)[0];
         if (poor) {
           fs.treasury -= 4000;

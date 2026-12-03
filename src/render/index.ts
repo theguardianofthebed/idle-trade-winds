@@ -82,6 +82,8 @@ class Stage {
   islands: THREE.Mesh[] = [];
   /** per harbour: the extra quarters shown at 1, 2, 3 ranks above its founding size */
   growth: Record<string, (THREE.Mesh | null)[]> = {};
+  /** the whole first landing of a shore that starts empty (hidden until it is settled) */
+  landing: Record<string, THREE.Mesh | null> = {};
   sky: Sky; sea: Sea; ships: Ships; weather: Weather; winds: Winds;
   lights: GlowPoints; ambient: Ambient; gulls: Gulls; particles: Particles; decals: Decals;
   beam: Beam | null = null;
@@ -118,8 +120,10 @@ class Stage {
         // the quarters a town gains as it rises in rank are built now and kept hidden,
         // so that showing them later costs nothing and nothing pops in while the view moves
         const quarters = [new Mesher(), new Mesher(), new Mesher()];
-        this.info[sh.port.id] = buildTown(m, sh, sinks, q.detail, quarters);
-        this.growth[sh.port.id] = quarters.map((g) => {
+        // a shore that starts empty keeps its whole landing in a mesh of its own, shown once settlers arrive
+        const tm = sh.port.frontier ? new Mesher() : m;
+        this.info[sh.port.id] = buildTown(tm, sh, sinks, q.detail, quarters);
+        const hidden = (g: Mesher) => {
           if (!g.count) return null;
           const gm = new THREE.Mesh(g.build(), this.worldMat);
           gm.matrixAutoUpdate = false;
@@ -127,7 +131,12 @@ class Stage {
           this.islands.push(gm);
           this.scene.add(gm);
           return gm;
-        });
+        };
+        this.growth[sh.port.id] = quarters.map(hidden);
+        if (sh.port.frontier) {
+          this.landing[sh.port.id] = hidden(tm);
+          this.gulls.add(sh.cx, sh.def.height * 0.8 + 6, sh.cz, sh.R * 0.9, quality === 'low' ? 1 : 3);
+        }
       }
       else if (sh.R > 22) this.gulls.add(sh.cx, sh.def.height * 0.8 + 6, sh.cz, sh.R * 0.9, quality === 'low' ? 1 : 3);
       const mesh = new THREE.Mesh(m.build(), this.worldMat);
@@ -346,7 +355,11 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       for (const id in stage.growth) {
         const port = world.ports[id];
         const lvl = port ? port.rank - port.rank0 : 0;
-        stage.growth[id].forEach((gm, i) => { if (gm) gm.visible = i < lvl; });
+        stage.growth[id].forEach((gm, i) => { if (gm) gm.visible = i < lvl && !port?.vacant; });
+      }
+      for (const id in stage.landing) {
+        const lm = stage.landing[id];
+        if (lm) lm.visible = !!world.ports[id] && !world.ports[id].vacant;
       }
       stage.winds.refresh(world);
       stage.sea.refreshOverlay(world);

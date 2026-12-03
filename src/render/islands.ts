@@ -391,7 +391,7 @@ export function buildTerrain(m: Mesher, sh: Shape, detail: number) {
       vn.push(new Float32Array([nx, ny, nz]));
       terrainColor(sh, x, z, h, ny, band, tmp);
       let lamp = 0;
-      if (sh.port) lamp = (1 - smooth(lampR * 0.25, lampR * 1.2, Math.hypot(x - sh.port.town.x, z - sh.port.town.y))) * 0.8;
+      if (sh.port && !sh.port.frontier) lamp = (1 - smooth(lampR * 0.25, lampR * 1.2, Math.hypot(x - sh.port.town.x, z - sh.port.town.y))) * 0.8;
       vc.push([tmp[0], tmp[1], tmp[2], tmp[3], lamp]);
     }
   }

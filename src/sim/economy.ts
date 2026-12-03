@@ -2,7 +2,7 @@
 // Port economy: stock, price, production, appetite — and how they adapt.
 // ---------------------------------------------------------------------------
 import { emit } from './chronicle';
-import { DAYS_PER_SEASON, GOOD, GOOD_IDS, GOODS, MARKET_PORTS, PORT } from './data';
+import { DAYS_PER_SEASON, FRONTIER_PORTS, GOOD, GOOD_IDS, GOODS, MARKET_PORTS, PORT, openPorts } from './data';
 import { clamp, lerp, rand } from './rng';
 
 /** how many people a harbour of each rank can hold (kept here, next to the growth rule that uses it; growth.ts re-exports it) */
@@ -32,6 +32,13 @@ export const PROD_BASE: Record<string, Record<GoodId, number>> = {};
     for (const p of MARKET_PORTS) {
       const wgt = (p.wants[g] ?? defaults[g] ?? 0) * p.pop;
       CONS_BASE[p.id][g] = wsum > 0 ? (wgt / wsum) * prod * 0.93 : 0;
+    }
+    // shores settled later eat at the same rate per head as the founding harbours do;
+    // what they make and what they eat is added on top of the old balance, not carved out of it
+    for (const p of FRONTIER_PORTS) {
+      const wgt = (p.wants[g] ?? defaults[g] ?? 0) * p.pop;
+      (CONS_BASE[p.id] ||= {} as Record<GoodId, number>)[g] = wsum > 0 ? (wgt / wsum) * prod * 0.93 : 0;
+      (PROD_BASE[p.id] ||= {} as Record<GoodId, number>)[g] = p.produces[g] ?? 0;
     }
   }
 })();
@@ -153,7 +160,7 @@ export function tariffFor(port: PortState, factionId: string): number {
 
 /** continuous production / consumption; called every game hour */
 export function tickPort(w: World, port: PortState, dtDays: number) {
-  if (PORT[port.id].hidden) return;
+  if (PORT[port.id].hidden || port.vacant) return;
   for (const g of GOOD_IDS) {
     const prod = prodRate(w, port, g) * dtDays;
     const cons = consRate(w, port, g) * dtDays;
@@ -174,7 +181,7 @@ const push = (arr: number[], v: number, cap: number) => {
 /** once per day: adaptation, growth, mood, history */
 export function dailyPort(w: World, port: PortState) {
   const def = PORT[port.id];
-  if (def.hidden) return;
+  if (def.hidden || port.vacant) return;
   let staples = 0;
   let comforts = 0;
   let nComfort = 0;
@@ -237,7 +244,8 @@ export function dailyPort(w: World, port: PortState) {
   // the packet-post: a couple of letters with prices from elsewhere arrive each day
   const day = Math.floor(w.t / 24);
   for (let i = 0; i < 2; i++) {
-    const other = MARKET_PORTS[Math.floor(rand(w) * MARKET_PORTS.length)];
+    const open = openPorts(w);
+    const other = open[Math.floor(rand(w) * open.length)];
     if (other.id === port.id) continue;
     port.news.prices[other.id] = { day: day - 1, p: { ...w.ports[other.id].price } };
   }
@@ -253,7 +261,7 @@ export function portNeeds(port: PortState): { scarce: GoodId[]; plenty: GoodId[]
 
 export function shortageWatch(w: World, port: PortState) {
   const def = PORT[port.id];
-  if (def.hidden) return;
+  if (def.hidden || port.vacant) return;
   for (const g of ['grain', 'fish'] as GoodId[]) {
     const has = w.incidents.find((i) => i.kind === 'shortage' && i.portId === port.id && i.good === g);
     if (!has && port.cover[g] < 1.2) {

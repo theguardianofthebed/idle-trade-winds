@@ -131,7 +131,10 @@ export class Labels {
       const sel = id === this.selectedPort, hov = id === this.hoverPort;
       it.el.classList.toggle('ltw-selected', sel);
       it.el.classList.toggle('ltw-hover', hov && !sel);
-      this.place(it, camera, w, h, this.showPorts && (sel || !this.hidden.has(id)), -4);
+      // an empty shore has no name on the sea until someone lives there (unless you are looking right at it)
+      const vacant = !!world.ports[id]?.vacant;
+      it.el.classList.toggle('ltw-vacant', vacant);
+      this.place(it, camera, w, h, this.showPorts && (vacant ? sel || hov : sel || !this.hidden.has(id)), -4);
     }
     for (const [id, it] of this.waters) {
       const show = this.showWaters || id === this.selectedWater;

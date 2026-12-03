@@ -109,7 +109,7 @@ function cap(s: string): string {
   return m ? m[1] + m[2].toUpperCase() + s.slice(m[0].length) : s;
 }
 
-const ENT_PARAMS: Record<string, EntKind> = { port: 'port', from: 'port', target: 'port', dest: 'port', rival: 'port', water: 'water', ship: 'ship', faction: 'faction' };
+const ENT_PARAMS: Record<string, EntKind> = { port: 'port', from: 'port', target: 'port', dest: 'port', rival: 'port', mother: 'port', site: 'port', water: 'water', ship: 'ship', faction: 'faction' };
 
 /** format a keyed sentence whose params may name entities; returns HTML */
 export function tx(key: string, params: Record<string, string | number> = {}): string {

@@ -240,7 +240,7 @@ let lanePts: Record<string, { p: Vec2; key: string }[]> | null = null;
 export function lanePointsIn(waterId: string): { p: Vec2; key: string }[] {
   if (!lanePts) {
     lanePts = {};
-    const market = PORTS.filter((p) => !p.hidden);
+    const market = PORTS.filter((p) => !p.hidden && !p.frontier);
     for (const a of market) for (const b of market) {
       if (a.id >= b.id) continue;
       const pts = portPath(a.id, b.id).pts;

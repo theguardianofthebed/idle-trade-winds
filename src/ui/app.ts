@@ -1,6 +1,6 @@
 // The whole interface: time ribbon, chronicle feed, inspector, almanac,
 // petitions, dawn ledger, tooltips, menu and intro.
-import { GOOD, MARKET_PORTS, PORT, WATER, waterAt } from '../sim/data';
+import { GOOD, PORT, WATER, openPorts, waterAt } from '../sim/data';
 import { daylight, hourOf } from '../sim/chronicle';
 import { portNeeds, seasonOf } from '../sim/economy';
 import { DEEDS, answerPetition, canDeed, doDeed, type DeedId } from '../sim/player';
@@ -651,7 +651,7 @@ export class App {
     if (!r) return;
     const w = this.w;
     const out: Record<string, { text: string; tone?: 'good' | 'warn' | 'bad' | 'info' }> = {};
-    for (const p of MARKET_PORTS) {
+    for (const p of openPorts(w)) {
       const st = w.ports[p.id];
       const inc = w.incidents.filter((i) => i.portId === p.id);
       const short = inc.find((i) => i.kind === 'shortage');

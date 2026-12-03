@@ -1,6 +1,6 @@
 // The Almanac: the whole Reach at a glance — trade, crews, waters, houses,
 // harbours and the full chronicle.
-import { FACTION, FACTIONS, GOOD, GOODS, ISLANDS, MARKET_PORTS, PORT, PORTS, WATERS, WORLD_BOUNDS, waterAt } from '../sim/data';
+import { FACTION, FACTIONS, GOOD, GOODS, ISLANDS, PORT, PORTS, WATERS, WORLD_BOUNDS, openPorts, waterAt } from '../sim/data';
 import { portNeeds } from '../sim/economy';
 import { portPath } from '../sim/nav';
 import { netWorth } from '../sim/world';
@@ -82,6 +82,11 @@ export function chartSvg(w: World, sel: { kind: string; id: string } | null): st
   for (const p of PORTS) {
     const st = w.ports[p.id];
     const on = sel && sel.kind === 'port' && sel.id === p.id;
+    if (st.vacant) {
+      // an empty shore: a faint ring, so that a curious watcher can ask what it is
+      s += `<g class="cport vacant ${on ? 'on' : ''}" data-sel="port:${p.id}" transform="translate(${p.town.x.toFixed(0)} ${p.town.y.toFixed(0)})"><circle r="24" class="hit"/><circle r="8" fill="none" stroke="#f3e3bd" stroke-opacity="${on ? 0.9 : 0.45}" stroke-width="2.5" stroke-dasharray="5 5"/></g>`;
+      continue;
+    }
     const needs = p.hidden ? { scarce: [] } : portNeeds(st);
     const r = p.kind === 'capital' ? 20 : p.kind === 'major' ? 16 : p.kind === 'minor' ? 13 : 11;
     const col = p.homeFaction ? FACTION[p.homeFaction].color : '#f3e3bd';
@@ -111,7 +116,7 @@ export function superlatives(w: World): string {
   const water = WATERS.map((x) => w.waters[x.id]).sort((a, b) => b.danger - a.danger)[0];
   out.push(card(t('alm.deadliest'), water.danger > 0.2 ? `${ent('water', water.id)}<small>${t('water.danger.' + dangerLevel(water.danger))}</small>` : `<small>${t('alm.calmSea')}</small>`, water.danger > 0.2 ? 'bad' : ''));
   let worst: { id: string; g: string; cover: number } | null = null;
-  for (const p of MARKET_PORTS) {
+  for (const p of openPorts(w)) {
     const st = w.ports[p.id];
     for (const g of ['grain', 'fish'] as const) if (!worst || st.cover[g] < worst.cover) worst = { id: p.id, g, cover: st.cover[g] };
   }
@@ -126,7 +131,7 @@ export function seaBrief(w: World): string {
   const lines: { ico: string; tone: string; html: string }[] = [];
   const add = (ico: string, html: string, tone = '') => lines.push({ ico, tone, html });
   const alive = w.ships.filter((s) => s.alive);
-  const ports = MARKET_PORTS.map((p) => w.ports[p.id]);
+  const ports = openPorts(w).map((p) => w.ports[p.id]);
 
   // --- troubles ashore
   const lean = w.incidents.find((i) => i.kind === 'blight' && i.group !== undefined);
@@ -241,11 +246,11 @@ function priceCell(r: number): string {
 
 function tradeTab(w: World): string {
   let head = `<th></th>`;
-  for (const p of MARKET_PORTS) head += `<th data-sel="port:${p.id}" class="vhead"><span>${esc(L(p.name))}</span></th>`;
+  for (const p of openPorts(w)) head += `<th data-sel="port:${p.id}" class="vhead"><span>${esc(L(p.name))}</span></th>`;
   let rows = '';
   for (const g of GOODS) {
     rows += `<tr><td class="g">${goodIcon(g.id)}<span>${esc(L(g.name))}</span></td>`;
-    for (const p of MARKET_PORTS) {
+    for (const p of openPorts(w)) {
       const st = w.ports[p.id];
       const r = st.price[g.id] / g.basePrice;
       const makes = (p.produces[g.id] ?? 0) > 0;
@@ -350,7 +355,7 @@ function housesTab(w: World): string {
 }
 
 function portsTab(w: World): string {
-  const rows = MARKET_PORTS.map((p) => {
+  const rows = openPorts(w).map((p) => {
     const st = w.ports[p.id];
     const n = portNeeds(st);
     return `<tr><td>${ent('port', p.id)}<small class="cap">${rankLabel(st.rank, p.kind)}${st.rank > st.rank0 ? ' ▲' : st.rank < st.rank0 ? ' ▼' : ''}</small></td><td class="num">${fmt(Math.round(st.pop * 100))}</td><td class="wide">${meter(st.prosperity, 'gold')}</td><td class="wide">${meter(st.unrest, st.unrest > 0.5 ? 'bad' : 'warn')}</td><td class="goods">${n.scarce.slice(0, 3).map((g) => goodIcon(g)).join('') || '—'}</td><td class="goods">${n.plenty.slice(0, 3).map((g) => goodIcon(g)).join('') || '—'}</td><td class="num">${fmt(avg(st.history.trade.slice(-7)))}</td><td>${spark(st.history.prosperity.length > 1 ? st.history.prosperity : [0, 0], 70, 18, 'var(--gold)', false)}</td><td class="status">${portStatusChips(w, p.id)}</td></tr>`;
