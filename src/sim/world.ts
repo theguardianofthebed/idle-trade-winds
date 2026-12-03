@@ -102,21 +102,21 @@ export function makeShip(w: World, factionId: string, homePortId?: string): Ship
   const small = factionId === 'lowwater';
   let capacity = 0, baseSpeed = 0, crew = 0, arms = 0, gold = 0;
   if (kind === 'merchant') {
-    capacity = small ? irange(w, 36, 52) : irange(w, 56, 104);
-    baseSpeed = small ? range(w, 12, 13.2) : 12.6 - (capacity - 56) / 48 * 2 + range(w, -0.3, 0.3);
+    capacity = small ? irange(w, 44, 64) : irange(w, 70, 124);
+    baseSpeed = small ? range(w, 13, 14) : 13.8 - (capacity - 70) / 54 * 2 + range(w, -0.3, 0.3);
     crew = small ? irange(w, 5, 8) : irange(w, 8, 14);
     arms = range(w, 0.45, 0.8) + (captain.traits.bold - 0.5) * 0.2;
     gold = small ? range(w, 220, 380) : range(w, 420, 800);
     if (factionId === 'compact') gold *= 1.3;
   } else if (kind === 'pirate') {
     capacity = irange(w, 44, 70);
-    baseSpeed = range(w, 12.8, 14.2);
+    baseSpeed = range(w, 15.2, 16.8);
     crew = irange(w, 14, 22);
     arms = range(w, 0.95, 1.25);
     gold = range(w, 150, 350);
   } else {
     capacity = 30;
-    baseSpeed = range(w, 14.2, 15.2);
+    baseSpeed = range(w, 15.8, 16.8);
     crew = irange(w, 22, 28);
     arms = range(w, 1.3, 1.5);
     gold = 400;
@@ -218,9 +218,9 @@ export function createWorld(seed = 20261203): World {
   for (const f of FACTIONS) {
     for (let i = 0; i < f.crews; i++) {
       let home = f.homePortId;
-      if (f.id === 'lowwater') home = ['lanthe', 'brinemoor', 'mistral'][i % 3];
-      if (f.id === 'compact' && i === 4) home = 'pellam';
-      if (f.id === 'freesails' && i === 3) home = 'greywater';
+      if (f.id === 'lowwater') home = ['lanthe', 'brinemoor', 'mistral', 'wren'][i % 4];
+      if (f.id === 'compact' && i === 4) home = 'ember';
+      if (f.id === 'freesails' && i >= 3) home = i === 3 ? 'greywater' : 'pellam';
       if (f.id === 'saffron' && i === 3) home = 'corran';
       w.ships.push(makeShip(w, f.id, home));
     }

@@ -31,6 +31,8 @@ for (const p of MARKET_PORTS) {
   const port = w.ports[p.id];
   console.log(p.id.padEnd(11) + GOOD_IDS.map((g) => (port.price[g] / GOOD[g].basePrice).toFixed(2).padStart(7)).join('') + `  pop ${port.pop.toFixed(0)} pros ${port.prosperity.toFixed(2)} unrest ${port.unrest.toFixed(2)}`);
 }
+let pinned = 0; for (const p of MARKET_PORTS) for (const g of GOOD_IDS) if (w.ports[p.id].price[g] / GOOD[g].basePrice > 2.7) pinned++;
+console.log('pinned-high cells:', pinned, '/ 120');
 console.log('\nwaters danger:', WATERS.map((x) => `${x.id}:${w.waters[x.id].danger.toFixed(2)}(${w.waters[x.id].incidents})`).join(' '));
 console.log('factions:', Object.values(w.factions).map((f) => `${f.id}:${Math.round(f.treasury)}`).join(' '));
 const lanes = Object.values(w.stats.lanes).sort((a, b) => b.trips - a.trips).slice(0, 8);

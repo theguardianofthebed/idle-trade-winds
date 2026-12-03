@@ -16,16 +16,16 @@ export const SEASONS: { id: string; name: LText }[] = [
 ];
 
 export const GOODS: GoodDef[] = [
-  { id: 'grain', name: { en: 'Grain', ko: '곡물' }, basePrice: 12, cls: 'staple', color: '#e3c66b', glyph: '🌾' },
-  { id: 'fish', name: { en: 'Fish', ko: '생선' }, basePrice: 10, cls: 'staple', color: '#8fc3d8', glyph: '🐟' },
-  { id: 'salt', name: { en: 'Salt', ko: '소금' }, basePrice: 15, cls: 'material', color: '#eef0f2', glyph: '🧂' },
-  { id: 'timber', name: { en: 'Timber', ko: '목재' }, basePrice: 18, cls: 'material', color: '#a8794f', glyph: '🪵' },
-  { id: 'ore', name: { en: 'Ore', ko: '광석' }, basePrice: 26, cls: 'material', color: '#8d93a8', glyph: '⛏' },
-  { id: 'cloth', name: { en: 'Sailcloth', ko: '돛천' }, basePrice: 34, cls: 'material', color: '#d9c9e8', glyph: '🧵' },
-  { id: 'tea', name: { en: 'Mistleaf Tea', ko: '안개잎차' }, basePrice: 40, cls: 'luxury', color: '#8fcf9a', glyph: '🍃' },
-  { id: 'wine', name: { en: 'Stairwine', ko: '계단포도주' }, basePrice: 46, cls: 'luxury', color: '#b9577a', glyph: '🍷' },
-  { id: 'spice', name: { en: 'Saffron Spice', ko: '사프란 향신료' }, basePrice: 64, cls: 'luxury', color: '#f0883e', glyph: '🌶' },
-  { id: 'glass', name: { en: 'Lumenglass', ko: '등유리' }, basePrice: 90, cls: 'luxury', color: '#7fe3e0', glyph: '🔮' },
+  { id: 'grain', name: { en: 'Grain', ko: '곡물' }, basePrice: 14, cls: 'staple', color: '#e3c66b', glyph: '🌾' },
+  { id: 'fish', name: { en: 'Fish', ko: '생선' }, basePrice: 13, cls: 'staple', color: '#8fc3d8', glyph: '🐟' },
+  { id: 'salt', name: { en: 'Salt', ko: '소금' }, basePrice: 16, cls: 'material', color: '#eef0f2', glyph: '🧂' },
+  { id: 'timber', name: { en: 'Timber', ko: '목재' }, basePrice: 19, cls: 'material', color: '#a8794f', glyph: '🪵' },
+  { id: 'ore', name: { en: 'Ore', ko: '광석' }, basePrice: 23, cls: 'material', color: '#8d93a8', glyph: '⛏' },
+  { id: 'cloth', name: { en: 'Sailcloth', ko: '돛천' }, basePrice: 28, cls: 'material', color: '#d9c9e8', glyph: '🧵' },
+  { id: 'tea', name: { en: 'Mistleaf Tea', ko: '안개잎차' }, basePrice: 31, cls: 'luxury', color: '#8fcf9a', glyph: '🍃' },
+  { id: 'wine', name: { en: 'Stairwine', ko: '계단포도주' }, basePrice: 35, cls: 'luxury', color: '#b9577a', glyph: '🍷' },
+  { id: 'spice', name: { en: 'Saffron Spice', ko: '사프란 향신료' }, basePrice: 45, cls: 'luxury', color: '#f0883e', glyph: '🌶' },
+  { id: 'glass', name: { en: 'Lumenglass', ko: '등유리' }, basePrice: 58, cls: 'luxury', color: '#7fe3e0', glyph: '🔮' },
 ];
 export const GOOD_IDS: GoodId[] = GOODS.map((g) => g.id);
 export const GOOD: Record<GoodId, GoodDef> = Object.fromEntries(GOODS.map((g) => [g.id, g])) as Record<GoodId, GoodDef>;
@@ -159,7 +159,7 @@ export const PORTS: PortDef[] = [
     kind: 'minor',
     facing: -0.95,
     pop: 28,
-    produces: { tea: 20, grain: 9 },
+    produces: { tea: 20, grain: 9, timber: 7 },
     wants: { grain: 0.7, fish: 1.2, salt: 1.1, cloth: 0.9, glass: 1, ore: 0.6, wine: 0.7, timber: 0.7, spice: 0.6 },
     homeFaction: 'lowwater',
   }),
@@ -231,7 +231,7 @@ export const PORTS: PortDef[] = [
     kind: 'village',
     facing: -1.6,
     pop: 11,
-    produces: { grain: 14, wine: 5, tea: 4 },
+    produces: { grain: 14, wine: 5, tea: 4, timber: 5 },
     wants: { grain: 0.5, fish: 1.2, salt: 1.2, ore: 0.6, cloth: 0.9, timber: 0.7 },
   }),
   mkPort({
@@ -390,7 +390,7 @@ export const FACTIONS: FactionDef[] = [
     accent: '#c9fff4',
     sail: '#bfe9e2',
     bias: { bold: 0.18, wander: 0.2, honor: -0.02, greed: 0 },
-    crews: 4,
+    crews: 5,
   },
   {
     id: 'saffron',
@@ -422,7 +422,7 @@ export const FACTIONS: FactionDef[] = [
     accent: '#e2efff',
     sail: '#cfe0f4',
     bias: { honor: 0.22, greed: -0.18, bold: -0.05, wander: -0.08 },
-    crews: 3,
+    crews: 4,
   },
   {
     id: 'gulls',

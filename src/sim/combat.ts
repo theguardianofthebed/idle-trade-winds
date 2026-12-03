@@ -229,7 +229,7 @@ export function resolveArrest(w: World, warden: Ship, pirate: Ship) {
     warden.hull -= range(w, 4, 14);
     const seized = cargoValue(pirate);
     w.waters[waterId].danger = clamp(w.waters[waterId].danger - 0.12, 0, 1);
-    if (pirate.hull < 30 || pirate.crew <= 4 || pirate.morale < 0.15) {
+    if (pirate.hull < 26 || pirate.crew <= 3 || pirate.morale < 0.06) {
       // taken
       pirate.alive = false;
       pirate.state = 'sunk';

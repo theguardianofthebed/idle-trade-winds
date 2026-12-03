@@ -48,10 +48,10 @@ export function dailyCrews(w: World) {
     if (!s.alive) continue;
     const tr = s.captain.traits;
     const atSea = s.state !== 'docked';
-    const wage = s.kind === 'merchant' ? 1.1 : s.kind === 'pirate' ? 0.8 : 0;
-    s.gold -= s.crew * wage;
+    const wage = s.kind === 'merchant' ? 2.4 : s.kind === 'pirate' ? 0.5 : 0;
+    s.gold -= s.crew * wage + (s.kind === 'merchant' ? s.capacity * 0.14 : 0);
     // long days at sea wear on people; port and pay restore them
-    s.morale = clamp(s.morale + (atSea ? -0.012 : 0.02) + (s.gold < 0 ? -0.05 : 0.004) + (0.6 - s.morale) * 0.02, 0, 1);
+    s.morale = clamp(s.morale + (atSea ? -0.008 : 0.02) + (s.gold < 0 ? -0.035 : 0.004) + (0.62 - s.morale) * 0.03, 0, 1);
     s.stats.worth.push(Math.round(netWorth(w, s)));
     if (s.stats.worth.length > 40) s.stats.worth.shift();
 
@@ -60,13 +60,13 @@ export function dailyCrews(w: World) {
       // beliefs about danger relax when nothing happens
       for (const k in m.danger) m.danger[k] = Math.max(0.03, m.danger[k] * 0.975);
       // --- bankruptcy
-      if (s.gold < -60 && s.state === 'docked' && cargoUnits(s) === 0) {
+      if (s.gold < -380 && s.state === 'docked' && cargoUnits(s) === 0) {
         const fac = w.factions[s.factionId];
-        if (fac.treasury > 500 && s.debt < 600) {
-          fac.treasury -= 320;
-          s.gold += 320;
-          s.debt += 320;
-          emit(w, { type: 'ev.bailout', tag: 'crew', weight: 1, ships: [s.id], portId: s.portId ?? undefined, factions: [s.factionId], pos: { ...s.pos }, data: { gold: 320 } });
+        if (fac.treasury > 500 && s.debt < 900) {
+          fac.treasury -= 450;
+          s.gold += 450;
+          if (fac.treasury < 4000) s.debt += 450;
+          emit(w, { type: 'ev.bailout', tag: 'crew', weight: 1, ships: [s.id], portId: s.portId ?? undefined, factions: [s.factionId], pos: { ...s.pos }, data: { gold: 450 } });
         } else if (tr.bold > 0.62 && tr.honor < 0.42) {
           turnPirate(w, s, 'ev.turnPirate');
           continue;
@@ -80,8 +80,8 @@ export function dailyCrews(w: World) {
     }
 
     // --- crew tension
-    if (s.kind !== 'warden' && s.morale < 0.24 && chance(w, 0.3)) {
-      if (s.morale < 0.14 && tr.honor < 0.45 && chance(w, 0.5)) {
+    if (s.kind !== 'warden' && s.morale < 0.2 && chance(w, 0.22)) {
+      if (s.morale < 0.1 && tr.honor < 0.45 && chance(w, 0.4)) {
         if (s.kind === 'merchant' && chance(w, 0.4)) { turnPirate(w, s, 'ev.mutinyPirate'); continue; }
         const old = s.captain.name;
         s.captain = makeCaptain(w, s.kind, FACTION[s.factionId].bias);
@@ -95,7 +95,7 @@ export function dailyCrews(w: World) {
       }
     }
     // --- a pirate band that cannot pay breaks up
-    if (s.kind === 'pirate' && s.gold < -120 && s.state === 'docked') {
+    if (s.kind === 'pirate' && s.gold < -260 && s.state === 'docked') {
       emit(w, { type: 'ev.disband', tag: 'piracy', weight: 2, ships: [s.id], portId: s.portId ?? undefined, factions: [s.factionId], pos: { ...s.pos }, data: {} });
       retire(w, s, 'disbanded');
     }
@@ -108,10 +108,10 @@ export function dailyCrews(w: World) {
     fs.respawnAt = fs.respawnAt.filter((at) => {
       if (w.t < at) return true;
       const cost = f.kind === 'merchant' ? 450 : 0;
-      if (alive >= f.crews + 2) return false; // enough hands already (e.g. defectors joined)
+      if (alive >= f.crews + (f.kind === 'warden' ? 0 : 2)) return false; // enough hands already (e.g. defectors joined)
       if (fs.treasury < cost) return true; // wait until the house can afford it
       fs.treasury -= cost;
-      const homes = f.id === 'lowwater' ? ['lanthe', 'brinemoor', 'mistral'] : [f.homePortId];
+      const homes = f.id === 'lowwater' ? ['lanthe', 'brinemoor', 'mistral', 'wren'] : [f.homePortId];
       const s = makeShip(w, f.id, homes[irange(w, 0, homes.length - 1)]);
       w.ships.push(s);
       emit(w, { type: f.kind === 'pirate' ? 'ev.newPirates' : 'ev.newCrew', tag: 'crew', weight: 2, ships: [s.id], portId: s.homePortId, factions: [f.id], pos: PORT[s.homePortId].dock, data: {} });
@@ -119,7 +119,39 @@ export function dailyCrews(w: World) {
       return false;
     });
     // treasuries: wardens are funded by Auremar's tariffs
-    if (f.kind === 'warden') fs.treasury += w.ports['auremar'].tradeToday * 0.02 + 20;
+    if (f.kind === 'warden') {
+      fs.treasury += w.ports['auremar'].tradeToday * 0.02 + 20;
+      // the fleet grows when the sea is frightening and shrinks when it is calm
+      const dangers = WATERS.map((x) => w.waters[x.id].danger).sort((a, b) => b - a);
+      const fear = (dangers[0] + dangers[1] + dangers[2]) / 3;
+      const cutters = w.ships.filter((s) => s.alive && s.kind === 'warden');
+      if (fear > 0.3 && cutters.length + fs.respawnAt.length < 5 && fs.treasury > 2500 && chance(w, 0.3)) {
+        fs.treasury -= 2000;
+        const s = makeShip(w, 'wardens');
+        w.ships.push(s);
+        emit(w, { type: 'ev.newCutter', tag: 'faction', weight: 2, ships: [s.id], portId: s.homePortId, factions: ['wardens'], pos: PORT[s.homePortId].dock, data: { n: cutters.length + 1 } });
+        fx(w, { kind: 'spawn', pos: PORT[s.homePortId].dock, shipId: s.id });
+      } else if (fear < 0.06 && cutters.length > 3 && chance(w, 0.08)) {
+        const s = cutters.find((x) => x.state === 'docked');
+        if (s) {
+          s.alive = false; s.state = 'sunk'; s.busyUntil = w.t;
+          emit(w, { type: 'ev.cutterPaidOff', tag: 'faction', weight: 1, ships: [s.id], portId: s.homePortId, factions: ['wardens'], pos: PORT[s.homePortId].dock, data: {} });
+        }
+      }
+    } else if (f.kind === 'merchant' && fs.treasury > 5000) {
+      // a rich house spends on its home harbour
+      const home = w.ports[f.homePortId];
+      if (home.works < 5 && chance(w, 0.25)) {
+        fs.treasury -= 3000;
+        home.works += 0.5;
+        home.prosperity = clamp(home.prosperity + 0.05, 0, 1);
+        emit(w, { type: 'ev.houseWorks', tag: 'faction', weight: 2, portId: home.id, factions: [f.id], pos: PORT[home.id].dock, data: {} });
+        fx(w, { kind: 'invest', pos: PORT[home.id].town, portId: home.id });
+      } else if (fs.treasury > 9000) {
+        // or simply on feasts, dowries and marble
+        fs.treasury *= 0.97;
+      }
+    }
     const worth = w.ships.filter((s) => s.alive && s.factionId === f.id).reduce((a, s) => a + netWorth(w, s), fs.treasury);
     fs.worth.push(Math.round(worth));
     if (fs.worth.length > 40) fs.worth.shift();

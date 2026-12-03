@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 import { emit } from './chronicle';
 import { DAYS_PER_SEASON, GOOD, GOOD_IDS, GOODS, MARKET_PORTS, PORT } from './data';
-import { clamp, lerp } from './rng';
+import { clamp, lerp, rand } from './rng';
 import type { GoodId, PortState, World } from './types';
 
 /** daily consumption per port/good at appetite 1, balanced to ~world production */
@@ -28,7 +28,7 @@ export const PROD_BASE: Record<string, Record<GoodId, number>> = {};
     }
     for (const p of MARKET_PORTS) {
       const wgt = (p.wants[g] ?? defaults[g] ?? 0) * p.pop;
-      CONS_BASE[p.id][g] = wsum > 0 ? (wgt / wsum) * prod * 0.97 : 0;
+      CONS_BASE[p.id][g] = wsum > 0 ? (wgt / wsum) * prod * 0.93 : 0;
     }
   }
 })();
@@ -76,6 +76,10 @@ export function consRate(w: World, port: PortState, g: GoodId): number {
   const def = PORT[port.id];
   let f = port.appetite[g] * (port.pop / def.pop);
   if (port.festivalUntil > w.t && GOOD[g].cls === 'luxury') f *= 1.9;
+  // people buy less of what is dear and more of what is cheap (staples least of all)
+  const dear = port.price[g] / GOOD[g].basePrice || 1;
+  const elastic = GOOD[g].cls === 'staple' ? 0.35 : GOOD[g].cls === 'material' ? 0.55 : 0.75;
+  f *= clamp(Math.pow(dear, -elastic), 0.4, 1.12);
   return base * f;
 }
 
@@ -85,7 +89,7 @@ export function targetStock(portId: string, g: GoodId): number {
 
 export function priceFor(portId: string, g: GoodId, stock: number): number {
   const ratio = Math.max(stock, 0.5) / targetStock(portId, g);
-  const mult = clamp(Math.pow(ratio, -0.8), 0.34, 3.4);
+  const mult = clamp(Math.pow(ratio, -0.7), 0.42, 2.8);
   return GOOD[g].basePrice * mult;
 }
 
@@ -93,7 +97,7 @@ export function refreshPrices(port: PortState) {
   for (const g of GOOD_IDS) port.price[g] = priceFor(port.id, g, port.stock[g]);
 }
 
-const SPREAD = 0.05;
+const SPREAD = 0.07;
 
 /** gold needed to buy `qty` from the port, given a (possibly virtual) stock level */
 export function buyCost(portId: string, g: GoodId, stock: number, qty: number): number {
@@ -168,13 +172,13 @@ export function dailyPort(w: World, port: PortState) {
 
     // --- settlements learn: effort follows price, appetite follows price & wealth
     if (PROD_BASE[port.id][g] > 0) {
-      const signal = clamp(port.price[g] / GOOD[g].basePrice, 0.5, 1.7);
-      port.effort[g] = clamp(lerp(port.effort[g] ?? 1, signal, 0.06), 0.55, 1.6);
+      // work harder when the warehouses are being emptied, ease off when they overflow
+      const ratio = port.stock[g] / targetStock(port.id, g);
+      const signal = clamp(1.75 - 0.6 * ratio, 0.6, 1.5);
+      port.effort[g] = clamp(lerp(port.effort[g] ?? 1, signal, 0.06), 0.55, 1.5);
     }
-    const dear = port.price[g] / GOOD[g].basePrice;
     const wantLux = cls === 'luxury' ? 0.75 + port.prosperity * 0.6 : cls === 'staple' ? 1 : 0.9 + port.prosperity * 0.2;
-    const thrift = dear > 1.6 ? 0.82 : dear < 0.6 ? 1.12 : 1;
-    port.appetite[g] = clamp(lerp(port.appetite[g], wantLux * thrift, 0.08), 0.55, 1.6);
+    port.appetite[g] = clamp(lerp(port.appetite[g], wantLux, 0.08), 0.55, 1.6);
   }
   const comfort = nComfort ? comforts / nComfort : 1;
   const tradeGlow = clamp(port.tradeToday / (def.pop * 14), 0, 1);
@@ -203,6 +207,13 @@ export function dailyPort(w: World, port: PortState) {
 
   // gossip fades
   for (const k in port.news.danger) port.news.danger[k] *= 0.93;
+  // the packet-post: a couple of letters with prices from elsewhere arrive each day
+  const day = Math.floor(w.t / 24);
+  for (let i = 0; i < 2; i++) {
+    const other = MARKET_PORTS[Math.floor(rand(w) * MARKET_PORTS.length)];
+    if (other.id === port.id) continue;
+    port.news.prices[other.id] = { day: day - 1, p: { ...w.ports[other.id].price } };
+  }
 }
 
 /** which good is the port shortest of / richest in — for labels and summaries */

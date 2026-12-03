@@ -69,7 +69,7 @@ function wardenDock(w: World, s: Ship) {
 
 function scan(w: World, s: Ship) {
   if (w.t < s.cooldownUntil || s.state === 'hunting') return;
-  const R = 175 * (0.5 + 0.5 * visibility(w, s.pos));
+  const R = 150 * (0.5 + 0.5 * visibility(w, s.pos));
   let best: Ship | null = null;
   let bd = R;
   for (const o of w.ships) {
@@ -128,7 +128,7 @@ export function stepWarden(w: World, s: Ship, dt: number) {
       };
       if (!t || !t.alive || t.state === 'docked') return lose();
       const d = dist(t.pos, s.pos);
-      if (w.t - s.phaseT > 12 || d > 380) return lose();
+      if (w.t - s.phaseT > 7 || d > 300) return lose();
       const lead = clamp(d / s.baseSpeed, 0, 6) * 0.7;
       steerToward(w, s, { x: t.pos.x + Math.cos(t.heading) * t.speed * lead, y: t.pos.y + Math.sin(t.heading) * t.speed * lead }, dt, 1.05);
       keepAtSea(s);

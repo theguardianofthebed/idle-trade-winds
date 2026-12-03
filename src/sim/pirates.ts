@@ -7,14 +7,26 @@ import { cargoValue, resolveRaid } from './combat';
 import { GOOD, GOOD_IDS, PORT, WATER, WATERS, waterAt } from './data';
 import { sellValue } from './economy';
 import { merchantShookOff, merchantThreat } from './merchants';
-import { pushToSea, seaPath } from './nav';
+import { lanePointsIn, pushToSea, seaPath } from './nav';
 import { relation } from './relations';
 import { clamp, dist, gauss, lerp, rand, range, weighted } from './rng';
 import { fighting, followPath, keepAtSea, setPath, steerToward, visibility } from './sailing';
 import { cargoUnits } from './world';
 import type { DecisionOption, Ship, World } from './types';
 
-function lurkPoint(w: World, waterId: string) {
+function lurkPoint(w: World, waterId: string, s?: Ship) {
+  // pirates wait beside the sea roads; the cunning ones beside the busiest
+  const pts = lanePointsIn(waterId);
+  if (pts.length) {
+    const sharp = s ? s.captain.traits.cunning : 0.5;
+    const weights = pts.map((x) => {
+      const [a, b] = x.key.split('|');
+      const traffic = (w.stats.lanes[a + '>' + b]?.trips ?? 0) + (w.stats.lanes[b + '>' + a]?.trips ?? 0);
+      return 0.25 + traffic * (0.3 + sharp);
+    });
+    const pt = pts[weighted(w, weights)].p;
+    return pushToSea({ x: pt.x + range(w, -30, 30), y: pt.y + range(w, -30, 30) });
+  }
   const c = WATER[waterId].center;
   for (let i = 0; i < 8; i++) {
     const p = pushToSea({ x: c.x + range(w, -150, 150), y: c.y + range(w, -130, 130) });
@@ -55,7 +67,7 @@ export function piratePlan(w: World, s: Ship) {
   mem.sortieStartT = w.t;
   mem.sortieLoot = 0;
   s.phaseT = w.t;
-  setPath(s, seaPath(s.pos, lurkPoint(w, chosen.water)));
+  setPath(s, seaPath(s.pos, lurkPoint(w, chosen.water, s)));
   const reasons = [];
   if ((mem.rich[chosen.water] ?? 0) > 45) reasons.push({ key: 'why.richWater', params: { water: chosen.water, rich: Math.round(mem.rich[chosen.water]) }, weight: 0.7 });
   else reasons.push({ key: 'why.tryWater', params: { water: chosen.water }, weight: 0.3 });
@@ -124,7 +136,7 @@ export function pirateDock(w: World, s: Ship) {
       data: { loot: Math.round(mem.sortieLoot), water: water ?? '', days: Math.round(days * 10) / 10 },
     });
   }
-  s.morale = clamp(s.morale + (mem.sortieLoot > 120 ? 0.2 : mem.sortieLoot > 30 ? 0.06 : -0.1), 0, 1);
+  s.morale = clamp(s.morale + (mem.sortieLoot > 120 ? 0.2 : mem.sortieLoot > 30 ? 0.08 : -0.04), 0, 1);
   mem.sortieLoot = 0;
 
   let rest = range(w, 8, 18);
@@ -133,11 +145,18 @@ export function pirateDock(w: World, s: Ship) {
     if (pts > 0) { s.hull += pts; s.gold -= pts * 2; rest += pts * 0.25; }
   }
   while (s.crew < s.maxCrew && s.gold > 60) { s.crew++; s.gold -= 14; }
-  if (s.gold > 700 && s.arms < 1.6) {
+  if (s.gold > 400) {
+    // easy come, easy go: a share is drunk away in the haven (and warms its economy)
+    const spree = (s.gold - 400) * 0.3;
+    s.gold -= spree;
+    hook.tradeToday += spree;
+    hook.treasury += spree * 0.2;
+  }
+  if (s.gold > 800 && s.arms < 1.5 && s.maxCrew < 28) {
     // success breeds a bigger, better-armed crew
     s.arms += 0.06;
     s.maxCrew += 2;
-    s.gold -= 320;
+    s.gold -= 450;
     emit(w, { type: 'ev.pirateGrow', tag: 'piracy', weight: 1, ships: [s.id], portId: port.id, pos: def.dock, factions: [s.factionId], data: { crew: s.maxCrew } });
   }
   s.busyUntil = w.t + rest;
@@ -149,7 +168,7 @@ function perceive(w: World, s: Ship): void {
   const tr = s.captain.traits;
   const vis = visibility(w, s.pos);
   const night = vis < 0.6;
-  const R = 150 * (0.55 + 0.45 * vis) * (0.85 + 0.3 * tr.cunning) * (s.factionId === 'lanterns' && night ? 1.35 : 1);
+  const R = 185 * (0.55 + 0.45 * vis) * (0.85 + 0.3 * tr.cunning) * (s.factionId === 'lanterns' && night ? 1.35 : 1);
   const mine = fighting(s);
 
   // --- wardens first
@@ -236,9 +255,9 @@ export function stepPirate(w: World, s: Ship, dt: number) {
       const water = s.destWaterId ?? waterAt(s.pos.x, s.pos.y);
       if (s.pathIdx >= s.path.length) {
         // drift to a new spot every so often
-        setPath(s, [lurkPoint(w, water)]);
+        setPath(s, [lurkPoint(w, water, s)]);
       }
-      const arrived = steerToward(w, s, s.path[s.pathIdx], dt, 0.45) < 10;
+      const arrived = steerToward(w, s, s.path[s.pathIdx], dt, 0.3) < 10;
       if (arrived) s.pathIdx = s.path.length;
       keepAtSea(s);
       perceive(w, s);
@@ -266,11 +285,11 @@ export function stepPirate(w: World, s: Ship, dt: number) {
       if (!t || !t.alive || t.state === 'docked') return giveUp(false);
       const d = dist(t.pos, s.pos);
       const vis = visibility(w, s.pos);
-      if (w.t - s.phaseT > 9 || d > 320) return giveUp(true);
+      if (w.t - s.phaseT > 11 || d > 340) return giveUp(true);
       // lead the target
       const lead = clamp(d / Math.max(4, s.baseSpeed), 0, 6) * 0.7;
       const aim = { x: t.pos.x + Math.cos(t.heading) * t.speed * lead, y: t.pos.y + Math.sin(t.heading) * t.speed * lead };
-      steerToward(w, s, aim, dt, 1.08);
+      steerToward(w, s, aim, dt, 1.22);
       keepAtSea(s);
       // the prey notices sooner in clear daylight and with a sharp captain
       const notice = 95 * (0.35 + 0.65 * vis) * (0.7 + 0.6 * t.captain.traits.cunning);

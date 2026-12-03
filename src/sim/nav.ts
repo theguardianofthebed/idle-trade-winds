@@ -235,6 +235,31 @@ export function portPathWaters(from: string, to: string): Record<string, number>
   return (portWatersCache[key] ||= pathWaters(portPath(from, to).pts));
 }
 
+let lanePts: Record<string, { p: Vec2; key: string }[]> | null = null;
+/** points on the natural port-to-port sea roads, grouped by water (where pirates wait) */
+export function lanePointsIn(waterId: string): { p: Vec2; key: string }[] {
+  if (!lanePts) {
+    lanePts = {};
+    const market = PORTS.filter((p) => !p.hidden);
+    for (const a of market) for (const b of market) {
+      if (a.id >= b.id) continue;
+      const pts = portPath(a.id, b.id).pts;
+      for (let i = 1; i < pts.length; i++) {
+        const len = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+        const n = Math.max(1, Math.round(len / 45));
+        for (let k = 0; k < n; k++) {
+          const t = (k + 0.5) / n;
+          const p = { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t };
+          // not under a harbour's guns
+          if (market.some((m) => m.kind !== 'haven' && Math.hypot(m.dock.x - p.x, m.dock.y - p.y) < 120)) continue;
+          (lanePts[waterAt(p.x, p.y)] ||= []).push({ p, key: a.id + '|' + b.id });
+        }
+      }
+    }
+  }
+  return lanePts[waterId] ?? [];
+}
+
 export function isLand(p: Vec2, margin = 0): boolean {
   return inside(p, -1, margin);
 }
