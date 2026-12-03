@@ -84,7 +84,7 @@ export function consRate(w: World, port: PortState, g: GoodId): number {
 }
 
 export function targetStock(portId: string, g: GoodId): number {
-  return (PROD_BASE[portId][g] + CONS_BASE[portId][g]) * 9 + 14;
+  return (PROD_BASE[portId][g] + CONS_BASE[portId][g]) * 12 + 14;
 }
 
 export function priceFor(portId: string, g: GoodId, stock: number): number {

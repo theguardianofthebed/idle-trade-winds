@@ -13,7 +13,7 @@ import type { Decision, DecisionOption, GoodId, MerchantMemory, PortState, Reaso
 
 const CHUNK = 4;
 /** how far into the red a captain may buy on consignment */
-export const CREDIT = 320;
+export const CREDIT = 500;
 
 /** what this captain believes a good sells for at a port */
 export function believedPrice(w: World, s: Ship, portId: string, g: GoodId): { p: number; age: number } {
@@ -73,7 +73,7 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
       const depress = 1 - Math.min(0.5, (0.75 * (already + CHUNK / 2)) / targetStock(dest, g));
       const rev = believed[g]! * depress * 0.93 * (1 - tariff) * CHUNK;
       const margin = rev - cost;
-      if (margin > pickMargin && margin > cost * 0.15) {
+      if (margin > pickMargin && margin > cost * 0.1) {
         pick = g;
         pickMargin = margin;
         pickCost = cost;
@@ -183,7 +183,7 @@ export function merchantPlan(w: World, s: Ship) {
     if (bundle.qty < CHUNK * 2 || profit < 12) {
       // nothing worth carrying: consider going there in ballast for what we could buy
       key = 'opt.ballast';
-      profit = prospect(w, s, d.id) * 0.45;
+      profit = prospect(w, s, d.id) * 0.3;
     }
     const fear = (1.45 - tr.bold) * (1 - 0.35 * tr.greed);
     const riskCost = risk.p * (bundle.cost * 0.55 + 70) * fear;
@@ -198,7 +198,7 @@ export function merchantPlan(w: World, s: Ship) {
       }
     }
     // a harbour where a return cargo waits is worth more than one where it does not
-    const onward = key === 'opt.trade' ? prospect(w, s, d.id) * 0.12 : 0;
+    const onward = key === 'opt.trade' ? prospect(w, s, d.id) * 0.2 : 0;
     const raw = (profit * habit + onward - riskCost) / days + novelty + homePull + grudge + duty;
     const score = raw + gauss(w) * noiseScale * (Math.abs(raw) + 12);
 
@@ -404,7 +404,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
       st.totals.tradeValue += revenue;
       if (!st.today.bestTrip || profit > st.today.bestTrip.profit) st.today.bestTrip = { ship: s.id, profit: Math.round(profit), from: trip.from, to: portId, good: topGood };
 
-      const big = profit > 380 + s.capacity * 2.5;
+      const big = profit > 600 + s.capacity * 6;
       const bad = profit < -120;
       emit(w, {
         type: bad ? 'ev.tradeLoss' : big ? 'ev.tradeBig' : 'ev.trade',
