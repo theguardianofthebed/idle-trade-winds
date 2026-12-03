@@ -138,6 +138,8 @@ function shipInspector(w: World, s: Ship, following: boolean): string {
   out += `<div class="insp-actions"><button class="chip-btn ${following ? 'on' : ''}" data-act="follow">${ICON.eye}${t(following ? 'ui.following' : 'ui.follow')}</button><button class="chip-btn" data-act="locate">${ICON.target}${t('ui.locate')}</button>${flags.join('')}</div>`;
 
   out += blk(t('insp.now'), decisionHtml(s.decision), 'blk-now');
+  const deeds: DeedId[] = s.kind === 'merchant' ? ['bless', 'whisper'] : s.kind === 'pirate' ? ['omen'] : ['bless'];
+  out += blk(t('insp.deeds'), `<div class="deeds">${deeds.map((d) => deedBtn(w, d, s.id)).join('')}</div>`, 'blk-deeds');
 
   // --- status
   let status = `<div class="stats">
@@ -204,9 +206,6 @@ function shipInspector(w: World, s: Ship, following: boolean): string {
 
   out += blk(t('insp.history'), logHtml(w, s.log, 8));
 
-  // --- deeds
-  const deeds: DeedId[] = s.kind === 'merchant' ? ['bless', 'whisper'] : s.kind === 'pirate' ? ['omen'] : ['bless'];
-  out += blk(t('insp.deeds'), `<div class="deeds">${deeds.map((d) => deedBtn(w, d, s.id)).join('')}</div>`, 'blk-deeds');
   return out;
 }
 
@@ -269,6 +268,8 @@ function portInspector(w: World, id: string): string {
     <div class="bar-row"><span>${t('port.unrest')}</span>${meter(port.unrest, port.unrest > 0.5 ? 'bad' : 'warn')}<b>${Math.round(port.unrest * 100)}</b></div>
     <div class="spark-row">${spark(port.history.prosperity, 250, 30, col)}</div>`);
 
+  out += blk(t('insp.deeds'), `<div class="deeds">${(['invest', 'relief', 'festival'] as DeedId[]).map((d) => deedBtn(w, d, id)).join('')}</div>`, 'blk-deeds');
+
   // --- why
   const needs = portNeeds(port);
   const why: string[] = [];
@@ -303,7 +304,6 @@ function portInspector(w: World, id: string): string {
   const standing = FACTIONS.filter((f) => f.kind === 'merchant').map((f) => `<li><span>${ent('faction', f.id)}</span>${biMeter((port.standing[f.id] ?? 0) / 100)}<b>${Math.round(tariffFor(port, f.id) * 100)}%</b></li>`).join('');
   out += blk(t('port.standing'), `<ul class="kv">${standing}</ul>`);
   out += blk(t('port.events'), logHtml(w, port.log, 8));
-  out += blk(t('insp.deeds'), `<div class="deeds">${(['invest', 'relief', 'festival'] as DeedId[]).map((d) => deedBtn(w, d, id)).join('')}</div>`, 'blk-deeds');
   return out;
 }
 
@@ -339,6 +339,7 @@ function waterInspector(w: World, id: string): string {
   out += blk(t('water.danger'), `<div class="danger-gauge lvl${lvl}"><div class="dg-bar"><i style="width:${Math.round(wa.danger * 100)}%"></i></div><b>${t('water.danger.' + lvl)}</b></div>
     <h5>${t('water.incidents')}</h5><div class="spark-row">${bars(wa.history.length ? wa.history : [0], 250, 34)}</div><p class="note">${t('water.total', { n: wa.incidents })}</p>`);
 
+  out += blk(t('insp.deeds'), `<div class="deeds">${(['fairwind', 'ward', 'illwind'] as DeedId[]).map((d) => deedBtn(w, d, id)).join('')}</div>`, 'blk-deeds');
   const here = w.ships.filter((s) => s.alive && s.state !== 'docked' && waterAt(s.pos.x, s.pos.y) === id);
   out += blk(t('water.here'), here.length ? `<ul class="here">${here.map((s) => `<li class="k-${s.kind}">${ent('ship', s.id)}<small>${tx(s.decision?.key ?? 'goal.none', s.decision?.params ?? {})}</small></li>`).join('')}</ul>` : `<p class="muted">${t('water.here.none')}</p>`);
 
@@ -346,7 +347,6 @@ function waterInspector(w: World, id: string): string {
   const maxT = Math.max(1, ...lanes.map((l) => l.trips));
   out += blk(t('water.lanes'), lanes.length ? `<ul class="kv">${lanes.map((l) => `<li><span>${ent('port', l.from)} → ${ent('port', l.to)} ${l.topGood ? goodIcon(l.topGood) : ''}</span>${meter(l.trips / maxT, l.raids > 0.5 ? 'bad' : 'gold')}<b>${l.trips.toFixed(1)}</b></li>`).join('')}</ul>` : `<p class="muted">${t('water.lanes.none')}</p>`);
   out += blk(t('water.events'), logHtml(w, wa.log, 8));
-  out += blk(t('insp.deeds'), `<div class="deeds">${(['fairwind', 'ward', 'illwind'] as DeedId[]).map((d) => deedBtn(w, d, id)).join('')}</div>`, 'blk-deeds');
   return out;
 }
 
