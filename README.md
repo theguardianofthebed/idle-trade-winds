@@ -7,13 +7,13 @@
 배를 직접 몰지 않습니다. 28척 남짓한 배의 선장들이 **스스로 판단하고, 겪은 일을 기억하고, 생각을 바꾸는** 모습을
 지켜보는 게임입니다. 누구든 눌러 보면 *무엇을 하려는지, 왜 그런지, 다른 선택지는 무엇이었는지*가 나옵니다.
 
-![게임 화면](docs/screenshots/world.png)
+![게임 화면](docs/screenshots/world.jpg)
 
 | 선장 인스펙터 | 연감(한눈에 보기) |
 |---|---|
-| ![인스펙터](docs/screenshots/inspector.png) | ![연감](docs/screenshots/almanac.png) |
+| ![인스펙터](docs/screenshots/inspector.jpg) | ![연감](docs/screenshots/almanac.jpg) |
 
-![밤의 수도 아우레마르](docs/screenshots/harbour-night.png)
+![밤의 수도 아우레마르](docs/screenshots/harbour-night.jpg)
 
 인터넷 연결, 계정, 유료 서비스가 필요 없습니다. 그림과 소리는 모두 코드로 만들어집니다.
 
