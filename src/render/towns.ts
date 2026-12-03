@@ -177,9 +177,57 @@ class Town {
     m.fx({});
   }
 
+  /** the last street plan laid down, kept so that later growth can continue in the same style */
+  private lastStyle: Style | null = null;
+  private lastReserve: (r: number, b: number) => boolean = () => false;
+
+  /**
+   * More houses for a town that has risen `level` ranks above its founding size:
+   * the front streets reach farther along the shore and one new street is laid behind.
+   * Built into its own mesh (see buildTown) that the renderer shows when the town has grown.
+   */
+  grow(level: number) {
+    const st = this.lastStyle;
+    if (!st) return;
+    const place = (r: number, b: number, front: boolean) => {
+      if (this.lastReserve(r, b)) return;
+      const p = this.P(r + this.rr(-1.2, 1.2), b);
+      const hgt = this.H(p.x, p.z);
+      if (hgt < 1.25) return; // water or wet sand
+      // not on a cliff edge: the ground a few steps inland and seaward must be about level
+      const a = this.P(r - 3, b), c = this.P(r + 3, b);
+      if (Math.abs(this.H(a.x, a.z) - hgt) > 2.4 || Math.abs(this.H(c.x, c.z) - hgt) > 2.4) return;
+      const w = this.rr(st.w[0], st.w[1]);
+      const roll = this.rnd();
+      this.house(p.x, p.z, this.rot(p.ang) + this.rr(-0.12, 0.12), w, this.rr(3.4, 4.6), this.rr(st.h[0], st.h[1]) * (front ? 0.92 : 1), mul3(this.pick(st.walls), this.rr(0.92, 1.06)), mul3(this.pick(st.roofs), this.rr(0.9, 1.08)), {
+        hip: roll < (st.hip ?? 0), flat: roll > 1 - (st.flat ?? 0), steep: st.steep, win: st.win, chimney: this.rnd() < 0.16,
+      });
+    };
+    const step = (st.w[0] + st.w[1]) / 2;
+    // wings along the shore
+    for (let row = 0; row < Math.min(3, st.rows); row++) {
+      const r = this.rF - 6.5 - row * st.gap;
+      const half = st.half * (1 - row * 0.09);
+      const from = half * (1 + 0.24 * (level - 1)) + 2;
+      const to = half * (1 + 0.24 * level);
+      for (const side of [-1, 1]) {
+        for (let b = from + this.rnd() * 2; b <= to; b += step + this.rr(0.8, 2.4)) place(r, side * (b + step / 2), row === 0);
+      }
+    }
+    // a new street behind the town
+    const row = st.rows + level - 1;
+    const r = this.rF - 6.5 - row * st.gap;
+    if (r > this.R * 0.16) {
+      const half = st.half * Math.max(0.42, 1 - row * 0.09);
+      for (let b = -half + this.rnd() * 2; b <= half; b += step + this.rr(0.8, 2.4)) place(r, b + step / 2, false);
+    }
+  }
+
   rows(st: Style, reserve: (r: number, b: number) => boolean = () => false) {
     const m = this.m;
     void m;
+    this.lastStyle = st;
+    this.lastReserve = reserve;
     const dens = st.density ?? 1;
     for (let row = 0; row < st.rows; row++) {
       const r = this.rF - 6.5 - row * st.gap;
@@ -1146,10 +1194,23 @@ class Town {
   }
 }
 
-export function buildTown(m: Mesher, sh: Shape, sinks: Sinks, detail: number): PortInfo {
+const QUIET: Sinks = { light() {}, ambient() {}, gulls() {}, puff() {}, beacon() {} };
+
+/**
+ * Builds a harbour town into `m`. If `growth` meshers are given, the extra quarters the town
+ * gains at one, two, three... ranks above its founding size are built into them (one each),
+ * to be shown later when the simulation says the town has grown.
+ */
+export function buildTown(m: Mesher, sh: Shape, sinks: Sinks, detail: number, growth: Mesher[] = []): PortInfo {
   const t = new Town(m, sh, sinks, detail);
   const info = t.build();
   m.at(0, 0, 0).fx({});
+  t.s = QUIET;
+  growth.forEach((gm, i) => {
+    t.m = gm;
+    t.grow(i + 1);
+    gm.at(0, 0, 0).fx({});
+  });
   return info;
 }
 

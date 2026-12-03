@@ -44,7 +44,7 @@ docs/         기획 원문과 설계 문서.
 - **모든 판단은 설명을 남긴다.** 에이전트가 계획을 바꿀 때 `Decision { key, params, reasons[], options[] }` 를
   채운다. 인스펙터의 "왜 그런가 / 함께 저울질한 선택지"가 이것을 그대로 보여 준다.
 - `stepWorld(w, dt)` 는 dt 가 달라져도 결과의 성격이 같아야 한다(확률은 시간당 비율 × dt).
-- `World` 모양을 바꾸면 `SAVE_VERSION`(src/sim/world.ts)을 올린다. 옛 저장은 자동으로 버려진다.
+- `World` 모양을 바꾸면 `SAVE_VERSION`(src/sim/world.ts)을 올리고, 될 수 있으면 `src/sim/save.ts` 에 옛 저장을 새 모양으로 고치는 함수를 더한다(소유자가 키우던 세계를 잃지 않게). 고칠 수 없는 저장만 버려진다.
 
 ## 자주 쓰는 명령
 

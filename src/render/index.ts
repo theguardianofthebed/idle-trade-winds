@@ -80,6 +80,8 @@ class Stage {
   shapes: Shape[];
   worldMat: THREE.ShaderMaterial;
   islands: THREE.Mesh[] = [];
+  /** per harbour: the extra quarters shown at 1, 2, 3 ranks above its founding size */
+  growth: Record<string, (THREE.Mesh | null)[]> = {};
   sky: Sky; sea: Sea; ships: Ships; weather: Weather; winds: Winds;
   lights: GlowPoints; ambient: Ambient; gulls: Gulls; particles: Particles; decals: Decals;
   beam: Beam | null = null;
@@ -112,7 +114,21 @@ class Stage {
     for (const sh of this.shapes) {
       const m = new Mesher();
       buildTerrain(m, sh, q.detail);
-      if (sh.port) this.info[sh.port.id] = buildTown(m, sh, sinks, q.detail);
+      if (sh.port) {
+        // the quarters a town gains as it rises in rank are built now and kept hidden,
+        // so that showing them later costs nothing and nothing pops in while the view moves
+        const quarters = [new Mesher(), new Mesher(), new Mesher()];
+        this.info[sh.port.id] = buildTown(m, sh, sinks, q.detail, quarters);
+        this.growth[sh.port.id] = quarters.map((g) => {
+          if (!g.count) return null;
+          const gm = new THREE.Mesh(g.build(), this.worldMat);
+          gm.matrixAutoUpdate = false;
+          gm.visible = false;
+          this.islands.push(gm);
+          this.scene.add(gm);
+          return gm;
+        });
+      }
       else if (sh.R > 22) this.gulls.add(sh.cx, sh.def.height * 0.8 + 6, sh.cz, sh.R * 0.9, quality === 'low' ? 1 : 3);
       const mesh = new THREE.Mesh(m.build(), this.worldMat);
       mesh.matrixAutoUpdate = false;
@@ -326,6 +342,12 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     slowTimer += dt;
     if (slowTimer > 1) {
       slowTimer = 0;
+      // towns that have risen in rank show their new quarters
+      for (const id in stage.growth) {
+        const port = world.ports[id];
+        const lvl = port ? port.rank - port.rank0 : 0;
+        stage.growth[id].forEach((gm, i) => { if (gm) gm.visible = i < lvl; });
+      }
       stage.winds.refresh(world);
       stage.sea.refreshOverlay(world);
     }
