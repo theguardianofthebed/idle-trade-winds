@@ -4,12 +4,12 @@ import { GOOD, MARKET_PORTS, PORT, WATER, waterAt } from '../sim/data';
 import { daylight, hourOf } from '../sim/chronicle';
 import { portNeeds, seasonOf } from '../sim/economy';
 import { DEEDS, answerPetition, canDeed, doDeed, type DeedId } from '../sim/player';
-import type { ChronicleEvent, Selection, Vec2, World } from '../sim/types';
+import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
 import { ICON } from './icons';
 import { L, bindWorld, clock, ent, esc, eventHtml, fmt, getLang, setLang, t, tx, type Lang } from './i18n';
 import { dangerLevel, findEvent, inspectorHtml, portStatusChips } from './inspector';
-import { Sound } from './audio';
+import { Sound, type Sky } from './audio';
 
 /** the part of the 3D renderer the interface talks to */
 export interface RendererLike {
@@ -21,6 +21,8 @@ export interface RendererLike {
   setLang(lang: Lang): void;
   setPortBadges(b: Record<string, { text: string; tone?: 'good' | 'warn' | 'bad' | 'info' }>): void;
   setQuality(q: 'low' | 'medium' | 'high'): void;
+  /** where the camera is looking and from how far (world units) */
+  view?(): { x: number; y: number; dist: number };
 }
 
 export interface Settings {
@@ -33,6 +35,10 @@ export interface Settings {
   feedOpen: boolean;
   seenIntro: boolean;
   sound: boolean;
+  /** 0..1 */
+  musicVol: number;
+  /** 0..1 */
+  sfxVol: number;
 }
 
 export interface AppHost {
@@ -90,12 +96,14 @@ export class App {
   private cinemaSeen = 0;
   private gazetteHover = false;
   private sound = new Sound();
+  private listenOpen = false;
 
   constructor(root: HTMLElement, host: AppHost) {
     this.root = root;
     this.host = host;
     setLang(host.settings.lang);
     this.sound.enabled = host.settings.sound;
+    this.sound.setVolumes(host.settings.musicVol, host.settings.sfxVol);
     bindWorld(host.world);
     this.lastDay = Math.floor(host.world.t / 24);
     this.lastEvId = host.world.chronicle.length ? host.world.chronicle[host.world.chronicle.length - 1].id : 0;
@@ -115,6 +123,7 @@ export class App {
   // --- skeleton --------------------------------------------------------------
   private build() {
     const s = this.host.settings;
+    const pv = this.sound.getPreview();
     this.root.innerHTML = `
     <div class="ltw-ui ${this.introOpen ? 'intro-on' : ''}">
       <div class="vignette"></div>
@@ -165,6 +174,13 @@ export class App {
         <div class="menu-row"><span>Language · 언어</span><div class="seg"><button data-lang="ko" class="${getLang() === 'ko' ? 'on' : ''}">한국어</button><button data-lang="en" class="${getLang() === 'en' ? 'on' : ''}">English</button></div></div>
         <div class="menu-row"><span>${t('ui.quality')}</span><div class="seg">${(['low', 'medium', 'high'] as const).map((q) => `<button data-quality="${q}" class="${s.quality === q ? 'on' : ''}">${t('ui.quality.' + q)}</button>`).join('')}</div></div>
         <div class="menu-row"><span>${t('ui.sound')}</span><div class="seg"><button data-act="sound-on" class="${s.sound ? 'on' : ''}">${t('ui.on')}</button><button data-act="sound-off" class="${s.sound ? '' : 'on'}">${t('ui.off')}</button></div></div>
+        <div class="menu-row vol ${s.sound ? '' : 'dim'}"><span>${t('ui.music')}</span><input type="range" min="0" max="100" step="5" value="${Math.round(s.musicVol * 100)}" data-vol="music" aria-label="${t('ui.music')}"><output>${Math.round(s.musicVol * 100)}</output></div>
+        <div class="menu-row vol ${s.sound ? '' : 'dim'}"><span>${t('ui.sfx')}</span><input type="range" min="0" max="100" step="5" value="${Math.round(s.sfxVol * 100)}" data-vol="sfx" aria-label="${t('ui.sfx')}"><output>${Math.round(s.sfxVol * 100)}</output></div>
+        <details class="listen" ${this.listenOpen ? 'open' : ''}><summary>${t('ui.listen')}</summary>
+          <p class="muted">${t('ui.listen.hint')}</p>
+          <div class="menu-row"><div class="seg">${[0, 1, 2, 3].map((i) => `<button data-listen-season="${i}" class="${pv?.season === i ? 'on' : ''}">${t('season.' + i)}</button>`).join('')}</div></div>
+          <div class="menu-row"><div class="seg">${(['clear', 'rain', 'fog', 'storm'] as const).map((k) => `<button data-listen-sky="${k}" class="${pv?.sky === k ? 'on' : ''}">${t('ui.sky.' + k)}</button>`).join('')}</div><button class="btn ${pv ? '' : 'on'}" data-act="listen-auto">${t('ui.listen.auto')}</button></div>
+        </details>
         <div class="menu-row"><button class="btn" data-act="save">${t('ui.save')}</button><button class="btn danger" data-act="new-world">${t('ui.newWorld')}</button></div>
         <h3>${t('help.title')}</h3>
         <ul class="help">${['camera', 'select', 'time', 'overlays', 'deeds', 'almanac', 'keys'].map((k) => `<li>${t('help.' + k)}</li>`).join('')}</ul>
@@ -203,6 +219,18 @@ export class App {
       if (this.hoverSel) this.placeTip();
     });
     root.addEventListener('click', (e) => this.onClick(e));
+    root.addEventListener('input', (e) => {
+      const el = e.target as HTMLInputElement;
+      const which = el.dataset?.vol;
+      if (!which) return;
+      const v = Math.min(1, Math.max(0, +el.value / 100));
+      if (which === 'music') this.host.settings.musicVol = v;
+      else this.host.settings.sfxVol = v;
+      const out = el.parentElement?.querySelector('output');
+      if (out) out.textContent = String(Math.round(v * 100));
+      this.sound.setVolumes(this.host.settings.musicVol, this.host.settings.sfxVol);
+      this.host.saveSettings();
+    });
     root.addEventListener('mouseover', (e) => {
       const a = (e.target as HTMLElement).closest?.('[data-sel]') as HTMLElement | null;
       if (a) this.host.renderer?.setHover(parseSel(a.dataset.sel));
@@ -247,6 +275,15 @@ export class App {
     if ((n = hit('data-speed'))) { this.setSpeed(+n.dataset.speed!); return; }
     if ((n = hit('data-lang'))) { this.setLanguage(n.dataset.lang as Lang); return; }
     if ((n = hit('data-quality'))) { this.host.settings.quality = n.dataset.quality as Settings['quality']; this.host.renderer?.setQuality(this.host.settings.quality); this.host.saveSettings(); this.rebuild(); return; }
+    if ((n = hit('data-listen-season')) || (n = hit('data-listen-sky'))) {
+      const cur = this.sound.getPreview() ?? { season: seasonOf(this.w.t), sky: 'clear' as Sky };
+      const next = { season: n.dataset.listenSeason != null ? +n.dataset.listenSeason : cur.season, sky: (n.dataset.listenSky as Sky | undefined) ?? cur.sky };
+      this.sound.start();
+      this.sound.setPreview(next);
+      this.listenOpen = true;
+      this.rebuild();
+      return;
+    }
     if ((n = hit('data-sel'))) { this.select(parseSel(n.dataset.sel), true); return; }
     if ((n = hit('data-act'))) { this.act(n.dataset.act!); return; }
     if ((n = hit('data-ev'))) { this.focusEvent(+n.dataset.ev!); return; }
@@ -271,6 +308,7 @@ export class App {
       case 'save': this.host.saveWorld(); this.toast(t('ui.saved'), 'good'); break;
       case 'new-world': if (window.confirm(t('ui.newWorld.confirm'))) this.host.newWorld(); break;
       case 'begin': this.begin(); break;
+      case 'listen-auto': this.sound.setPreview(null); this.listenOpen = true; this.rebuild(); break;
       case 'sound-on': case 'sound-off': this.host.settings.sound = a === 'sound-on'; this.sound.setEnabled(this.host.settings.sound); this.host.saveSettings(); this.rebuild(); break;
     }
   }
@@ -657,6 +695,40 @@ export class App {
   }
 
   /** once per frame */
+  /** the 3D view's focus point; the middle of the map when there is no 3D view */
+  private view(): { x: number; y: number; dist: number } {
+    return this.host.renderer?.view?.() ?? { x: 0, y: 0, dist: 2000 };
+  }
+
+  /** tell the music and the ambience what the weather, season and hour are where the player is looking */
+  private tuneSound() {
+    const w = this.w;
+    const v = this.view();
+    // the wider the view, the more of the sky it takes in
+    const reach = v.dist * 0.45;
+    let rain = 0, fog = 0, storm = 0;
+    for (const c of w.cells) {
+      const d = Math.hypot(c.pos.x - v.x, c.pos.y - v.y);
+      const k = c.intensity * Math.min(1, Math.max(0, (1 - d / (c.radius + reach)) * 2.2));
+      if (c.kind === 'storm') storm = Math.max(storm, k);
+      else if (c.kind === 'rain') rain = Math.max(rain, k);
+      else fog = Math.max(fog, k);
+    }
+    const near = 1 - Math.min(1, Math.max(0, (v.dist - 150) / 1700));
+    this.sound.setScene(
+      { season: seasonOf(w.t), night: 1 - daylight(w.t), rain, fog, storm },
+      { storm, rain, wind: w.wind.speed, near, paused: this.paused || this.introOpen },
+    );
+  }
+
+  /** this frame's happenings in the world, before they are cleared (called by the game loop) */
+  hear(fx: readonly FxEvent[]) {
+    if (!fx.length || this.introOpen) return;
+    const v = this.view();
+    const shipId = this.following ?? (this.sel?.kind === 'ship' ? this.sel.id : null);
+    this.sound.hear(fx, { focus: { x: v.x, y: v.y }, dist: v.dist, shipId, speed: this.timeScale() / BASE_RATE });
+  }
+
   update(dt: number) {
     const w = this.w;
     this.renderRibbon();
@@ -684,7 +756,7 @@ export class App {
       this.timers.slow = 0.8;
       this.renderPetitions();
       this.renderBadges();
-      this.sound.setMood(Math.min(1, w.cells.reduce((a, c) => a + (c.kind === 'storm' ? c.intensity * 0.5 : c.kind === 'rain' ? c.intensity * 0.12 : 0), 0)), this.paused);
+      this.tuneSound();
       if (this.hoverSel) this.el.tip.innerHTML = this.tipHtml(this.hoverSel);
       if (this.following && !w.ships.some((s) => s.id === this.following && s.alive)) this.setFollow(null);
     }

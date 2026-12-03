@@ -515,6 +515,15 @@ b.rel1, b.rel2 { color: var(--good); }
 .sheet .sub { color: var(--gold); font-style: italic; margin-bottom: 16px; }
 .sheet h3 { font-family: var(--ltw-font-display); color: var(--gold); font-size: 17px; margin: 20px 0 8px; }
 .menu-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.listen { border-top: 1px solid var(--line-soft); padding: 8px 0; }
+.listen summary { cursor: pointer; color: var(--muted); }
+.listen summary:hover { color: var(--ink, inherit); }
+.listen p { margin: 6px 0 2px; font-size: 0.86em; }
+.listen .menu-row { border-top: 0; padding: 4px 0; flex-wrap: wrap; }
+.listen .btn.on { border-color: var(--gold); color: var(--gold); }
+.menu-row.vol input[type='range'] { flex: 1; max-width: 220px; margin-left: auto; accent-color: var(--gold); cursor: pointer; }
+.menu-row.vol output { width: 2.4em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.menu-row.vol.dim { opacity: 0.45; }
 .seg { display: flex; padding: 3px; border-radius: 10px; background: rgba(4, 10, 20, 0.5); border: 1px solid var(--line-soft); }
 .seg button { padding: 5px 14px; border-radius: 7px; color: var(--muted); transition: all 0.2s; }
 .seg button.on { background: var(--gold); color: #1c1407; font-weight: 600; }

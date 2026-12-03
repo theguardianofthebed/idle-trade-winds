@@ -41,6 +41,8 @@ function loadSettings(): Settings {
     feedOpen: true,
     seenIntro: false,
     sound: true,
+    musicVol: 0.7,
+    sfxVol: 0.7,
   };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
@@ -181,6 +183,11 @@ async function boot() {
       } catch (err) {
         console.error('renderer frame failed', err);
       }
+    }
+    try {
+      app!.hear(world.fx);
+    } catch {
+      /* sound must never stop the game */
     }
     world.fx.length = 0;
     try {

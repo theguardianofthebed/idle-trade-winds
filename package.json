@@ -15,7 +15,8 @@
     "test": "vitest run",
     "sim": "tsx scripts/headless.ts",
     "typecheck": "tsc --noEmit",
-    "dist": "npm run build && electron-builder"
+    "dist": "npm run build && electron-builder",
+    "audio-check": "node scripts/audio-check.mjs"
   },
   "build": {
     "appId": "games.littletradewinds.app",

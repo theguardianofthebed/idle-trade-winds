@@ -54,6 +54,8 @@ export interface WorldRenderer {
   dispose(): void;
   /** draw calls / triangles of the last frame (all passes) */
   stats(): RenderStats;
+  /** where the camera is looking and from how far */
+  view(): { x: number; y: number; dist: number };
 }
 
 const QUALITY: Record<Quality, { pr: number; detail: number; particles: number; pscale: number }> = {
@@ -522,5 +524,6 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       canvas.remove();
     },
     stats: () => lastStats,
+    view: () => ({ x: rig.tx, y: rig.tz, dist: rig.dist }),
   };
 }
