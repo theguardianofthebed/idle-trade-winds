@@ -13,6 +13,7 @@ function createWindow() {
     minHeight: 700,
     backgroundColor: '#060d18',
     title: 'Little Trade Winds',
+    icon: path.join(__dirname, 'icon.png'),
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
