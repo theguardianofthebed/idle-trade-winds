@@ -9,6 +9,7 @@ import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, t
 import { ICON } from './icons';
 import { L, bindWorld, clock, ent, esc, eventHtml, fmt, getLang, setLang, t, tx, type Lang } from './i18n';
 import { dangerLevel, findEvent, inspectorHtml, portStatusChips } from './inspector';
+import { Sound } from './audio';
 
 /** the part of the 3D renderer the interface talks to */
 export interface RendererLike {
@@ -31,6 +32,7 @@ export interface Settings {
   cinema: boolean;
   feedOpen: boolean;
   seenIntro: boolean;
+  sound: boolean;
 }
 
 export interface AppHost {
@@ -87,11 +89,13 @@ export class App {
   private hoverSel: Selection = null;
   private cinemaSeen = 0;
   private gazetteHover = false;
+  private sound = new Sound();
 
   constructor(root: HTMLElement, host: AppHost) {
     this.root = root;
     this.host = host;
     setLang(host.settings.lang);
+    this.sound.enabled = host.settings.sound;
     bindWorld(host.world);
     this.lastDay = Math.floor(host.world.t / 24);
     this.lastEvId = host.world.chronicle.length ? host.world.chronicle[host.world.chronicle.length - 1].id : 0;
@@ -160,6 +164,7 @@ export class App {
         <h2>${t('app.title')}</h2><p class="sub">${t('app.subtitle')}</p>
         <div class="menu-row"><span>Language · 언어</span><div class="seg"><button data-lang="ko" class="${getLang() === 'ko' ? 'on' : ''}">한국어</button><button data-lang="en" class="${getLang() === 'en' ? 'on' : ''}">English</button></div></div>
         <div class="menu-row"><span>${t('ui.quality')}</span><div class="seg">${(['low', 'medium', 'high'] as const).map((q) => `<button data-quality="${q}" class="${s.quality === q ? 'on' : ''}">${t('ui.quality.' + q)}</button>`).join('')}</div></div>
+        <div class="menu-row"><span>${t('ui.sound')}</span><div class="seg"><button data-act="sound-on" class="${s.sound ? 'on' : ''}">${t('ui.on')}</button><button data-act="sound-off" class="${s.sound ? '' : 'on'}">${t('ui.off')}</button></div></div>
         <div class="menu-row"><button class="btn" data-act="save">${t('ui.save')}</button><button class="btn danger" data-act="new-world">${t('ui.newWorld')}</button></div>
         <h3>${t('help.title')}</h3>
         <ul class="help">${['camera', 'select', 'time', 'overlays', 'deeds', 'almanac', 'keys'].map((k) => `<li>${t('help.' + k)}</li>`).join('')}</ul>
@@ -234,6 +239,7 @@ export class App {
     const target = e.target as HTMLElement;
     const hit = (attr: string) => target.closest?.(`[${attr}]`) as HTMLElement | null;
     let n: HTMLElement | null;
+    if (target.closest?.('button')) this.sound.click();
     if ((n = hit('data-deed'))) { this.deed(n.dataset.deed as DeedId, n.dataset.target!); return; }
     if ((n = hit('data-pet'))) { this.petition(+n.dataset.pet!, n.dataset.choice!); return; }
     if ((n = hit('data-filter'))) { this.setFilter(n.closest('[data-scope]')?.getAttribute('data-scope') === 'alm' ? this.almFilter : this.feedFilter, n.dataset.filter!); return; }
@@ -265,11 +271,13 @@ export class App {
       case 'save': this.host.saveWorld(); this.toast(t('ui.saved'), 'good'); break;
       case 'new-world': if (window.confirm(t('ui.newWorld.confirm'))) this.host.newWorld(); break;
       case 'begin': this.begin(); break;
+      case 'sound-on': case 'sound-off': this.host.settings.sound = a === 'sound-on'; this.sound.setEnabled(this.host.settings.sound); this.host.saveSettings(); this.rebuild(); break;
     }
   }
 
   // --- actions ---------------------------------------------------------------
   private begin() {
+    this.sound.start();
     this.introOpen = false;
     this.paused = false;
     this.host.settings.seenIntro = true;
@@ -519,6 +527,7 @@ export class App {
       const e = w.chronicle[i];
       if (e.id <= this.lastEvId) break;
       if (e.weight >= 3) this.bannerQueue.unshift(e);
+      if (e.weight >= 2 && !this.introOpen && SPEEDS[this.speedIdx] < 24) this.sound.chime(e.tag as Parameters<Sound['chime']>[0], e.weight);
     }
     if (w.chronicle.length) this.lastEvId = w.chronicle[w.chronicle.length - 1].id;
     if (this.bannerQueue.length > 3) this.bannerQueue.splice(0, this.bannerQueue.length - 3);
@@ -669,6 +678,7 @@ export class App {
       this.timers.slow = 0.8;
       this.renderPetitions();
       this.renderBadges();
+      this.sound.setMood(Math.min(1, w.cells.reduce((a, c) => a + (c.kind === 'storm' ? c.intensity * 0.5 : c.kind === 'rain' ? c.intensity * 0.12 : 0), 0)), this.paused);
       if (this.hoverSel) this.el.tip.innerHTML = this.tipHtml(this.hoverSel);
       if (this.following && !w.ships.some((s) => s.id === this.following && s.alive)) this.setFollow(null);
     }

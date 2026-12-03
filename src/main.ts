@@ -40,6 +40,7 @@ function loadSettings(): Settings {
     cinema: false,
     feedOpen: true,
     seenIntro: false,
+    sound: true,
   };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
