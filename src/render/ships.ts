@@ -1,0 +1,495 @@
+// ---------------------------------------------------------------------------
+// Ships: procedural hulls & rigs per kind / faction, bobbing, heeling, wakes,
+// lanterns, mooring offsets and the sinking animation.
+// ---------------------------------------------------------------------------
+import * as THREE from 'three';
+import { FACTION, PORT } from '../sim/data';
+import type { Ship, World } from '../sim/types';
+import { FOG_GLSL, U, swell, type Env } from './env';
+import { GlowPoints, premultiplied } from './points';
+import { Mesher, angDiff, clamp, hashStr, lerp, mix3, mul3, rgb, smooth, type RGB } from './util';
+
+interface HullSpec { L: number; B: number; D: number; K: number; sheer: number; sternRise: number; transom: number; bowPow: number; rake: number }
+
+function hull(m: Mesher, sp: HullSpec, cKeel: RGB, cHull: RGB, cStripe: RGB, cDeck: RGB) {
+  const n = 10;
+  const st: { x: number; xt: number; w: number; dk: number; ky: number }[] = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const x = -sp.L / 2 + u * sp.L;
+    let w = u < 0.36 ? lerp(sp.transom, 1, smooth(0, 0.36, u)) : Math.pow(Math.max(0, Math.cos(((u - 0.36) / 0.64) * Math.PI * 0.5)), sp.bowPow);
+    w = Math.max(w, 0.015) * sp.B;
+    const dk = sp.D + sp.sheer * (2 * u - 1) ** 2 + sp.sternRise * smooth(0.42, 0, u);
+    const ky = -sp.K * (1 - smooth(0.7, 1, u) * 0.85);
+    st.push({ x, xt: x + sp.rake * smooth(0.55, 1, u), w, dk, ky });
+  }
+  const rail = 0.42;
+  for (let i = 0; i < n; i++) {
+    const a = st[i], b = st[i + 1];
+    for (const s of [-1, 1]) {
+      const a0 = [a.x, a.ky, 0], a1 = [a.x, a.ky * 0.15, s * a.w * 0.88], a2 = [a.xt, a.dk, s * a.w], a3 = [a.xt, a.dk + rail, s * a.w * 1.03];
+      const b0 = [b.x, b.ky, 0], b1 = [b.x, b.ky * 0.15, s * b.w * 0.88], b2 = [b.xt, b.dk, s * b.w], b3 = [b.xt, b.dk + rail, s * b.w * 1.03];
+      m.quad(a0, b0, b1, a1, cKeel, 0.8, 0.8, 1, 1);
+      m.quad(a1, b1, b2, a2, cHull, 0.86, 0.86, 1.04, 1.04);
+      m.quad(a2, b2, b3, a3, cStripe);
+    }
+    m.quad([a.xt, a.dk + 0.02, -a.w], [b.xt, b.dk + 0.02, -b.w], [b.xt, b.dk + 0.02, b.w], [a.xt, a.dk + 0.02, a.w], cDeck);
+  }
+  const a = st[0];
+  m.quad([a.x, a.ky * 0.15, -a.w * 0.88], [a.x, a.ky * 0.15, a.w * 0.88], [a.xt, a.dk + rail, a.w * 1.03], [a.xt, a.dk + rail, -a.w * 1.03], mul3(cHull, 0.9));
+  m.tri(a.x, a.ky, 0, a.x, a.ky * 0.15, a.w * 0.88, a.x, a.ky * 0.15, -a.w * 0.88, cKeel);
+  return st;
+}
+
+/** square sail hung from a yard; bellies forward and lets the wind push it */
+function squareSail(m: Mesher, x: number, y0: number, y1: number, hw0: number, hw1: number, belly: number, col: RGB, band: RGB | null, skew = 0.18) {
+  const nu = 4, nv = 3;
+  const pt = (i: number, j: number) => {
+    const a = (i / nu) * 2 - 1, b = j / nv;
+    const bulge = (1 - a * a) * Math.sin(Math.PI * clamp(b * 0.85 + 0.1));
+    const z = a * lerp(hw0, hw1, b);
+    return [x + belly * bulge + z * skew, lerp(y0, y1, b), z, bulge * 0.9] as const;
+  };
+  for (let j = 0; j < nv; j++) {
+    const c = band && j === 1 ? band : col;
+    for (let i = 0; i < nu; i++) {
+      const p00 = pt(i, j), p10 = pt(i + 1, j), p11 = pt(i + 1, j + 1), p01 = pt(i, j + 1);
+      const k0 = 0.9 + 0.1 * (j / nv), k1 = 0.9 + 0.1 * ((j + 1) / nv);
+      m.tri(p00[0], p00[1], p00[2], p10[0], p10[1], p10[2], p11[0], p11[1], p11[2], c, c, c, k0, k0, k1, p00[3], p10[3], p11[3]);
+      m.tri(p00[0], p00[1], p00[2], p11[0], p11[1], p11[2], p01[0], p01[1], p01[2], c, c, c, k0, k1, k1, p00[3], p11[3], p01[3]);
+    }
+  }
+  // yard
+  m.box(x + hw1 * 0 + 0.02, y1 - 0.08, 0, 0.16, 0.16, hw1 * 2.1, rgb('#5c4534'));
+}
+
+/** triangular (lateen / gaff / jib) sail between three points, with a soft belly */
+function triSail(m: Mesher, A: readonly number[], B: readonly number[], C: readonly number[], belly: number, col: RGB, band: RGB | null) {
+  const n = 3;
+  const pt = (i: number, j: number) => {
+    // i along A->C, j up toward B
+    const a = i / n, b = j / n;
+    const wa = 1 - a - b * (1 - a) , wc = a * (1 - b), wb = b;
+    const bulge = Math.sin(Math.PI * clamp(a * 0.9 + 0.05)) * Math.sin(Math.PI * clamp(b * 0.8 + 0.1)) * (1 - b * 0.4);
+    return [A[0] * wa + B[0] * wb + C[0] * wc, A[1] * wa + B[1] * wb + C[1] * wc, A[2] * wa + B[2] * wb + C[2] * wc + belly * bulge, bulge * 0.8] as const;
+  };
+  for (let j = 0; j < n; j++) {
+    const c = band && j === 1 ? band : col;
+    for (let i = 0; i < n; i++) {
+      const p00 = pt(i, j), p10 = pt(i + 1, j), p11 = pt(i + 1, j + 1), p01 = pt(i, j + 1);
+      m.tri(p00[0], p00[1], p00[2], p10[0], p10[1], p10[2], p11[0], p11[1], p11[2], c, c, c, 0.94, 0.94, 1, p00[3], p10[3], p11[3]);
+      m.tri(p00[0], p00[1], p00[2], p11[0], p11[1], p11[2], p01[0], p01[1], p01[2], c, c, c, 0.94, 1, 1, p00[3], p11[3], p01[3]);
+    }
+  }
+}
+
+function pennant(m: Mesher, x: number, y: number, len: number, wid: number, col: RGB, col2?: RGB) {
+  const n = 5;
+  for (let i = 0; i < n; i++) {
+    const u0 = i / n, u1 = (i + 1) / n;
+    const x0 = x - u0 * len * 0.25, x1 = x - u1 * len * 0.25;
+    const w0 = wid * (1 - u0 * 0.8), w1 = wid * (1 - u1 * 0.8);
+    const s0 = u0 * len * 0.8, s1 = u1 * len * 0.8;
+    const c = col2 && i % 2 ? col2 : col;
+    m.tri(x0, y, 0, x1, y - (wid - w1) * 0.5, 0, x0, y - w0, 0, c, c, c, 1, 1, 1, s0, s1, s0);
+    m.tri(x1, y - (wid - w1) * 0.5, 0, x1, y - (wid - w1) * 0.5 - w1, 0, x0, y - w0, 0, c, c, c, 1, 1, 1, s1, s1, s0);
+  }
+}
+
+const MAST = rgb('#6b5240');
+const WARMWIN = mul3(rgb('#ffcf7a'), 1.6);
+
+interface ShipGeo { geo: THREE.BufferGeometry; lantern: [number, number, number]; lanternCol: RGB; len: number }
+
+function buildShip(kind: Ship['kind'], factionId: string, cls: number): ShipGeo {
+  const f = FACTION[factionId];
+  const m = new Mesher();
+  m.grad = 0.6;
+  const fc = rgb(f.color), fa = rgb(f.accent), fs = rgb(f.sail);
+  let lantern: [number, number, number] = [0, 3, 0];
+  let lanternCol: RGB = rgb('#ffcf7a');
+  let L = 14;
+  if (kind === 'merchant') {
+    const big = cls === 2, small = cls === 0;
+    L = small ? 11.5 : big ? 16.5 : 14;
+    const B = small ? 2.0 : big ? 3.0 : 2.55;
+    const D = small ? 1.25 : 1.6;
+    const woods = [rgb('#8a5c3c'), rgb('#7a5236'), rgb('#96684a')];
+    const wood = woods[hashStr(factionId) % 3];
+    const st = hull(m, { L, B, D, K: 1.5, sheer: 0.55, sternRise: small ? 0.5 : 1.3, transom: 0.72, bowPow: 0.62, rake: 0.9 }, mul3(wood, 0.55), wood, fc, rgb('#c9a878'));
+    const sx = -L / 2;
+    const sdk = st[1].dk;
+    // stern castle
+    const cw = B * 1.55, cl = L * 0.2;
+    m.box(sx + cl / 2 + 0.35, sdk - 0.1, 0, cl, small ? 1.0 : 1.5, cw, mix3(wood, fa, 0.35), fc);
+    m.fx({ glow: 1 });
+    for (const z of [-cw * 0.25, cw * 0.25]) m.quad([sx + 0.3, sdk + 0.35, z - 0.28], [sx + 0.3, sdk + 0.35, z + 0.28], [sx + 0.3, sdk + 1.0, z + 0.28], [sx + 0.3, sdk + 1.0, z - 0.28], WARMWIN);
+    for (const s of [-1, 1]) m.quad([sx + cl * 0.5, sdk + 0.4, s * (cw / 2 + 0.03)], [sx + cl * 0.5 + 0.5, sdk + 0.4, s * (cw / 2 + 0.03)], [sx + cl * 0.5 + 0.5, sdk + 0.95, s * (cw / 2 + 0.03)], [sx + cl * 0.5, sdk + 0.95, s * (cw / 2 + 0.03)], WARMWIN);
+    m.fx({});
+    // deck cargo
+    const crate = [rgb('#b8946a'), fa, rgb('#9a7450')];
+    for (let i = 0; i < (small ? 2 : 4); i++) m.box(-0.8 + i * 1.25 - (small ? 0 : 1), D + 0.02, (i % 2 ? 0.55 : -0.55) * (B * 0.5), 0.9, 0.7, 0.9, crate[i % 3]);
+    // rig
+    const mainX = small ? 0.4 : -0.3;
+    const mainH = small ? 9.6 : big ? 13 : 11.6;
+    m.box(mainX, D, 0, 0.26, mainH, 0.26, MAST);
+    squareSail(m, mainX + 0.3, D + 1.5, D + (small ? 6.6 : 6.4), B * 1.55, B * 1.35, 1.0, fs, fc);
+    if (!small) squareSail(m, mainX + 0.3, D + 6.9, D + mainH - 1.1, B * 1.25, B * 0.95, 0.8, fs, null);
+    if (!small) {
+      const foreX = L * 0.27, foreH = big ? 10.6 : 9.2;
+      m.box(foreX, D + 0.2, 0, 0.22, foreH, 0.22, MAST);
+      squareSail(m, foreX + 0.3, D + 1.8, D + (big ? 5.8 : foreH - 1.2), B * 1.3, B * 1.1, 0.9, fs, big ? fc : null);
+      if (big) squareSail(m, foreX + 0.3, D + 6.2, D + foreH - 0.9, B * 1.05, B * 0.8, 0.7, fs, null);
+    }
+    if (big) {
+      const mzX = -L * 0.3;
+      m.box(mzX, sdk + 1.3, 0, 0.2, 7.2, 0.2, MAST);
+      triSail(m, [mzX + 0.1, sdk + 2.2, 0], [mzX + 0.1, sdk + 8.2, 0], [mzX - 3.6, sdk + 2.8, 1.2], 0.7, fs, fc);
+    }
+    // jib to the bowsprit
+    const bowX = L / 2 + 0.9;
+    m.box(bowX - 0.6, st[9].dk + 0.5, 0, 2.6, 0.16, 0.16, MAST);
+    const jx = small ? mainX : L * 0.27;
+    const jh = small ? mainH : big ? 10.6 : 9.2;
+    triSail(m, [bowX + 0.6, st[9].dk + 0.7, 0], [jx + 0.2, D + jh - 1.4, 0], [jx + 1.0, D + 2.2, 0.5], 0.6, mix3(fs, fa, 0.3), null);
+    pennant(m, mainX, D + mainH + 0.9, 4.2, 0.9, fc, fa);
+    m.box(mainX, D + mainH, 0, 0.1, 1.0, 0.1, MAST);
+    lantern = [sx + 0.2, sdk + 2.6, 0];
+    m.box(sx + 0.3, sdk + 1.4, 0, 0.1, 1.0, 0.1, MAST);
+    m.fx({ glow: 1 }); m.box(sx + 0.3, sdk + 2.35, 0, 0.36, 0.46, 0.36, WARMWIN); m.fx({});
+  } else if (kind === 'pirate') {
+    L = 16;
+    const B = 1.9, D = 1.0;
+    const dark = rgb('#2b2327');
+    const st = hull(m, { L, B, D, K: 1.25, sheer: 0.5, sternRise: 0.5, transom: 0.5, bowPow: 1.05, rake: 1.9 }, rgb('#17131a'), dark, fc, rgb('#4f4038'));
+    const sx = -L / 2;
+    m.box(sx + 1.9, st[1].dk - 0.1, 0, 2.6, 0.9, B * 1.3, rgb('#3a2e30'), mul3(fc, 0.7));
+    const sail = mix3(fs, rgb('#000000'), 0.05);
+    const masts: [number, number][] = [[-2.6, 10.2], [2.9, 9.0]];
+    for (const [mx, mh] of masts) {
+      // raked mast: stacked segments leaning aft
+      for (let i = 0; i < 4; i++) m.box(mx - i * 0.22, D + i * (mh / 4), 0, 0.24, mh / 4 + 0.05, 0.24, rgb('#3a2c28'));
+      const top = mx - 0.9;
+      triSail(m, [mx + 2.3, D + 1.3, -0.3], [top, D + mh - 0.2, 0], [mx - 4.4, D + 2.6, 1.5], 1.0, sail, fc);
+    }
+    m.box(L / 2 + 1.2, st[9].dk + 0.45, 0, 3.6, 0.16, 0.16, rgb('#3a2c28'));
+    triSail(m, [L / 2 + 2.8, st[9].dk + 0.6, 0], [2.9 - 0.7, D + 8.2, 0], [3.6, D + 1.9, 0.6], 0.6, sail, null);
+    pennant(m, -3.5, D + 10.9, 3.4, 1.0, rgb('#141016'), fc);
+    lantern = [sx + 0.4, st[0].dk + 2.0, 0];
+    lanternCol = mix3(fc, rgb('#ffffff'), 0.1);
+    m.box(sx + 0.5, st[0].dk + 0.4, 0, 0.1, 1.3, 0.1, rgb('#3a2c28'));
+    m.fx({ glow: 1 }); m.box(sx + 0.5, st[0].dk + 1.7, 0, 0.36, 0.46, 0.36, mul3(lanternCol, 2)); m.fx({});
+  } else {
+    L = 15;
+    const B = 1.8, D = 1.2;
+    const white = rgb('#f1f4f9');
+    const blue = rgb('#3f6fd0'), gold = rgb('#ecc45a');
+    const st = hull(m, { L, B, D, K: 1.3, sheer: 0.4, sternRise: 0.45, transom: 0.55, bowPow: 0.95, rake: 1.5 }, blue, white, gold, rgb('#d9c8a8'));
+    const sx = -L / 2;
+    m.box(sx + 2.2, st[1].dk - 0.1, 0, 2.4, 0.95, B * 1.25, white, blue);
+    m.box(-0.6, D, 0, 2.2, 0.8, 1.5, rgb('#e2e6ee'), blue);
+    const mx = 1.0, mh = 13.2;
+    m.box(mx, D, 0, 0.26, mh, 0.26, rgb('#d8cdb8'));
+    // gaff mainsail + jib
+    const sail = rgb('#ffffff');
+    m.box(mx - 3.2, D + 1.75, 0.5, 6.4, 0.16, 0.16, rgb('#d8cdb8'));
+    triSail(m, [mx - 0.1, D + 1.9, 0], [mx - 0.1, D + mh - 0.6, 0], [mx - 6.3, D + 2.1, 1.0], 0.9, sail, rgb('#8fb8ff'));
+    m.box(L / 2 + 1.0, st[9].dk + 0.45, 0, 3.2, 0.16, 0.16, rgb('#d8cdb8'));
+    triSail(m, [L / 2 + 2.4, st[9].dk + 0.6, 0], [mx + 0.2, D + mh - 1.6, 0], [mx + 1.0, D + 2.0, 0.6], 0.7, sail, null);
+    pennant(m, mx, D + mh + 1.1, 6.2, 1.1, blue, gold);
+    m.box(mx, D + mh, 0, 0.1, 1.2, 0.1, rgb('#d8cdb8'));
+    lantern = [sx + 0.4, st[0].dk + 2.1, 0];
+    lanternCol = rgb('#cfe2ff');
+    m.box(sx + 0.5, st[0].dk + 0.4, 0, 0.1, 1.4, 0.1, gold);
+    m.fx({ glow: 1 }); m.box(sx + 0.5, st[0].dk + 1.8, 0, 0.36, 0.46, 0.36, mul3(lanternCol, 1.8)); m.fx({});
+  }
+  return { geo: m.build(), lantern, lanternCol, len: L };
+}
+
+// --- wakes -------------------------------------------------------------------------
+
+const WAKE_VERT = /* glsl */ `
+attribute vec4 iA;   // x, z, heading, length
+attribute vec4 iB;   // strength, half width, phase, hull half-length
+varying vec2 vUv;
+varying vec4 vB;
+varying float vLen;
+varying vec3 vWorld;
+void main() {
+  float c = cos(iA.z), s = sin(iA.z);
+  vec2 l = vec2(position.x * iA.w, position.z * iB.y);
+  vec2 w = iA.xy + vec2(l.x * c - l.y * s, l.x * s + l.y * c);
+  vUv = position.xz;
+  vB = iB;
+  vLen = iA.w;
+  vWorld = vec3(w.x, 0.75, w.y);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+}
+`;
+const WAKE_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+varying vec4 vB;
+varying float vLen;
+varying vec3 vWorld;
+uniform float uTime;
+uniform sampler2D uNoise;
+uniform vec3 uSkyAmb;
+uniform vec3 uSunCol;
+${FOG_GLSL}
+void main() {
+  float u = -vUv.x;          // 0 at the ship, 1 at the end of the wake
+  float v = vUv.y;
+  float along = u * vLen;
+  float side = v * vB.y;
+  // soft contact shadow under the hull
+  float e = length(vec2(along / (vB.w * 1.05), side / 3.4));
+  float shadow = smoothstep(1.25, 0.45, e) * 0.34;
+  float foam = 0.0;
+  if (vB.x > 0.01) {
+    float n = texture2D(uNoise, vec2(along * 0.035 - uTime * 0.22, side * 0.07 + vB.z)).r;
+    float n2 = texture2D(uNoise, vec2(along * 0.09 - uTime * 0.4, side * 0.16 + vB.z * 2.0)).g;
+    float uu = max(u, 0.0);
+    float spread = (0.1 + 0.8 * sqrt(uu)) * vB.y;
+    float arm = smoothstep(1.6, 0.0, abs(abs(side) - spread)) * smoothstep(0.0, 0.05, uu);
+    float inner = smoothstep(spread, spread * 0.2, abs(side)) * exp(-uu * 4.0);
+    float fade = (1.0 - uu) * (1.0 - uu);
+    foam = (arm * (0.4 + 0.6 * smoothstep(0.35, 0.65, n)) * 0.75 + inner * smoothstep(0.3, 0.7, n2) * 0.9) * fade * vB.x;
+    // bow wave
+    float bow = smoothstep(1.5, 0.3, length(vec2((along + vB.w * 0.9) / 3.0, side / 2.6)));
+    foam += bow * 0.65 * vB.x * smoothstep(0.2, 0.6, n2 + 0.2);
+    foam *= smoothstep(1.0, 0.8, abs(v));
+  }
+  foam = clamp(foam, 0.0, 0.9);
+  vec3 fc = (uSkyAmb * 0.9 + uSunCol * 0.75);
+  vec3 col = ltwFog(fc, vWorld) * foam;
+  float a = foam + shadow * (1.0 - foam);
+  gl_FragColor = vec4(col, a);
+}
+`;
+
+const MAX_WAKES = 80;
+
+// --- views ---------------------------------------------------------------------------
+
+interface View {
+  id: string;
+  mesh: THREE.Mesh;
+  info: ShipGeo;
+  x: number; z: number; y: number;
+  heading: number;
+  dockW: number;
+  slot: number;
+  slotPort: string | null;
+  sink: number;         // <0 not sinking, else progress 0..1
+  gone: boolean;
+  seen: number;
+  phase: number;
+  baseScale: number;
+  scale: number;
+  spawn: number;        // 0..1 fade-in
+  roll: number;
+  wakeK: number;
+}
+
+export interface ShipPose { x: number; y: number; z: number; r: number; heading: number }
+
+export class Ships {
+  group = new THREE.Group();
+  wake: THREE.Mesh;
+  lanterns: GlowPoints;
+  private views = new Map<string, View>();
+  private geos = new Map<string, ShipGeo>();
+  private mat: THREE.ShaderMaterial;
+  private frame = 0;
+  private slots = new Map<string, Set<number>>();
+  private wakeA = new Float32Array(MAX_WAKES * 4);
+  private wakeB = new Float32Array(MAX_WAKES * 4);
+  private wakeGeo: THREE.InstancedBufferGeometry;
+  /** exaggeration with camera distance (set by the renderer) */
+  zoomScale = 1;
+
+  constructor(material: THREE.ShaderMaterial) {
+    this.mat = material;
+    this.lanterns = new GlowPoints(160, true);
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 0.6, 0, -1, 0.6, 0, 1, -1, 0, 1], 3));
+    g.setIndex([0, 2, 1, 0, 3, 2]);
+    g.setAttribute('iA', new THREE.InstancedBufferAttribute(this.wakeA, 4).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('iB', new THREE.InstancedBufferAttribute(this.wakeB, 4).setUsage(THREE.DynamicDrawUsage));
+    g.instanceCount = 0;
+    this.wakeGeo = g;
+    const wm = new THREE.ShaderMaterial({
+      vertexShader: WAKE_VERT, fragmentShader: WAKE_FRAG, side: THREE.DoubleSide,
+      uniforms: { uTime: U.uTime, uNoise: U.uNoise, uSkyAmb: U.uSkyAmb, uSunCol: U.uSunCol, uFogCol: U.uFogCol, uGlowCol: U.uGlowCol, uFog: U.uFog, uSunTrue: U.uSunTrue },
+    });
+    premultiplied(wm);
+    this.wake = new THREE.Mesh(g, wm);
+    this.wake.frustumCulled = false;
+    this.wake.renderOrder = 5;
+  }
+
+  private geoFor(s: Ship): ShipGeo {
+    const cls = s.kind === 'merchant' ? (s.capacity < 55 ? 0 : s.capacity < 84 ? 1 : 2) : 0;
+    const key = `${s.kind}|${s.factionId}|${cls}`;
+    let g = this.geos.get(key);
+    if (!g) { g = buildShip(s.kind, s.factionId, cls); this.geos.set(key, g); }
+    return g;
+  }
+
+  reset() {
+    for (const v of this.views.values()) this.group.remove(v.mesh);
+    this.views.clear();
+    this.slots.clear();
+  }
+
+  private takeSlot(portId: string, want: number): number {
+    let set = this.slots.get(portId);
+    if (!set) { set = new Set(); this.slots.set(portId, set); }
+    for (let k = 0; k < 16; k++) {
+      const s = (want + k) % 16;
+      if (!set.has(s)) { set.add(s); return s; }
+    }
+    return want;
+  }
+  private freeSlot(v: View) {
+    if (v.slotPort) this.slots.get(v.slotPort)?.delete(v.slot);
+    v.slotPort = null;
+  }
+
+  pose(id: string): ShipPose | null {
+    const v = this.views.get(id);
+    if (!v || v.gone) return null;
+    return { x: v.x, y: v.y, z: v.z, r: v.info.len * 0.5 * v.scale, heading: v.heading };
+  }
+  forEachPose(fn: (id: string, x: number, y: number, z: number, r: number) => void) {
+    for (const v of this.views.values()) if (!v.gone && v.sink < 0) fn(v.id, v.x, v.y, v.z, v.info.len * 0.5 * v.scale);
+  }
+
+  update(world: World, env: Env, dt: number, stormAt: (x: number, z: number) => number) {
+    this.frame++;
+    const ships = world.ships;
+    let wn = 0;
+    this.lanterns.clear();
+    for (let i = 0; i < ships.length; i++) {
+      const s = ships[i];
+      let v = this.views.get(s.id);
+      if (!v) {
+        if (!s.alive) continue;
+        const info = this.geoFor(s);
+        const mesh = new THREE.Mesh(info.geo, this.mat);
+        mesh.frustumCulled = false;
+        mesh.rotation.order = 'YXZ';
+        this.group.add(mesh);
+        const hs = hashStr(s.id);
+        const baseScale = s.kind === 'merchant' ? 0.9 + (clamp(s.capacity, 36, 104) - 36) / 68 * 0.22 : 1;
+        v = {
+          id: s.id, mesh, info, x: s.pos.x, z: s.pos.y, y: 0, heading: s.heading, dockW: s.state === 'docked' ? 1 : 0,
+          slot: hs % 16, slotPort: null, sink: -1, gone: false, seen: 0, phase: (hs % 1000) / 1000 * 6.28, baseScale, scale: baseScale,
+          spawn: world.t - s.bornT < 1 ? 0 : 1, roll: 0, wakeK: 0,
+        };
+        this.views.set(s.id, v);
+      }
+      v.seen = this.frame;
+      if (v.gone) continue;
+
+      // --- where should it appear?
+      const docked = s.state === 'docked' && s.portId !== null && s.alive;
+      let tx = s.pos.x, tz = s.pos.y, th = s.heading;
+      if (docked) {
+        if (v.slotPort !== s.portId) { this.freeSlot(v); v.slot = this.takeSlot(s.portId!, v.slot); v.slotPort = s.portId; }
+      } else if (v.slotPort && v.dockW < 0.02) this.freeSlot(v);
+      v.dockW += ((docked ? 1 : 0) - v.dockW) * Math.min(1, dt * 1.6);
+      if (v.dockW > 0.002 && (v.slotPort || s.portId)) {
+        const port = PORT[(v.slotPort ?? s.portId)!];
+        if (port) {
+          const fx = Math.cos(port.facing), fz = Math.sin(port.facing);
+          const k = v.slot % 8;
+          const row = v.slot >> 3;
+          const lat = (k % 2 ? 1 : -1) * (Math.floor(k / 2) + 0.5) * 9.5;
+          const out = 2 + Math.abs(lat) * 0.16 + row * 15 + (v.slot % 3) * 1.2;
+          const dx = port.dock.x + fx * out - fz * lat, dz = port.dock.y + fz * out + fx * lat;
+          const dh = port.facing + Math.PI + (lat > 0 ? -0.35 : 0.35) + ((v.slot * 37) % 10 - 5) * 0.03;
+          tx = lerp(tx, dx, v.dockW); tz = lerp(tz, dz, v.dockW);
+          th = th + angDiff(dh, th) * v.dockW;
+        }
+      }
+      const jump = Math.hypot(tx - v.x, tz - v.z);
+      const k = jump > 160 ? 1 : Math.min(1, dt * 9);
+      v.x += (tx - v.x) * k; v.z += (tz - v.z) * k;
+      v.heading += angDiff(th, v.heading) * Math.min(1, dt * 6);
+      v.spawn = Math.min(1, v.spawn + dt * 0.7);
+
+      // --- float
+      const storm = stormAt(v.x, v.z);
+      const laden = s.capacity > 0 ? clamp(cargoOf(s) / s.capacity) : 0;
+      const sw = swell(v.x, v.z, env, storm);
+      const moving = clamp(s.speed / 12);
+      v.wakeK += ((docked ? 0 : moving) - v.wakeK) * Math.min(1, dt * 2);
+      let y = sw * 0.8 - laden * 0.55 + Math.sin(env.time * 1.3 + v.phase) * 0.12;
+      const rel = Math.sin(v.heading - Math.atan2(env.windZ, env.windX));
+      const heel = rel * 0.1 * env.windSpeed * (0.3 + moving) + Math.sin(env.time * 1.1 + v.phase * 2) * (0.035 + storm * 0.12);
+      v.roll += (heel - v.roll) * Math.min(1, dt * 3);
+      let pitch = Math.sin(env.time * 0.9 + v.phase) * (0.025 + storm * 0.08) + (swell(v.x + Math.cos(v.heading) * 4, v.z + Math.sin(v.heading) * 4, env, storm) - sw) * 0.06;
+      let roll = v.roll;
+      let scale = v.baseScale * this.zoomScale * (0.4 + 0.6 * smooth(0, 1, v.spawn));
+
+      // --- sinking
+      if (!s.alive && v.sink < 0) { v.sink = 0; this.freeSlot(v); }
+      if (v.sink >= 0) {
+        v.sink += dt / 3.0;
+        const p = v.sink;
+        y -= p * p * 10.5;
+        pitch += smooth(0, 0.6, p) * 0.6;
+        roll += smooth(0, 1, p) * 0.75;
+        scale *= 1 - smooth(0.85, 1, p) * 0.5;
+        if (p >= 1) { v.gone = true; v.mesh.visible = false; continue; }
+      }
+      v.y = y; v.scale = scale;
+      const mesh = v.mesh;
+      mesh.position.set(v.x, y, v.z);
+      mesh.rotation.set(roll, -v.heading, pitch);
+      mesh.scale.setScalar(scale);
+
+      // --- lantern
+      const lp = v.info.lantern;
+      const ch = Math.cos(v.heading), sh = Math.sin(v.heading);
+      const lit = s.kind === 'pirate' && s.state === 'lurking' ? 0.35 : 1;
+      if (v.sink < 0.5) this.lanterns.add(v.x + ch * lp[0] * scale, y + lp[1] * scale, v.z + sh * lp[0] * scale, v.info.lanternCol, 2.6 * scale, 0.25, 1, lit);
+
+      // --- wake + contact shadow
+      if (wn < MAX_WAKES && v.sink < 0.3) {
+        const wk = v.wakeK * (1 - Math.max(0, v.sink) * 3);
+        const o = wn * 4;
+        this.wakeA[o] = v.x; this.wakeA[o + 1] = v.z; this.wakeA[o + 2] = v.heading; this.wakeA[o + 3] = (16 + 44 * wk) * scale;
+        this.wakeB[o] = Math.min(1, wk * 1.3); this.wakeB[o + 1] = (5 + 5 * wk) * scale; this.wakeB[o + 2] = v.phase; this.wakeB[o + 3] = v.info.len * 0.5 * scale;
+        wn++;
+      }
+    }
+    // ships that left the array
+    for (const v of this.views.values()) {
+      if (v.seen !== this.frame) {
+        this.freeSlot(v);
+        this.group.remove(v.mesh);
+        this.views.delete(v.id);
+      }
+    }
+    this.lanterns.commit();
+    this.wakeGeo.instanceCount = wn;
+    this.wakeGeo.attributes.iA.needsUpdate = true;
+    this.wakeGeo.attributes.iB.needsUpdate = true;
+  }
+
+  dispose() {
+    for (const g of this.geos.values()) g.geo.dispose();
+    this.wakeGeo.dispose();
+    (this.wake.material as THREE.Material).dispose();
+    this.lanterns.dispose();
+  }
+}
+
+function cargoOf(s: Ship): number {
+  let n = 0;
+  for (const k in s.cargo) n += (s.cargo as Record<string, number>)[k] || 0;
+  return n;
+}

@@ -1,0 +1,162 @@
+/* Labels drawn by the 3D renderer (ports, waters, the chosen ship). */
+.ltw-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline: none;
+  touch-action: none;
+}
+
+.ltw-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  font-family: var(--ltw-font-display, 'Gowun Batang', 'Cormorant Garamond', serif);
+  color: #fdf6e3;
+}
+
+.ltw-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  will-change: transform, opacity;
+  transform: translate3d(-200px, -200px, 0);
+  transition: opacity 0.25s ease;
+}
+
+.ltw-port-label {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+  text-shadow:
+    0 1px 1px rgba(6, 14, 34, 0.95),
+    0 0 3px rgba(6, 14, 34, 0.9),
+    0 0 8px rgba(6, 14, 34, 0.75),
+    0 0 18px rgba(6, 14, 34, 0.55);
+}
+.ltw-port-label::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  transform: rotate(45deg);
+  background: #ffe6a8;
+  box-shadow: 0 0 6px rgba(255, 214, 130, 0.9);
+  opacity: 0.9;
+}
+.ltw-port-label[data-kind='capital'] {
+  font-size: 18px;
+  letter-spacing: 0.12em;
+  color: #fff1c4;
+}
+.ltw-port-label[data-kind='major'] {
+  font-size: 15.5px;
+  letter-spacing: 0.08em;
+}
+.ltw-port-label[data-kind='village'] {
+  font-size: 12.5px;
+  color: #eef3ea;
+}
+.ltw-port-label[data-kind='haven'] {
+  font-size: 13px;
+  color: #ffc9b8;
+}
+.ltw-port-label[data-kind='haven']::before {
+  background: #ff6a55;
+  box-shadow: 0 0 6px rgba(255, 90, 70, 0.9);
+}
+.ltw-port-label[data-kind='lair'] {
+  font-size: 12.5px;
+  font-style: italic;
+  color: #c4f5e2;
+}
+.ltw-port-label[data-kind='lair']::before {
+  background: #6dffc0;
+  box-shadow: 0 0 6px rgba(109, 255, 192, 0.9);
+}
+.ltw-port-label.ltw-selected .ltw-port-name {
+  color: #fffbe8;
+  text-shadow:
+    0 1px 2px rgba(8, 18, 40, 0.9),
+    0 0 12px rgba(255, 220, 140, 0.9);
+}
+.ltw-port-label.ltw-hover .ltw-port-name {
+  text-shadow:
+    0 1px 2px rgba(8, 18, 40, 0.9),
+    0 0 9px rgba(255, 240, 200, 0.7);
+}
+
+.ltw-port-badge {
+  font-family: var(--ltw-font-ui, 'Noto Sans KR Variable', 'Noto Sans KR', system-ui, sans-serif);
+  font-size: 10.5px;
+  line-height: 1;
+  letter-spacing: 0;
+  padding: 3px 6px 3px;
+  border-radius: 999px;
+  background: rgba(14, 26, 52, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #e9f1ff;
+  text-shadow: none;
+  backdrop-filter: blur(3px);
+}
+.ltw-port-badge:empty {
+  display: none;
+}
+.ltw-port-badge[data-tone='good'] {
+  border-color: rgba(140, 230, 170, 0.6);
+  color: #c9f7d6;
+}
+.ltw-port-badge[data-tone='warn'] {
+  border-color: rgba(255, 205, 110, 0.65);
+  color: #ffe2a6;
+}
+.ltw-port-badge[data-tone='bad'] {
+  border-color: rgba(255, 130, 110, 0.7);
+  color: #ffc4b8;
+}
+.ltw-port-badge[data-tone='info'] {
+  border-color: rgba(140, 190, 255, 0.6);
+  color: #cfe2ff;
+}
+
+.ltw-water-label {
+  font-size: 15px;
+  font-style: italic;
+  letter-spacing: 0.22em;
+  color: rgba(240, 248, 255, 0.82);
+  text-shadow: 0 1px 3px rgba(6, 16, 40, 0.8);
+  text-transform: none;
+}
+.ltw-water-label .ltw-water-danger {
+  display: block;
+  margin-top: 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #ffb46a, #ff5a4a);
+  transform-origin: left center;
+  opacity: 0.85;
+}
+
+.ltw-ship-label {
+  font-size: 12.5px;
+  letter-spacing: 0.05em;
+  padding: 2px 8px 3px;
+  border-radius: 999px;
+  background: rgba(12, 24, 50, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  text-shadow: 0 1px 2px rgba(6, 16, 40, 0.8);
+  backdrop-filter: blur(3px);
+}
+.ltw-ship-label[data-kind='pirate'] {
+  border-color: rgba(255, 120, 100, 0.5);
+}
+.ltw-ship-label[data-kind='warden'] {
+  border-color: rgba(150, 190, 255, 0.6);
+}
