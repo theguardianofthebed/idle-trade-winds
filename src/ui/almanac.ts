@@ -121,6 +121,95 @@ export function superlatives(w: World): string {
   return `<div class="sups">${out.join('')}</div>`;
 }
 
+/** "How is the sea today?" — a handful of plain sentences written from the state of the world. */
+export function seaBrief(w: World): string {
+  const lines: { ico: string; tone: string; html: string }[] = [];
+  const add = (ico: string, html: string, tone = '') => lines.push({ ico, tone, html });
+  const alive = w.ships.filter((s) => s.alive);
+  const ports = MARKET_PORTS.map((p) => w.ports[p.id]);
+
+  // --- troubles ashore
+  const lean = w.incidents.find((i) => i.kind === 'blight' && i.group !== undefined);
+  const troubles: string[] = [];
+  for (const p of ports) {
+    const here = w.incidents.filter((i) => i.portId === p.id);
+    const what: string[] = [];
+    if (here.some((i) => i.kind === 'unrest')) what.push(t('port.status.unrest'));
+    for (const i of here) {
+      if (i.kind === 'shortage') what.push(t('port.status.shortage', { good: L(GOOD[i.good!].name) }));
+      else if (i.kind === 'blight' && i.group === undefined) what.push(t('port.status.blight', { good: L(GOOD[i.good!].name) }));
+    }
+    if (what.length) troubles.push(`${ent('port', p.id)} <small>(${esc(what.join(', '))})</small>`);
+  }
+  const unrestN = w.incidents.filter((i) => i.kind === 'unrest').length;
+  const maxDanger = Math.max(...WATERS.map((x) => w.waters[x.id].danger));
+  const score = unrestN * 2 + troubles.length + (lean ? 2 : 0) + (maxDanger > 0.6 ? 2 : maxDanger > 0.35 ? 1 : 0);
+  const mood = score >= 5 ? 'troubled' : score >= 2 ? 'uneasy' : 'calm';
+  add(ICON.wind ?? '', t('brief.mood.' + mood), mood === 'troubled' ? 'bad' : mood === 'uneasy' ? 'warn' : 'good');
+
+  // --- trade
+  const days = w.stats.days;
+  if (days.length >= 2) {
+    const recent = avg(days.slice(-3).map((d) => d.trades));
+    const base = avg(days.slice(-14).map((d) => d.trades));
+    const pace = recent > base * 1.15 ? 'brisk' : recent < base * 0.85 ? 'slack' : 'steady';
+    const lane = Object.values(w.stats.lanes).sort((a, b) => b.trips - a.trips)[0];
+    let html = t('brief.trade.' + pace, { n: fmt(recent) });
+    if (lane && lane.trips > 0.5) html += ' ' + t('brief.lane', { from: ent('port', lane.from), to: ent('port', lane.to), good: lane.topGood ? goodIcon(lane.topGood) + esc(L(GOOD[lane.topGood].name)) : '—' });
+    add(ICON.trade ?? '', html);
+  }
+
+  // --- the widest gap on the price board: where a cargo is worth carrying
+  let gap: { g: (typeof GOODS)[number]; lo: string; hi: string; a: number; b: number } | null = null;
+  for (const g of GOODS) {
+    let lo = ports[0], hi = ports[0];
+    for (const p of ports) {
+      if (p.price[g.id] < lo.price[g.id]) lo = p;
+      if (p.price[g.id] > hi.price[g.id]) hi = p;
+    }
+    const spread = (hi.price[g.id] - lo.price[g.id]) / g.basePrice;
+    if (!gap || spread > (gap.b - gap.a) / gap.g.basePrice) gap = { g, lo: lo.id, hi: hi.id, a: lo.price[g.id], b: hi.price[g.id] };
+  }
+  if (gap && gap.b > gap.a * 1.4) add(ICON.coin ?? ICON.trade ?? '', t('brief.gap', { good: goodIcon(gap.g.id) + esc(L(gap.g.name)), lo: fmt(Math.round(gap.a)), cheap: ent('port', gap.lo), hi: fmt(Math.round(gap.b)), dear: ent('port', gap.hi) }));
+
+  // --- hunger and hardship
+  if (lean) add(ICON.port ?? '', t('brief.lean', { good: goodIcon(lean.good!) + esc(L(GOOD[lean.good!].name)), days: Math.max(1, Math.ceil((lean.endT - w.t) / 24)) }), 'bad');
+  if (troubles.length) add(ICON.port ?? '', t('brief.troubles', { list: troubles.slice(0, 4).join(', ') }) + (troubles.length > 4 ? ' …' : ''), 'warn');
+  const feasts = ports.filter((p) => p.festivalUntil > w.t);
+  if (feasts.length) add(ICON.port ?? '', t('brief.festival', { list: feasts.map((p) => ent('port', p.id)).join(', ') }), 'good');
+
+  // --- danger at sea
+  const pirates = alive.filter((s) => s.kind === 'pirate').length;
+  const wardens = alive.filter((s) => s.kind === 'warden').length;
+  const worst = WATERS.map((x) => w.waters[x.id]).sort((a, b) => b.danger - a.danger)[0];
+  if (worst.danger > 0.2) add(ICON.piracy ?? '', t('brief.danger', { water: ent('water', worst.id), level: t('water.danger.' + dangerLevel(worst.danger)), pirates, wardens }), worst.danger > 0.5 ? 'bad' : 'warn');
+  else add(ICON.piracy ?? '', t('brief.safe', { pirates, wardens }));
+
+  // --- weather
+  const storm = w.cells.find((c) => c.kind === 'storm' && c.name);
+  if (storm) add(ICON.weather ?? '', t('brief.storm', { storm: esc(L(storm.name)), water: ent('water', waterAt(storm.pos.x, storm.pos.y)) }), 'warn');
+
+  // --- the houses
+  const houses = FACTIONS.filter((f) => f.kind === 'merchant').map((f) => ({ f, worth: w.factions[f.id].worth })).filter((x) => x.worth.length > 0);
+  if (houses.length) {
+    const top = houses.sort((a, b) => b.worth[b.worth.length - 1] - a.worth[a.worth.length - 1])[0];
+    const now = top.worth[top.worth.length - 1];
+    const before = top.worth[Math.max(0, top.worth.length - 8)];
+    const trend = now > before * 1.05 ? 'up' : now < before * 0.95 ? 'down' : 'flat';
+    let html = t('brief.house.' + trend, { faction: ent('faction', top.f.id), gold: fmt(now) });
+    let feud: { a: string; b: string; r: number } | null = null;
+    for (const a of FACTIONS) for (const b of FACTIONS) {
+      if (a.id >= b.id || a.kind !== 'merchant' || b.kind !== 'merchant') continue;
+      const r = w.factions[a.id].relations[b.id] ?? 0;
+      if (r < -35 && (!feud || r < feud.r)) feud = { a: a.id, b: b.id, r };
+    }
+    if (feud) html += ' ' + t('brief.feud', { a: ent('faction', feud.a), b: ent('faction', feud.b) });
+    add(ICON.faction ?? '', html);
+  }
+
+  return `<section class="card brief"><h3>${t('brief.title')}</h3><ul>${lines.map((l) => `<li class="${l.tone}"><span class="brief-ico">${l.ico}</span><span>${l.html}</span></li>`).join('')}</ul></section>`;
+}
+
 function glanceTab(w: World, sel: { kind: string; id: string } | null): string {
   const today = w.stats.today;
   const y = w.stats.days[w.stats.days.length - 1];
@@ -136,7 +225,7 @@ function glanceTab(w: World, sel: { kind: string; id: string } | null): string {
   for (let i = w.chronicle.length - 1; i >= 0 && heads.length < 12; i--) if (w.chronicle[i].weight >= 2 && w.chronicle[i].type !== 'ev.petition') heads.push(w.chronicle[i]);
   out += `<div class="glance-grid">
     <section class="card"><h3>${t('alm.map')}</h3><div class="chart-wrap">${chartSvg(w, sel)}</div><p class="hint">${t('alm.map.hint')}</p></section>
-    <section class="card"><h3>${t('alm.headlines')}</h3>${heads.length ? `<ul class="log big">${heads.map((e) => headlineRow(e)).join('')}</ul>` : `<p class="muted">${t('ui.noEvents')}</p>`}</section>
+    <div class="glance-side">${seaBrief(w)}<section class="card"><h3>${t('alm.headlines')}</h3>${heads.length ? `<ul class="log big">${heads.map((e) => headlineRow(e)).join('')}</ul>` : `<p class="muted">${t('ui.noEvents')}</p>`}</section></div>
   </div>
   <p class="totals">${t('alm.totals', { trades: fmt(w.stats.totals.trades), raids: fmt(w.stats.totals.raids), sunk: fmt(w.stats.totals.sunk), captures: fmt(w.stats.totals.captures) })}</p>`;
   return out;
