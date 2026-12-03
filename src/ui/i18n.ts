@@ -60,7 +60,7 @@ export function josa(s: string): string {
 export function t(key: string, params?: Record<string, string | number>): string {
   let s = DICT[lang][key] ?? DICT.en[key] ?? key;
   if (params) s = s.replace(/\{(\w+)\}/g, (m, k: string) => (params[k] != null ? String(params[k]) : m));
-  return lang === 'ko' ? josa(s) : cap(s);
+  return lang === 'ko' ? josa(s) : s;
 }
 export const has = (key: string) => key in DICT.en;
 
