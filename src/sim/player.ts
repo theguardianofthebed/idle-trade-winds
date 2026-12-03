@@ -60,7 +60,7 @@ export function doDeed(w: World, deed: DeedId, targetId: string): boolean {
   switch (deed) {
     case 'invest': {
       const p = w.ports[targetId];
-      p.works += 1;
+      p.works = Math.min(5, p.works + 1);
       p.prosperity = clamp(p.prosperity + 0.08, 0, 1);
       p.unrest = clamp(p.unrest - 0.1, 0, 1);
       emit(w, { type: 'ev.deed.invest', tag: 'player', weight: 2, portId: targetId, pos: PORT[targetId].dock, data: { level: p.works } });

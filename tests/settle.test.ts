@@ -1,6 +1,6 @@
 // New settlements: empty shores that are settled from a crowded harbour nearby.
 import { describe, expect, it } from 'vitest';
-import { FRONTIER_PORTS, MARKET_PORTS, PORT, PORTS, openPorts } from '../src/sim/data';
+import { FRONTIER_PORTS, GOOD, GOOD_IDS, MARKET_PORTS, PORT, PORTS, openPorts } from '../src/sim/data';
 import { RANK_CAP } from '../src/sim/growth';
 import { portPath } from '../src/sim/nav';
 import { canDeed } from '../src/sim/player';
@@ -91,6 +91,8 @@ describe('empty shores', () => {
     // every quay has heard of it
     expect(w.ports['auremar'].news.prices[site.id]).toBeTruthy();
     expect(canDeed(w, 'relief', site.id).ok).toBe(true);
+    // nothing is priced as if there were a famine on the first morning
+    for (const g of GOOD_IDS) expect(p.price[g] / GOOD[g].basePrice, g).toBeLessThan(2.2);
   });
 
   it('the sea settles one shore at a time, with a longer wait after each', () => {

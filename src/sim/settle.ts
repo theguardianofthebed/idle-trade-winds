@@ -113,7 +113,8 @@ function found(w: World, def: PortDef, site: PortState, mother: PortState) {
   mother.pop = Math.max(PORT[mother.id].pop * 0.6, mother.pop - SETTLERS);
   // they bring stores for the first weeks, and none of what they hope to sell
   for (const g of GOOD_IDS) {
-    site.stock[g] = PROD_BASE[def.id][g] > 0 ? targetStock(def.id, g) * 0.35 : CONS_BASE[def.id][g] > 0 ? targetStock(def.id, g) * 0.9 : 0;
+    // (things nobody here makes or wants still sit at their ordinary price: an empty shelf must not read as a famine)
+    site.stock[g] = targetStock(def.id, g) * (PROD_BASE[def.id][g] > 0 ? 0.35 : CONS_BASE[def.id][g] > 0 ? 0.9 : 1);
     site.effort[g] = 1;
     site.history.price[g] = [];
   }
