@@ -1,0 +1,443 @@
+# Project Brief & Owner Instructions (원문 보존)
+
+> 이 문서는 프로젝트 소유자가 처음에 준 지시와 기획서를 **그대로** 보관한 것입니다.
+> 기획 방향이 헷갈릴 때는 이 문서가 기준입니다. 내용을 고치지 말고, 변경이 생기면 맨 아래 "변경 기록"에 덧붙이세요.
+
+---
+
+## Part A — Owner instructions (원문)
+
+### Autonomous Development Authority
+
+내가 자리를 비우는 동안 이 프로젝트의 기획, 설계, 구현, 테스트, 개선 작업을 자율적으로 진행하라.
+
+* 프로젝트 내부의 기술적 의사결정, 파일 수정, 리팩터링, 라이브러리 도입 및 디자인 변경을 승인한다.
+* 세부적인 기획과 기술 선택은 스스로 조사하고 판단하라. 사소한 사항에 대해 내 승인을 기다리지 마라.
+* 외부 유료 API, 유료 서비스, 신규 결제, 외부 DB 및 운영 서버는 사용하지 마라.
+* 지정된 GitHub 저장소 외의 다른 프로젝트나 시스템은 수정하지 마라.
+* 가능하면 모든 기능이 브라우저 또는 로컬 환경에서 독립적으로 실행되도록 구현하라.
+
+### Quality & Design
+
+기능 구현만 완료하는 것을 목표로 삼지 마라. 실제로 사용하기 즐거운 완성도 높은 결과물을 목표로 하라.
+특히 시각적 디자인, 부드러운 화면 전환, 모션, 파티클 효과, 사용자 피드백, 인터랙션의 세부적인 완성도에 충분히 투자하라.
+게임이라면 기본 플레이 루프를 우선 완성한 뒤 시뮬레이션 밸런싱, 그래픽, VFX, 진행감, 장기적인 플레이 가치를 개선하라.
+
+### Autonomous Workflow
+
+1. 핵심 기능을 먼저 완성해 실행 가능한 상태를 확보한다.
+2. 직접 실행하고 테스트하며 문제를 발견하고 수정한다.
+3. 필요시 서브에이전트를 활용하여 구현 및 독립 검토를 수행한다.
+4. 여력이 있다면 디자인과 콘텐츠를 반복적으로 개선한다.
+5. 주요 작업이 완료될 때마다 GitHub에 커밋하여 진행 상황을 보존한다.
+6. README, AGENTS.md, CLAUDE.md 및 진행 기록을 실제 구현 상태에 맞게 유지한다.
+
+사용량 한도 등으로 작업이 중단되더라도 나중에 쉽게 재개할 수 있도록 하라.
+최종적으로 실행 가능한 결과물, 실행 방법, 구현 내역, 테스트 결과, 남아 있는 문제를 제공하라. 새로운 유료 결제나 공개 배포, main 병합은 하지 마라.
+
+### 추가 지시 (원문)
+
+- 저장소: https://github.com/theguardianofthebed/little-trade-wind — "This is the repo you'll work in, if you can't, don't start the project yet and request me to give access before you start to work."
+- "그리고 5시간 사용량 다 쓰면 혹시 5시간 뒤 계속 재개 가능한 스케줄 만들어서 그 시간 되면 그 때 재개하는게 가능하다면 그렇게 해주고 안그럼 말아."
+- "답변 보낼시에 어디까지 작업했고(완성했고) 완성했을 시에는 내가 실행 가능하도록 절차 진행해줘. 로컬 프로그램 깔아서 할 수 있는 게임 시뮬레이터로 만들자 사이트보다는."
+- "Issue 써서 TODO 정리도 관리해줘 대신 이상한 AI들끼리 알아듣는 메타데이터는 최소화(필수적인것만 냅두기) 하고 사람이 이해할수 있는 쉬운 맥락으로 작성해줘. (아주 기본적인 개발 경험 있는 사람 기준)"
+- "I am going to sleep. Work autonomously and make the best result you can within the session. Do not wait for my approval on normal design or implementation decisions. Keep commits meaningful and preserve progress. If some ambitious features cannot be completed, prioritize a strong, playable, beautiful core rather than incomplete breadth."
+- "Make the event/history/overview system genuinely useful and satisfying, because I want to be able to understand the world at a glance, not just watch it."
+- "1. Persist the complete project specification and owner instructions in the repository at the beginning of development."
+- "Regularly commit and push your work, and maintain STATUS.md with completed tasks, remaining tasks, current branch, known issues, and recommended next steps, so another Claude Code session can seamlessly resume development after a usage-limit interruption."
+
+---
+
+## Part B — Project Brief — Little Trade Winds (원문)
+
+Build an autonomous simulation game called **Little Trade Winds**.
+
+This is a **small-scale fantasy maritime trade and society simulation** with light player interaction. The experience should feel like a living world that mostly runs on its own, while the player observes, inspects, and occasionally intervenes.
+
+The goal is not to create a generic management sim, but a **beautiful, atmospheric, simulation-driven world** where merchant crews, pirate crews, and settlements make their own decisions and create emergent stories.
+
+### 1. Core Vision
+
+Create a game where:
+
+- the world keeps moving mostly on its own,
+- multiple factions and crews act autonomously,
+- trade routes emerge dynamically,
+- conflicts and events happen naturally,
+- the player can inspect and optionally influence the world,
+- the UI helps the player understand "what is happening" and "why it is happening,"
+- the visual result is memorable and polished rather than looking like a generic AI-generated prototype.
+
+This is a **fictional world**, not Earth, and should include its own place names, faction names, ports, and atmosphere.
+
+### 2. Design Philosophy
+
+Prioritize the following:
+
+1. **Autonomous agents over scripted sequences**
+2. **Readable simulation over raw complexity**
+3. **Beauty, atmosphere, and surprise over generic output**
+4. **Player as observer / light influencer rather than constant micromanager**
+5. **Strong information design** so the player can understand the simulation
+6. **Iterative implementation**: first get the world alive, then make it beautiful, then deepen it
+
+### 3. Agent Model (Important)
+
+Use the **algorithmic autonomous agent approach**, not LLM agents.
+
+Each merchant crew, pirate crew, and relevant NPC/faction should act as a lightweight autonomous agent driven by:
+
+- internal state
+- resources / wealth
+- preferences / tendencies
+- risk tolerance
+- memory / recent history
+- goals
+- relationships
+- perception of nearby opportunities and threats
+
+Include **a small amount of randomness** so behavior does not become deterministic, and include a **lightweight learning/adaptation mechanism** so agents can change preferences based on experience.
+
+Examples:
+- A merchant who profits consistently from a route should prefer it more.
+- A crew that suffers pirate attacks or storms may reduce preference for that route.
+- A pirate group may learn which trade lanes are richer or poorly defended.
+- A settlement may adjust production and demand over time.
+
+This should create emergent behavior without requiring heavy ML or paid APIs.
+
+### 4. World Scope
+
+Create a compact but meaningful world:
+
+- around **12 total settlements / hubs**
+- mixed categories such as:
+  - capital port
+  - major ports
+  - minor ports
+  - small coastal villages / outposts
+- around **20–30 total moving groups**, such as:
+  - merchant crews
+  - pirate crews
+  - possibly a few neutral/special groups if useful
+
+The world should feel explorable and alive, but remain scoped enough to finish well.
+
+### 5. Player Experience
+
+The player should be able to:
+
+- move the camera around the world
+- watch ships move in real time
+- inspect ports / settlements / crews / pirate groups
+- view important simulation events and summaries
+- occasionally intervene or influence outcomes
+- let the world run on its own without constant micromanagement
+
+Possible interventions may include:
+- supporting or suppressing a route
+- investing in a port
+- changing trade incentives or protection level
+- interacting with a crew or settlement
+- responding to an event
+- optionally taking limited control in special situations
+
+Do not overload the game with too many controls early on. Keep interventions meaningful and readable.
+
+### 6. Required Systems
+
+Implement the following core systems.
+
+#### A. World Simulation
+- sea, islands, ports, routes, travel time
+- day/night cycle
+- weather states (clear, cloudy, rain, storm, etc.)
+- visually meaningful time flow
+
+#### B. Trade / Economy
+- each settlement should have production / demand traits
+- ships buy and sell goods
+- prices and opportunities should shift dynamically
+- routes should emerge from incentives, not fully hardcoded logic
+
+#### C. Autonomous Factions / Crews
+- merchant crews
+- pirate crews
+- faction tendencies / behaviors
+- conflicts, opportunistic attacks, risk decisions
+
+#### D. Events / Conflicts
+Examples:
+- pirate ambush
+- supply shortage
+- local dispute
+- crew tension
+- rivalry between factions
+- weather disaster
+- profitable rumor / discovery
+- unrest at a settlement
+- special trade opportunity
+
+#### E. Inspection / Explainability
+This is very important.
+
+The player should be able to click a crew, pirate group, or settlement and see:
+- who they are
+- current state
+- assets / wealth / relevant stats
+- tendencies / personality-like traits
+- current goal or priority
+- recent history / event log
+- why they are currently doing what they are doing
+- possible alternatives they considered, if feasible
+
+This should feel like an "agent inspector."
+
+#### F. Record / History / Overview
+Provide useful high-level information so the player can understand the world at a glance.
+
+Include some combination of:
+- event feed / timeline
+- trade summaries
+- route activity summaries
+- faction relationship summary
+- notable incidents
+- top profitable crews
+- most dangerous waters
+- settlement status summaries
+
+The record/overview system should be genuinely useful, not decorative.
+
+### 7. Visual & Art Direction
+
+Use a **3D visual presentation** for the world if feasible within the scope.
+
+Target feeling:
+- atmospheric
+- beautiful
+- elegant
+- a little magical
+- lightly painterly / stylized rather than realistic
+- readable at a glance
+
+#### Style Inspiration (reference only)
+Use the following as **inspiration only**, not for copying:
+- **A'therys Ascended**: rich fantasy texture, world atmosphere, layered environmental beauty
+- **Sky: Children of the Light**: simplified forms, soft dreamlike atmosphere, elegant lighting, emotional airiness
+
+Important:
+- **Do not copy any copyrighted characters, assets, compositions, logos, UI, map layouts, or distinctive protected designs.**
+- These are only **mood / texture / simplification references**.
+- Create an original visual identity for Little Trade Winds.
+
+#### Specific visual guidance
+- The sea, sky, and lighting should be beautiful and expressive.
+- Settlements / ports should receive more visual attention than empty areas.
+- Non-critical environmental detail can remain simplified.
+- Ships should be readable and charming, even if stylized.
+- Weather and time-of-day changes should be visible and aesthetically pleasing.
+- Add tasteful visual effects where appropriate:
+  - sparkles
+  - glints
+  - subtle particles
+  - magical or atmospheric accents
+  - water shimmer
+  - weather effects
+- Avoid clutter and visual noise.
+
+### 8. Character / NPC Presentation
+
+When clicking an NPC / crew leader / faction representative, show a **2D portrait-style representation** or simplified character panel.
+
+This does not need to be ultra-detailed, but it should have personality and style.
+
+For each relevant inspected entity, show:
+- portrait / icon / character representation
+- role
+- disposition / tendencies
+- current status
+- resources / assets / crew strength if relevant
+- relations / notable tensions
+- recent actions
+- behavioral notes
+
+### 9. UI / UX Direction
+
+The UI should feel elegant, clear, and immersive.
+
+It should help the player do three things well:
+1. observe the world,
+2. understand what is happening,
+3. choose when to intervene.
+
+Prioritize:
+- clean panels
+- good hierarchy
+- satisfying transitions
+- readable stats
+- well-structured inspector panels
+- non-intrusive overlays
+- a polished event/history interface
+
+Avoid a generic admin dashboard look.
+
+Surprise me with:
+- beautiful transitions
+- satisfying feedback
+- elegant overlays
+- subtle motion
+- clever information layouts
+- memorable world presentation
+
+### 10. Technical Direction
+
+You may choose the stack freely, but optimize for:
+- strong browser-based presentation
+- smooth interaction
+- maintainability
+- reasonable performance
+
+A browser-playable implementation is preferred.
+
+Possible technologies are up to you, but if useful:
+- Three.js or another practical web 3D approach for the world
+- lightweight UI framework if needed
+- simple data-driven simulation architecture
+- modular code structure
+
+Avoid relying on paid APIs or new paid services.
+
+### 11. Implementation Strategy (Very Important)
+
+Do not try to build everything at maximum depth all at once.
+
+Use the following order:
+
+#### Phase 1 — Minimum Living World
+- world map / sea / islands / settlements
+- moving ships
+- basic economy
+- basic autonomous merchant / pirate behavior
+- simple inspector
+- simple event log
+
+#### Phase 2 — Make It Understandable
+- better agent inspector
+- better event/history system
+- better summaries and records
+- better economy explanation
+- clearer faction / relationship visibility
+
+#### Phase 3 — Make It Beautiful
+- visual polish
+- weather
+- time-of-day
+- better lighting
+- VFX / particles
+- better port presentation
+- smoother UI transitions
+
+#### Phase 4 — Enrich the Simulation
+- richer conflicts
+- more event variety
+- learning/adaptation improvements
+- more meaningful player intervention
+- deeper crew / faction dynamics
+
+Always keep the project in a working state.
+
+### 12. Autonomous Authority
+
+I authorize you to work autonomously on this repository.
+
+You may:
+- plan and restructure files
+- choose the tech stack
+- create branches if needed
+- implement, refactor, and polish
+- add libraries when justified
+- test locally or in the provided environment
+- create placeholder assets or procedural visuals
+- use sub-agents for implementation and independent review if available
+- update README / AGENTS.md / CLAUDE.md / status documentation so they match the current implementation
+
+You do **not** need to ask for approval on small or medium implementation decisions.
+
+### 13. Boundaries / Safety / Cost
+
+Do not:
+- use paid APIs
+- trigger new paid subscriptions
+- depend on proprietary art assets
+- copy copyrighted game assets or protected visual designs
+- merge to main unless explicitly instructed
+- perform production deployment unless explicitly instructed
+
+Keep this project self-contained and low-risk.
+
+### 14. Deliverables
+
+By the end of the work session, I want:
+
+1. a playable or runnable project state,
+2. a polished README,
+3. clear explanation of the implemented systems,
+4. notes on what autonomous agents currently do,
+5. explanation of the learning/adaptation mechanism,
+6. explanation of the UI and inspector systems,
+7. explanation of known limitations and next best improvements.
+
+Commit progress regularly so work is preserved even if the session ends.
+
+### 15. Quality Bar
+
+Do not make this feel like a generic AI prototype.
+
+Aim for:
+- a simulation that feels alive
+- a world that feels original
+- a UI that is pleasant to inspect
+- visuals that have atmosphere
+- a result that feels surprising in a good way
+
+If trade-offs are necessary, prefer:
+- fewer systems implemented well
+over
+- many shallow systems.
+
+Please begin by designing the architecture and implementation plan, then build the MVP, then iterate toward polish and depth.
+
+### Additional instruction
+
+- Keep the project resumable. If the session ends, future continuation should be easy.
+- Maintain a short STATUS.md or progress log.
+- If you invent place names, factions, goods, or lore, keep them consistent.
+- Prefer elegant procedural / stylized visuals over trying to source external art.
+- If 3D scope becomes too large, preserve the world-feel and simulation first, and simplify rendering rather than weakening the core simulation.
+
+Recommended but not necessary structure for the GitHub repo:
+
+```
+little-trade-winds/
+  README.md
+  AGENTS.md
+  CLAUDE.md
+  STATUS.md
+  docs/
+    vision.md
+    simulation-notes.md
+    art-direction.md
+  src/
+    simulation/
+    world/
+    ui/
+    agents/
+    systems/
+    data/
+```
+
+---
+
+## 변경 기록
+
+- 2026-12-03: 최초 기록. (원문에서 번호 매김과 따옴표 모양만 마크다운에 맞게 정리했고 내용은 그대로입니다.)
