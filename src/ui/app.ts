@@ -97,6 +97,8 @@ export class App {
   private gazetteHover = false;
   private sound = new Sound();
   private listenOpen = false;
+  /** when the player last moved the view with the wheel or keys (ms) */
+  private inputAt = 0;
 
   constructor(root: HTMLElement, host: AppHost) {
     this.root = root;
@@ -125,7 +127,7 @@ export class App {
     const s = this.host.settings;
     const pv = this.sound.getPreview();
     this.root.innerHTML = `
-    <div class="ltw-ui ${this.introOpen ? 'intro-on' : ''}">
+    <div class="ltw-ui ${this.introOpen ? 'intro-on' : ''} ${s.quality === 'low' ? 'q-low' : ''}">
       <div class="vignette"></div>
       <header class="topbar">
         <div class="brand panel">
@@ -242,6 +244,9 @@ export class App {
     this.root.addEventListener('mouseenter', (e) => { if ((e.target as HTMLElement).classList?.contains('gazette')) this.gazetteHover = true; }, true);
     this.root.addEventListener('mouseleave', (e) => { if ((e.target as HTMLElement).classList?.contains('gazette')) this.gazetteHover = false; }, true);
     window.addEventListener('keydown', (e) => this.onKey(e));
+    const touch = () => (this.inputAt = performance.now());
+    window.addEventListener('wheel', touch, { passive: true });
+    window.addEventListener('keydown', (e) => { if ('wasdqeWASDQE'.includes(e.key) || e.key.startsWith('Arrow')) touch(); });
   }
 
   private onKey(e: KeyboardEvent) {
@@ -335,6 +340,7 @@ export class App {
   }
   private toggleAlmanac() {
     this.almOpen = !this.almOpen;
+    if (!this.almOpen) this.last.almShown = '';
     this.el.almanac.classList.toggle('open', this.almOpen);
     if (this.almOpen) this.renderAlmanac(true);
   }
@@ -593,23 +599,35 @@ export class App {
     this.timers.banner = 6.5;
   }
 
-  private renderInspector(force = false) {
-    if (!this.sel) return;
-    if (!force && this.pointerDown) return;
+  /** returns true when it did real work this frame */
+  private renderInspector(force = false): boolean {
+    if (!this.sel) return false;
+    if (!force && this.pointerDown) return false;
+    // nothing moves while the world is paused: no need to rebuild the same panel
+    const stamp = `${this.w.t}|${this.sel.kind}:${this.sel.id}|${this.following}|${getLang()}|${this.w.player.favor}`;
+    if (!force && this.last.inspStamp === stamp) return false;
+    this.last.inspStamp = stamp;
     const body = this.el.inspBody;
     const top = body.scrollTop;
     const html = inspectorHtml(this.w, this.sel, this.following === this.sel.id);
-    if (!html) { this.select(null); return; }
+    if (!html) { this.select(null); return true; }
     if (this.set('insp', body, html)) body.scrollTop = top;
+    return true;
   }
 
   private renderAlmanac(force = false) {
     if (!this.almOpen) return;
     if (!force && this.pointerDown) return;
+    const stamp = `${this.w.t}|${this.almTab}|${this.sel ? this.sel.kind + ':' + this.sel.id : ''}|${getLang()}`;
+    if (!force && this.last.almStamp === stamp) return;
+    this.last.almStamp = stamp;
     const body = this.el.almBody;
     const top = body.scrollTop;
     this.el.almanac.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.tab === this.almTab));
-    if (this.set('alm', body, `<div class="alm-tab alm-${this.almTab}">${almanacHtml(this.w, this.almTab, this.sel, this.almFilter)}</div>`)) body.scrollTop = top;
+    // the page slides in only when it is opened or the tab changes, not on every refresh
+    const enter = this.last.almShown !== this.almTab;
+    this.last.almShown = this.almTab;
+    if (this.set('alm', body, `<div class="alm-tab alm-${this.almTab}${enter ? ' enter' : ''}">${almanacHtml(this.w, this.almTab, this.sel, this.almFilter)}</div>`)) body.scrollTop = top;
   }
 
   private renderPetitions() {
@@ -744,11 +762,18 @@ export class App {
       this.timers.gazette -= dt;
       if (this.timers.gazette <= 0) this.el.gazette.classList.remove('open');
     }
-    if ((this.timers.insp -= dt) <= 0) {
+    // The big panels are rebuilt a couple of times a second, never both in one frame,
+    // and not while the player is moving the view (wheel / keys): a panel that is a
+    // quarter of a second late is invisible, a dropped frame while panning is not.
+    this.timers.insp -= dt;
+    this.timers.alm -= dt;
+    const moving = performance.now() - this.inputAt < 220;
+    let heavy = false;
+    if (this.timers.insp <= 0 && (!moving || this.timers.insp < -1)) {
       this.timers.insp = 0.4;
-      this.renderInspector();
+      heavy = this.renderInspector();
     }
-    if ((this.timers.alm -= dt) <= 0) {
+    if (!heavy && this.timers.alm <= 0 && (!moving || this.timers.alm < -1)) {
       this.timers.alm = this.almTab === 'glance' ? 0.6 : 1;
       this.renderAlmanac();
     }

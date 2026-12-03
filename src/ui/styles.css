@@ -363,7 +363,8 @@ b.rel1, b.rel2 { color: var(--good); }
 .tab:hover { color: var(--cream); }
 .tab.on { color: var(--gold-hi); border-bottom-color: var(--gold); }
 .alm-body { flex: 1; overflow-y: auto; padding: 16px 18px 22px; }
-.alm-tab { animation: fadein 0.35s var(--ease); display: flex; flex-direction: column; gap: 14px; }
+.alm-tab.enter { animation: fadein 0.35s var(--ease); }
+.alm-tab { display: flex; flex-direction: column; gap: 14px; }
 @keyframes fadein { from { opacity: 0; transform: translateY(6px); } }
 .card { background: rgba(255, 255, 255, 0.025); border: 1px solid var(--line-soft); border-radius: 12px; padding: 14px 16px; min-width: 0; }
 .card h3 { font-family: var(--ltw-font-display); font-size: 16.5px; color: var(--gold); margin-bottom: 8px; font-weight: 700; }
@@ -567,3 +568,8 @@ b.rel1, b.rel2 { color: var(--good); }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01s !important; transition-duration: 0.01s !important; }
 }
+
+/* "Light" graphics: no live blur behind the panels (it is redrawn every frame over the 3D view and is costly on weak graphics chips) */
+.q-low .panel { backdrop-filter: none; -webkit-backdrop-filter: none; background: linear-gradient(180deg, rgba(20, 34, 54, 0.95), rgba(11, 21, 36, 0.95)); }
+.q-low .tgl { backdrop-filter: none; background: rgba(11, 21, 36, 0.88); }
+.q-low .overlay.menu { backdrop-filter: none; }

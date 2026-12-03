@@ -162,6 +162,8 @@ async function boot() {
   let last = performance.now();
   let simErrors = 0;
   let savedDay = Math.floor(world.t / 24);
+  let lastSave = performance.now();
+  let savePending = false;
   const frame = (now: number) => {
     const realDt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
@@ -177,7 +179,8 @@ async function boot() {
         if (simErrors++ < 5) console.error('simulation step failed', err);
       }
     }
-    if (renderer) {
+    // a minimised window keeps living (the sea goes on) but nothing is drawn
+    if (renderer && !document.hidden) {
       try {
         renderer.frame(world, realDt, scale);
       } catch (err) {
@@ -195,10 +198,21 @@ async function boot() {
     } catch (err) {
       if (simErrors++ < 5) console.error('interface update failed', err);
     }
+    // Autosave when the day turns, but not more often than every 25 seconds of real time
+    // (at the fastest speed a day is 2.5 seconds, and writing the save takes a moment),
+    // and wait for a quiet moment between frames to do it.
     const day = Math.floor(world.t / 24);
-    if (day !== savedDay) {
+    if (day !== savedDay && now - lastSave > 25000 && !savePending) {
       savedDay = day;
-      saveWorld();
+      savePending = true;
+      const run = () => {
+        savePending = false;
+        lastSave = performance.now();
+        if (!discardOnExit) saveWorld();
+      };
+      const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+      if (idle) idle(run, { timeout: 1500 });
+      else setTimeout(run, 0);
     }
     requestAnimationFrame(frame);
   };

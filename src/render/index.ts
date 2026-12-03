@@ -3,6 +3,7 @@
 // Reads a `World` every frame and draws the Lantern Reach. Never mutates the
 // simulation (apart from draining the transient `world.fx` queue).
 // ---------------------------------------------------------------------------
+import { ResGovernor } from './governor';
 import * as THREE from 'three';
 import { FACTION, PORT, PORTS, WATER, waterAt } from '../sim/data';
 import type { Selection, Ship, Vec2, World } from '../sim/types';
@@ -37,7 +38,7 @@ export interface RendererOptions {
   /** small name tag over the selected / hovered ship (default true) */
   shipLabels?: boolean;
 }
-export interface RenderStats { calls: number; triangles: number; points: number; lines: number; geometries: number; textures: number; pixelRatio: number }
+export interface RenderStats { calls: number; triangles: number; points: number; lines: number; geometries: number; textures: number; pixelRatio: number; /** 1 = full sharpness; lower while the renderer is keeping pace on a slow machine */ resScale?: number }
 export interface WorldRenderer {
   /** call once per animation frame; `world` may be a different object than last time (load / new game) */
   frame(world: World, realDt: number, timeScale: number): void;
@@ -56,6 +57,8 @@ export interface WorldRenderer {
   stats(): RenderStats;
   /** where the camera is looking and from how far */
   view(): { x: number; y: number; dist: number };
+  /** the frame-rate keeper (exposed for checks) */
+  governor: ResGovernor;
 }
 
 const QUALITY: Record<Quality, { pr: number; detail: number; particles: number; pscale: number }> = {
@@ -263,11 +266,15 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     return a === b || (!!a && !!b && a.kind === b.kind && a.id === b.id);
   }
 
+  // --- keeping pace ------------------------------------------------------------
+  // draws at a slightly lower resolution when frames run long (see governor.ts)
+  const governor = new ResGovernor();
+
   // --- layout ------------------------------------------------------------------
   function resize() {
     cssW = Math.max(1, container.clientWidth);
     cssH = Math.max(1, container.clientHeight);
-    pixelRatio = Math.min(window.devicePixelRatio || 1, QUALITY[quality].pr);
+    pixelRatio = Math.min(window.devicePixelRatio || 1, QUALITY[quality].pr) * governor.scale;
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(cssW, cssH, false);
     stage.post.setSize(cssW, cssH, pixelRatio);
@@ -280,6 +287,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   // --- frame -------------------------------------------------------------------
   function frame(w: World, realDt: number, timeScale: number) {
     if (disposed) return;
+    if (governor.frame(performance.now(), typeof document !== 'undefined' && document.hidden)) resize();
     const dt = clamp(realDt, 0, 0.1);
     if (w !== world) {
       world = w;
@@ -430,7 +438,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     const warm = smooth(0.45, 0.0, Math.abs(env.sunH - 0.12));
     stage.post.render(dt, env.night, warm, env.time);
     const r = renderer.info.render;
-    lastStats = { calls: r.calls, triangles: r.triangles, points: r.points, lines: r.lines, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, pixelRatio };
+    lastStats = { calls: r.calls, triangles: r.triangles, points: r.points, lines: r.lines, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, pixelRatio, resScale: governor.scale };
   }
 
   function stormAt(x: number, z: number): number {
@@ -505,6 +513,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     setQuality(q) {
       if (q === quality || disposed) return;
       quality = q;
+      governor.reset();
       stage.dispose();
       labels.dispose();
       stage = new Stage(renderer, rig.camera, quality);
@@ -525,5 +534,6 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     },
     stats: () => lastStats,
     view: () => ({ x: rig.tx, y: rig.tz, dist: rig.dist }),
+    governor,
   };
 }
