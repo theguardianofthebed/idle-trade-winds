@@ -684,12 +684,13 @@ class Town {
     this.s.light(px, py + 3, pz, rgb('#c8f4ff'), 5, 0.4, 0.5);
     // the cloud the old wind sleeps in
     const Hh = this.sh.def.height;
-    for (let i = 0; i < 11; i++) {
-      const a = (i / 11) * TAU + 0.3;
-      const rr = this.R * (0.34 + 0.16 * this.rnd());
-      this.s.puff(px + Math.cos(a) * rr, Hh * (0.38 + 0.3 * this.rnd()), pz + Math.sin(a) * rr, this.R * (0.42 + this.rnd() * 0.25), 0.3 + this.rnd() * 0.14);
+    const kx = this.sh.peakX, kz = this.sh.peakZ;
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * TAU + 0.3;
+      const rr = this.R * (0.2 + 0.16 * this.rnd());
+      this.s.puff(kx + Math.cos(a) * rr, Hh * (0.5 + 0.3 * this.rnd()), kz + Math.sin(a) * rr, this.R * (0.3 + this.rnd() * 0.16), 0.22 + this.rnd() * 0.12);
     }
-    this.s.puff(px, Hh * 0.95, pz, this.R * 0.5, 0.3);
+    this.s.puff(kx, Hh * 0.98, kz, this.R * 0.36, 0.26);
     this.fireflies(18, 34, rgb('#d8fff0'));
     return 19;
   }

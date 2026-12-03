@@ -118,7 +118,7 @@ void main() {
   vec2 q = gl_PointCoord - 0.5;
   float r = length(q) * 2.0;
   float soft = smoothstep(1.0, 0.0, r);
-  float a = mix(soft * soft, exp(-r * r * 4.0) + smoothstep(0.35, 0.0, r) * 0.8, vAdd) * vCol.a;
+  float a = mix(soft * soft, (exp(-r * r * 4.0) + smoothstep(0.35, 0.0, r) * 0.8) * smoothstep(1.0, 0.7, r), vAdd) * vCol.a;
   gl_FragColor = vec4(vCol.rgb * a, a * (1.0 - vAdd));
 }
 `;

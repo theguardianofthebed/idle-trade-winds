@@ -190,7 +190,7 @@ export class Winds {
 
   constructor(quality: 'low' | 'medium' | 'high') {
     this.maxLanes = quality === 'low' ? 12 : quality === 'medium' ? 22 : 30;
-    this.maxWisps = quality === 'low' ? 30 : quality === 'medium' ? 64 : 96;
+    this.maxWisps = quality === 'low' ? 36 : quality === 'medium' ? 90 : 130;
     this.trails = new Ribbon(9000, 15, 0.22, 1.0, 8);
     this.wisps = new Ribbon(this.maxWisps * (SEG + 1) * 2 + 8, 0, 0, 1.25, 9);
     this.route = new Ribbon(600, 9, 0.9, 1.5, 10);
@@ -218,7 +218,7 @@ export class Winds {
       lane.seen = true;
       lane.goal = clamp(0.3 + st.trips / 4.5, 0.3, 1);
       lane.raid = clamp(st.raids / Math.max(0.4, st.trips) * 1.6);
-      lane.want = clamp(Math.round(st.trips * 0.9 + 0.4), 1, 4);
+      lane.want = clamp(Math.round(st.trips * 1.3 + 1), 2, 6);
       const gc = st.topGood ? rgb(GOOD[st.topGood].color) : ([1, 1, 1] as RGB);
       // mostly moon-white, a breath of the cargo's colour
       lane.color = [0.62 + gc[0] * 0.5, 0.74 + gc[1] * 0.5, 0.78 + gc[2] * 0.5];
@@ -232,7 +232,7 @@ export class Winds {
     for (const lane of this.lanes.values()) {
       if (lane.strength < 0.02 || !r.room(lane.n)) continue;
       r.startStrip();
-      const a = 0.2 * lane.strength * this.visible;
+      const a = 0.3 * lane.strength * this.visible;
       const rr = lane.color[0] * (1 + lane.raid * 0.9), gg = lane.color[1] * (1 - lane.raid * 0.5), bb = lane.color[2] * (1 - lane.raid * 0.6);
       for (let i = 0; i < lane.n; i++) {
         const i0 = Math.max(0, i - 1), i1 = Math.min(lane.n - 1, i + 1);
@@ -298,7 +298,7 @@ export class Winds {
             const y = 2.2 + Math.sin(d * 0.06 + wp.phase) * 0.9;
             const inside = d > 0 && d < lane.len ? Math.min(1, d / 30, (lane.len - d) / 30) : 0;
             const shape = Math.pow(1 - u, 1.6) * Math.min(1, u * 9);
-            w.point(x, y, z, tx, tz, d, 0.2 + 1.0 * Math.sin(Math.min(1, u * 3.2) * Math.PI * 0.5) * (1 - u * 0.75), cr * 1.5, cg * 1.5, cb * 1.5, alpha * shape * inside);
+            w.point(x, y, z, tx, tz, d, 0.25 + 1.5 * Math.sin(Math.min(1, u * 3.2) * Math.PI * 0.5) * (1 - u * 0.75), cr * 1.5, cg * 1.5, cb * 1.5, alpha * shape * inside);
           }
         }
       }
@@ -320,7 +320,7 @@ export class Winds {
         tx /= tl; tz /= tl;
         if (i > 0) along += Math.hypot(selRoute.pts[i * 2] - selRoute.pts[i * 2 - 2], selRoute.pts[i * 2 + 1] - selRoute.pts[i * 2 - 1]);
         const fadeIn = Math.min(1, along / 14);
-        r.point(selRoute.pts[i * 2], 1.6, selRoute.pts[i * 2 + 1], tx, tz, along, 0.75, 1.9, 1.6, 1.0, 0.95 * fadeIn);
+        r.point(selRoute.pts[i * 2], 1.6, selRoute.pts[i * 2 + 1], tx, tz, along, 0.75, 1.3, 1.02, 0.5, 0.95 * fadeIn);
       }
       r.end();
     } else r.mesh.visible = false;

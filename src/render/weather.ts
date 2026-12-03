@@ -14,12 +14,14 @@ attribute vec4 iCol;    // darkness, alpha, seed, aspect
 varying vec2 vUv;
 varying vec4 vCol;
 varying vec3 vWorld;
+varying float vY;
 void main() {
   vec4 mv = viewMatrix * vec4(iPos.xyz, 1.0);
   mv.xy += position.xy * iPos.w * vec2(1.0, iCol.w);
   vUv = position.xy;
   vCol = iCol;
   vWorld = iPos.xyz;
+  vY = iPos.y + position.y * iPos.w * iCol.w * viewMatrix[1][1];
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -28,6 +30,7 @@ precision highp float;
 varying vec2 vUv;
 varying vec4 vCol;
 varying vec3 vWorld;
+varying float vY;
 uniform sampler2D uNoise;
 uniform vec3 uLit;
 uniform vec3 uShade;
@@ -46,11 +49,13 @@ void main() {
   float l = dot(N, uSunView) * 0.5 + 0.5;
   l = l * 0.75 + n * 0.3;
   vec3 col = mix(uShade, uLit, smoothstep(0.25, 0.95, l));
-  col *= 1.0 - vCol.x * 0.62;
-  col = mix(col, uFogCol, 0.12);
+  // storm bellies sink toward a bruised slate, keeping a pale lit crown
+  vec3 slate = (uShade * 0.2 + vec3(0.016, 0.02, 0.04)) * (0.65 + 0.9 * smoothstep(0.4, 1.0, l));
+  col = mix(col, slate, vCol.x);
+  col = mix(col, uFogCol, 0.1 * (1.0 - vCol.x));
   float fl = uFlash.w * smoothstep(uFlash.z * 1.2, 0.0, length(vWorld.xz - uFlash.xy));
   col += vec3(0.8, 0.86, 1.0) * fl * 1.6 * (0.4 + n);
-  float a = mask * vCol.y;
+  float a = mask * vCol.y * smoothstep(1.0, 0.82, r) * smoothstep(-1.0, 6.0, vY);
   gl_FragColor = vec4(col * a, a);
 }
 `;
@@ -252,7 +257,7 @@ export class Weather {
       if (age <= 0) continue;
       const fog = cell.kind === 'fog';
       const storm = cell.kind === 'storm';
-      const count = fog ? Math.round(this.perCell * 0.6) : this.perCell;
+      const count = fog ? Math.round(this.perCell * 0.85) : this.perCell;
       const R = cell.radius;
       for (let i = 0; i < count; i++) {
         // stable per-puff pseudo-randoms
@@ -265,13 +270,13 @@ export class Weather {
         const breathe = 0.85 + 0.15 * Math.sin(env.time * 0.12 + h3 * 20);
         const x = cell.pos.x + Math.cos(a) * rr, z = cell.pos.y + Math.sin(a) * rr;
         if (fog) {
-          put(x, 5 + h3 * 16, z, (46 + h1 * 50) * breathe, 0, (0.2 + 0.26 * edge) * cell.intensity * age, h1 + h2, 0.42);
+          put(x, 9 + h3 * 16, z, (46 + h1 * 50) * breathe, 0, (0.3 + 0.34 * edge) * cell.intensity * age, h1 + h2, 0.42);
         } else {
           const tall = storm ? 1 : 0.6;
           const y = 118 + h3 * 46 * tall + edge * 26 * tall;
           const size = (54 + h1 * 56 + edge * 32) * (storm ? 1.12 : 1) * breathe;
-          const alpha = (storm ? 0.78 : 0.54) * (0.4 + 0.6 * smoothstep(0, 0.35, edge)) * (0.45 + 0.55 * cell.intensity) * age;
-          put(x, y, z, size, storm ? 0.55 + 0.3 * edge * cell.intensity : 0.12 + 0.12 * edge, alpha, h1 + h2, 0.62);
+          const alpha = (storm ? 0.86 : 0.54) * (0.4 + 0.6 * smoothstep(0, 0.35, edge)) * (0.45 + 0.55 * cell.intensity) * age;
+          put(x, y, z, size, storm ? clamp(0.62 + 0.4 * edge * (0.5 + 0.5 * cell.intensity) + (h3 - 0.5) * 0.24) : 0.1 + 0.12 * edge, alpha, h1 + h2, 0.62);
         }
       }
     }

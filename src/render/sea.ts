@@ -120,15 +120,15 @@ void main() {
   float lvl = log2(max(dist, 70.0) / 110.0);
   float l0 = floor(lvl);
   float lf = lvl - l0;
-  float s0 = 0.2 * exp2(-l0);
+  float s0 = 0.52 * exp2(-l0);
   vec2 drift = vec2(t * 0.013, t * 0.005);
   vec2 warp = (nA.rg - 0.5) * 0.35;
   vec2 spr = vec2(sp.x * 0.83 - sp.y * 0.56, sp.x * 0.56 + sp.y * 0.83) * 1.37;
   float da = texture2D(uNoise, sp * s0 + drift + warp).r * texture2D(uNoise, spr * s0 - drift + 0.37).g;
   float db = texture2D(uNoise, sp * s0 * 0.5 + drift + warp).r * texture2D(uNoise, spr * s0 * 0.5 - drift + 0.37).g;
-  float dash = smoothstep(0.47, 0.54, mix(da, db, lf) + 0.13 * pathMask);
+  float dash = smoothstep(0.485, 0.545, mix(da, db, lf) + 0.12 * pathMask) * (0.35 + 0.65 * smoothstep(0.35, 0.6, nA.b));
   float clearSky = (1.0 - uOvercast * 0.65) * (1.0 - storm * 0.8);
-  col += uSunCol * (pathMask * 0.07 + dash * (0.012 + pathMask * 0.8) + pow(nhs, 260.0) * 0.2) * clearSky;
+  col += uSunCol * (pathMask * 0.07 + dash * (0.004 + pathMask * 0.8) + pow(nhs, 260.0) * 0.2) * clearSky;
 
   // sparse twinkling glints
   vec2 gcell = floor(p / 5.0);
@@ -147,12 +147,17 @@ void main() {
   float lapPhase = shoreU * 0.42 + t * 0.75 + (nB.g - 0.5) * 5.0;
   float lap = smoothstep(0.72, 0.98, sin(lapPhase)) * smoothstep(24.0, 3.0, shoreU) * smoothstep(0.25, 0.6, fn + 0.12);
   float lap2 = smoothstep(0.86, 1.0, sin(lapPhase * 0.53 + 1.7)) * smoothstep(40.0, 8.0, shoreU) * 0.45 * smoothstep(0.35, 0.7, fn);
-  float caps = smoothstep(0.80 - storm * 0.3 - uWind.z * 0.07, 0.95 - storm * 0.25, nC.r * 0.55 + nB.b * 0.45 + (nA.r - 0.5) * 0.25) * (0.1 + storm * 0.8 + uWind.z * 0.14) * nearK;
+// whitecaps: short crests lying across the wind
+  vec2 cp = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x)) * 0.3) * 0.105 - vec2(t * 0.09, 0.0);
+  float capN = texture2D(uNoise, cp).r * 0.6 + texture2D(uNoise, cp * 2.3 + 0.41).g * 0.4 + (nB.b - 0.5) * 0.2;
+  // they gather in loose drifts rather than peppering the whole sea
+  float drift2 = smoothstep(0.38, 0.62, nA.g) * 0.75 + 0.25;
+  float caps = smoothstep(0.76 - storm * 0.16 - uWind.z * 0.03, 0.82 - storm * 0.15, capN) * (0.04 + storm * 0.6 + uWind.z * 0.24) * mix(drift2, 1.0, storm) * nearK;
   float foam = clamp(edge * 0.95 + lap * 0.8 + lap2 + caps, 0.0, 1.0);
   col = mix(col, foamCol, foam);
 
   // --- weather: storms darken and green the water, rain greys it, fog whitens
-  col = mix(col, col * vec3(0.42, 0.52, 0.56) + vec3(0.0, 0.012, 0.016), storm * 0.75);
+  col = mix(col, col * vec3(0.3, 0.4, 0.46) + vec3(0.0, 0.012, 0.018), storm * 0.9);
   col = mix(col, dot(col, vec3(0.33)) * vec3(0.9, 0.98, 1.05), rain * 0.4);
   col = mix(col, uFogCol * 0.95 + 0.03, fogw * 0.38);
   // lightning flash
@@ -169,11 +174,11 @@ void main() {
     float dz = ov.r;
     float smoke = 0.55 + 0.45 * texture2D(uNoise, p * 0.003 + vec2(t * 0.006, -t * 0.004)).g;
     float pulse = 0.9 + 0.1 * sin(t * 1.3 + p.x * 0.01);
-    vec3 ember = mix(vec3(0.9, 0.42, 0.16), vec3(0.95, 0.12, 0.1), smoothstep(0.35, 0.9, dz));
-    float a = smoothstep(0.04, 0.85, dz) * smoke * pulse * uDanger * land;
+    vec3 ember = mix(vec3(0.9, 0.42, 0.16), vec3(0.95, 0.12, 0.1), smoothstep(0.45, 0.95, dz));
+    float a = smoothstep(0.12, 0.8, dz) * smoke * pulse * uDanger * land;
     col = mix(col, col * 0.55 + ember * (0.5 + uNight * 0.2), a * 0.62);
     // faint safe-water tint so the overlay reads as a map
-    col = mix(col, col * vec3(0.9, 1.06, 1.1), (1.0 - smoothstep(0.0, 0.2, dz)) * uDanger * 0.25);
+    col = mix(col, col * vec3(0.9, 1.06, 1.1), (1.0 - smoothstep(0.1, 0.3, dz)) * uDanger * 0.25);
   }
   if (ov.g > 0.01) {
     // fair wind: bright streaks running down-wind
@@ -298,7 +303,7 @@ export class Sea {
     for (let i = 0; i < n; i++) {
       const w = world.waters[WATERS[i].id];
       if (!w) continue;
-      vals[i * 4] = Math.min(1, w.danger);
+      vals[i * 4] = Math.min(1, Math.pow(Math.max(0, w.danger), 0.6) * 1.1);
       vals[i * 4 + 1] = w.fairWindUntil > world.t ? 1 : 0;
       vals[i * 4 + 2] = w.illWindUntil > world.t ? 1 : 0;
       vals[i * 4 + 3] = w.wardUntil > world.t ? 1 : 0;

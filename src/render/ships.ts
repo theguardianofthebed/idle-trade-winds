@@ -251,7 +251,7 @@ void main() {
     float n2 = texture2D(uNoise, vec2(along * 0.09 - uTime * 0.4, side * 0.16 + vB.z * 2.0)).g;
     float uu = max(u, 0.0);
     float spread = (0.1 + 0.8 * sqrt(uu)) * vB.y;
-    float arm = smoothstep(1.6, 0.0, abs(abs(side) - spread)) * smoothstep(0.0, 0.05, uu);
+    float arm = smoothstep(0.9 + vB.y * 0.16, 0.0, abs(abs(side) - spread)) * smoothstep(0.0, 0.05, uu);
     float inner = smoothstep(spread, spread * 0.2, abs(side)) * exp(-uu * 4.0);
     float fade = (1.0 - uu) * (1.0 - uu);
     foam = (arm * (0.4 + 0.6 * smoothstep(0.35, 0.65, n)) * 0.75 + inner * smoothstep(0.3, 0.7, n2) * 0.9) * fade * vB.x;
@@ -461,7 +461,7 @@ export class Ships {
       if (wn < MAX_WAKES && v.sink < 0.3) {
         const wk = v.wakeK * (1 - Math.max(0, v.sink) * 3);
         const o = wn * 4;
-        this.wakeA[o] = v.x; this.wakeA[o + 1] = v.z; this.wakeA[o + 2] = v.heading; this.wakeA[o + 3] = (16 + 44 * wk) * scale;
+        this.wakeA[o] = v.x; this.wakeA[o + 1] = v.z; this.wakeA[o + 2] = v.heading; this.wakeA[o + 3] = (16 + 44 * wk) * Math.sqrt(scale);
         this.wakeB[o] = Math.min(1, wk * 1.3); this.wakeB[o + 1] = (5 + 5 * wk) * scale; this.wakeB[o + 2] = v.phase; this.wakeB[o + 3] = v.info.len * 0.5 * scale;
         wn++;
       }

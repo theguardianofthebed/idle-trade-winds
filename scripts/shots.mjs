@@ -24,6 +24,7 @@ for (const job of jobs) {
   const hud = await page.evaluate(() => document.getElementById('hud')?.textContent ?? '');
   const stats = await page.evaluate(() => { try { return JSON.stringify(window.__ltw.renderer.stats()); } catch (e) { return String(e); } });
   console.log(`${job.name}: ${hud} ${stats}`);
+  if (process.env.EVAL) console.log('   eval:', await page.evaluate(process.env.EVAL));
   for (const e of [...new Set(errors)].slice(0, 12)) console.log('   ', e);
   await page.close();
 }

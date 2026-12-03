@@ -7,7 +7,7 @@ import { daylight, hourOf } from '../sim/chronicle';
 import type { World } from '../sim/types';
 import { clamp, lerp, smooth } from './util';
 
-export const MAX_CELLS = 6;
+export const MAX_CELLS = 8;
 
 interface Key {
   h: number;

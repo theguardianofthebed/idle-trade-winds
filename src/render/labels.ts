@@ -126,7 +126,7 @@ export class Labels {
       const show = this.showWaters || id === this.selectedWater;
       if (show) {
         const d = world.waters[id]?.danger ?? 0;
-        it.bar.style.transform = `scaleX(${clamp(d).toFixed(2)})`;
+        it.bar.style.transform = `scaleX(${clamp(Math.pow(Math.max(0, d), 0.6) * 1.1).toFixed(2)})`;
       }
       this.place(it, camera, w, h, show, 0);
     }
