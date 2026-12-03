@@ -438,6 +438,35 @@ little-trade-winds/
 
 ---
 
+## Part C — 소유자 추가 지시, 2026-12-03 세션 1 끝 (원문)
+
+다음 세션이 할 일과 추구할 방향입니다. 풀어 쓴 설명은 [`next-direction.md`](next-direction.md) 에 있습니다.
+
+> 다음 세션 재개할 때 작업할 거리 및 추구 방향성 (내가 희망사항 없어도 improvement 진행할 수 있도록) 제시해줄게. 물리적 구현을 위한 spec은 그 다음 세션에게 넘겨주고 지금 당장 너는 컨셉 및 방향성을 그 다음 세션이 이해하고 진행할수 있도록 어딘가 기록해둬주면 돼.
+>
+> 다음 작업할 땐 우선 Windows 실행 exe로 만들면 좋을 것 같아. 패키지로 다운로드 받을수 있도록 하고 릴리즈로든 뭐로든.
+>
+> 그리고 효과음 및 음악 제작도 해보도록 하자. 음악 경우에는 대항해시대 V - A Port Town, 니어오토마타 중 평화로운 브금 오마주하되(저작권은 어기지 않도록 주의.) 살짝 평화로운/항해중인 분위기가 나면 좋겠어. 다만 너무 Sea shanwty 분위기만 아니면 돼. 마치 미지의 모험을 떠나는 듯한. 그리고 여건이 된다면 계절별 음악을, 같은 주력 멜로디/곡의 흐름은 유지하되 곡의 주 연주 악기 및 분위기 및 살짝의 파트 변형 등등이 있었으면 해. 즉 계절별 음악을 만들면 되는데 결국 화창한 날씨의 메인 테마에 다른 날씨 음악은 그 메인테마의 바리에이션일거야 결국.
+>
+> 그리고 뭔가 효과음 경우 돈 벌때 동전 찰랑거리는 소리든... 바다소리든... 날씨에 의한 소리든 뭐든 좋을듯해. 너무 과하지만 않으몀 돼 + 소리 중첩으로 인한 소리 깨짐 없도록.
+>
+> 그리고 인 게임 렉 방지하도록 최적화가 가능하다면 (다만 유저가 알아채지 못하는 선으로, 예를들어 유저가 확 돌려보는데 그래픽이 안 준비되어있으면 그건 난감함) 최적화도 진행해줘.
+>
+> 그 외에는,
+>
+> Continue autonomous implementation, simulation improvements, visual polish, testing. Improve the game in the way yourself autonomously where it doesn't overburden users, doesn't lag too much, have better graphics (get progressively closer to a little more detailed graphic, reference(don't copy) the style of Atherys Ascended) User should be interested by the progressive contents + randomness + discovering some kind of rule/pattern and use that to manipulate scenarios happening + each 선원단/해적단 or village or city becoming bigger or upgrading as time passes  + adding new islands + adjusting balance so the simulator doesn't stop forever from certain point
+>
+> 혹시 음악 및 효과음 제작 경우 클로드 에이전트가 할 수 없는거라면 이야기해주고 그건 기록해두지 말아줘.
+
+세션 1의 답: 음악과 효과음은 Claude 가 코드로 만들 수 있다고 판단해 기록했습니다.
+다만 만든 소리를 직접 들어 볼 수는 없어서, 듣기 좋은지는 소유자가 들어 보고 판단해야 합니다.
+
+**이 지시로 달라진 규칙:** "공개 배포 금지"는 그대로지만, 이 저장소에 Windows 실행 파일을 올려
+내려받게 하는 것(GitHub Release 등)은 소유자가 직접 허락했습니다.
+
+---
+
 ## 변경 기록
 
+- 2026-12-03: Part C 추가(세션 1 끝에 받은 다음 방향 지시).
 - 2026-12-03: 최초 기록. (원문에서 번호 매김과 따옴표 모양만 마크다운에 맞게 정리했고 내용은 그대로입니다.)
