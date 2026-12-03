@@ -143,7 +143,7 @@ export function seaBrief(w: World): string {
   }
   const unrestN = w.incidents.filter((i) => i.kind === 'unrest').length;
   const maxDanger = Math.max(...WATERS.map((x) => w.waters[x.id].danger));
-  const score = unrestN * 2 + troubles.length + (lean ? 2 : 0) + (maxDanger > 0.6 ? 2 : maxDanger > 0.35 ? 1 : 0);
+  const score = unrestN * 2 + troubles.length + (lean ? 2 : 0) + Math.max(0, dangerLevel(maxDanger) - 1);
   const mood = score >= 5 ? 'troubled' : score >= 2 ? 'uneasy' : 'calm';
   add(ICON.wind ?? '', t('brief.mood.' + mood), mood === 'troubled' ? 'bad' : mood === 'uneasy' ? 'warn' : 'good');
 
