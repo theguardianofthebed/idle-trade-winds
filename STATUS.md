@@ -4,7 +4,9 @@ _마지막 갱신: 2026-12-03 (세션 2)_
 
 - **작업 브랜치:** `claude/little-trade-winds`. `main` 은 없습니다(소유자 지시: main 병합 금지). 공개 배포도 하지 않았습니다.
   - 예약 실행 세션은 시스템이 정해 준 임시 브랜치(`claude/fervent-ramanujan-…` 같은 이름)에도 같은 커밋을 올립니다. 내용은 작업 브랜치와 같으니 무시하거나 지워도 됩니다.
-- **Windows 실행 파일:** 저장소의 [Releases](https://github.com/theguardianofthebed/little-trade-wind/releases) 에 있습니다(비공개 저장소라 권한이 있는 사람만 받을 수 있음).
+- **Windows 실행 파일:** 저장소의 [Releases](https://github.com/theguardianofthebed/little-trade-wind/releases) 에 있습니다(비공개 저장소라 권한이 있는 사람만 받을 수 있음). **최신은 v0.3.0** (2026-12-03).
+  - v0.1.0 = 세션 1 끝의 게임 · v0.2.0 = 음악·효과음·렉 줄이기 · v0.3.0 = 커 가는 항구(등급·공방·선단)
+  - 세션 2에서 Windows 빌드를 3번 돌렸습니다(무료 사용량 약 36분 차감, 월 2,000분 중). 돈이 드는 것은 쓰지 않았습니다.
   `package.json` 의 `version` 을 올려 작업 브랜치에 푸시하면 GitHub Actions 가 새 버전을 빌드해 올립니다(Windows 빌드 1회 ≈ 무료 사용량 12분).
 - **기획 원문:** [`docs/PROJECT_BRIEF.md`](docs/PROJECT_BRIEF.md)
 - **작업 규칙:** [`AGENTS.md`](AGENTS.md)
@@ -136,7 +138,9 @@ npm start        # 빌드 후 데스크톱 창으로 실행
 
 ## 재개 방법 (다음 세션용)
 
+0. **먼저 소유자의 답을 찾으세요.** Issue 2(Windows 에서 켜지는가), 10(음악이 듣기 좋은가), 12(효과음), 13·1(끊김), 16(성장 속도)에 의견이 달렸으면 그것이 가장 먼저 할 일입니다.
 1. 이 파일과 `AGENTS.md`, `docs/next-direction.md`, `docs/PROJECT_BRIEF.md` 를 읽습니다.
 2. `npm install && npm run typecheck && npm test` 로 상태를 확인합니다.
 3. GitHub Issues 에서 열린 항목을 위에서부터 진행합니다.
 4. 끝날 때 이 파일의 "지금 상태 / 알려진 문제 / 다음에 할 일"을 실제와 맞게 고칩니다.
+5. 의미 있는 묶음이 끝나면 `package.json` 의 버전을 올리고 `docs/releases/v<버전>.md` 를 써서 Windows 릴리스를 올립니다(AGENTS.md 참고).
