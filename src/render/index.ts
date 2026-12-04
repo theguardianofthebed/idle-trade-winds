@@ -343,7 +343,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     stage.sea.update(env, dt);
     const ships = stage.ships;
     ships.zoomScale = 1 + 0.85 * smooth(350, 2000, rig.dist);
-    ships.update(world, env, animDt, stormAt);
+    ships.update(world, env, animDt, stormAt, dt, Math.max(0, timeScale));
     if (overlays.weather) stage.weather.update(world, env, cam, animDt);
     stage.beam?.update(env.time);
 

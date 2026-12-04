@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { FACTION, PORT } from '../sim/data';
 import type { Ship, World } from '../sim/types';
 import { FOG_GLSL, U, swell, type Env } from './env';
+import { BERTH_REACH, BERTH_SLOTS, berthPose, berthWeight, glideLimit, glideStep } from './berth';
 import { GlowPoints, premultiplied } from './points';
 import { Mesher, angDiff, clamp, hashStr, lerp, mix3, mul3, rgb, smooth, type RGB } from './util';
 
@@ -278,7 +279,6 @@ interface View {
   info: ShipGeo;
   x: number; z: number; y: number;
   heading: number;
-  dockW: number;
   slot: number;
   slotPort: string | null;
   sink: number;         // <0 not sinking, else progress 0..1
@@ -346,8 +346,8 @@ export class Ships {
   private takeSlot(portId: string, want: number): number {
     let set = this.slots.get(portId);
     if (!set) { set = new Set(); this.slots.set(portId, set); }
-    for (let k = 0; k < 16; k++) {
-      const s = (want + k) % 16;
+    for (let k = 0; k < BERTH_SLOTS; k++) {
+      const s = (want + k) % BERTH_SLOTS;
       if (!set.has(s)) { set.add(s); return s; }
     }
     return want;
@@ -366,7 +366,11 @@ export class Ships {
     for (const v of this.views.values()) if (!v.gone && v.sink < 0) fn(v.id, v.x, v.y, v.z, v.info.len * 0.5 * v.scale);
   }
 
-  update(world: World, env: Env, dt: number, stormAt: (x: number, z: number) => number) {
+  /**
+   * `dt` drives the animation (bobbing, heeling); `realDt` and `simRate` (game hours per real
+   * second) say how far a ship can really have sailed since the last frame.
+   */
+  update(world: World, env: Env, dt: number, stormAt: (x: number, z: number) => number, realDt = dt, simRate = 0.4) {
     this.frame++;
     const ships = world.ships;
     let wn = 0;
@@ -374,6 +378,7 @@ export class Ships {
     for (let i = 0; i < ships.length; i++) {
       const s = ships[i];
       let v = this.views.get(s.id);
+      const fresh = !v;
       if (!v) {
         if (!s.alive) continue;
         const info = this.geoFor(s);
@@ -384,8 +389,8 @@ export class Ships {
         const hs = hashStr(s.id);
         const baseScale = s.kind === 'merchant' ? 0.9 + (clamp(s.capacity, 36, 104) - 36) / 68 * 0.22 : 1;
         v = {
-          id: s.id, mesh, info, x: s.pos.x, z: s.pos.y, y: 0, heading: s.heading, dockW: s.state === 'docked' ? 1 : 0,
-          slot: hs % 16, slotPort: null, sink: -1, gone: false, seen: 0, phase: (hs % 1000) / 1000 * 6.28, baseScale, scale: baseScale,
+          id: s.id, mesh, info, x: s.pos.x, z: s.pos.y, y: 0, heading: s.heading,
+          slot: hs % BERTH_SLOTS, slotPort: null, sink: -1, gone: false, seen: 0, phase: (hs % 1000) / 1000 * 6.28, baseScale, scale: baseScale,
           spawn: world.t - s.bornT < 1 ? 0 : 1, roll: 0, wakeK: 0,
         };
         this.views.set(s.id, v);
@@ -394,30 +399,44 @@ export class Ships {
       if (v.gone) continue;
 
       // --- where should it appear?
+      // At sea: where the simulation says. Near the harbour it is leaving or making for: eased
+      // toward a berth of its own by its distance from the dock (see berth.ts), so that it glides
+      // in and out at sailing pace. A sinking ship stays where it went down.
       const docked = s.state === 'docked' && s.portId !== null && s.alive;
       let tx = s.pos.x, tz = s.pos.y, th = s.heading;
-      if (docked) {
-        if (v.slotPort !== s.portId) { this.freeSlot(v); v.slot = this.takeSlot(s.portId!, v.slot); v.slotPort = s.portId; }
-      } else if (v.slotPort && v.dockW < 0.02) this.freeSlot(v);
-      v.dockW += ((docked ? 1 : 0) - v.dockW) * Math.min(1, dt * 1.6);
-      if (v.dockW > 0.002 && (v.slotPort || s.portId)) {
-        const port = PORT[(v.slotPort ?? s.portId)!];
-        if (port) {
-          const fx = Math.cos(port.facing), fz = Math.sin(port.facing);
-          const k = v.slot % 8;
-          const row = v.slot >> 3;
-          const lat = (k % 2 ? 1 : -1) * (Math.floor(k / 2) + 0.5) * 9.5;
-          const out = 2 + Math.abs(lat) * 0.16 + row * 15 + (v.slot % 3) * 1.2;
-          const dx = port.dock.x + fx * out - fz * lat, dz = port.dock.y + fz * out + fx * lat;
-          const dh = port.facing + Math.PI + (lat > 0 ? -0.35 : 0.35) + ((v.slot * 37) % 10 - 5) * 0.03;
-          tx = lerp(tx, dx, v.dockW); tz = lerp(tz, dz, v.dockW);
-          th = th + angDiff(dh, th) * v.dockW;
+      let berthW = 0;
+      if (s.alive) {
+        const near = (portId: string | null) => {
+          const p = portId ? PORT[portId] : undefined;
+          return p ? Math.hypot(s.pos.x - p.dock.x, s.pos.y - p.dock.y) : Infinity;
+        };
+        let berthPort: string | null = null;
+        let d = Infinity;
+        if (docked) { berthPort = s.portId; d = 0; }
+        else if ((d = near(s.destPortId)) < BERTH_REACH) berthPort = s.destPortId; // coming in
+        else if ((d = near(v.slotPort)) < BERTH_REACH) berthPort = v.slotPort; // putting out
+        if (berthPort !== v.slotPort) {
+          this.freeSlot(v);
+          if (berthPort && PORT[berthPort]) { v.slot = this.takeSlot(berthPort, v.slot); v.slotPort = berthPort; }
         }
-      }
+        if (v.slotPort) {
+          berthW = docked ? 1 : berthWeight(d);
+          const b = berthPose(PORT[v.slotPort], v.slot);
+          tx = lerp(tx, b.x, berthW); tz = lerp(tz, b.z, berthW);
+          if (docked) th = b.heading;
+        }
+      } else { tx = v.x; tz = v.z; th = v.heading; }
+      if (fresh) { v.x = tx; v.z = tz; v.heading = th; }
       const jump = Math.hypot(tx - v.x, tz - v.z);
-      const k = jump > 160 ? 1 : Math.min(1, dt * 9);
-      v.x += (tx - v.x) * k; v.z += (tz - v.z) * k;
-      v.heading += angDiff(th, v.heading) * Math.min(1, dt * 6);
+      if (jump > 160) { v.x = tx; v.z = tz; }
+      else if (jump > 0) {
+        const g = glideStep(v.x, v.z, tx, tz, dt * 9, glideLimit(s.speed, s.baseSpeed, simRate, realDt));
+        // easing between road and berth, the bow points where the ship is actually going
+        if (!docked && berthW > 0.03 && jump > 0.6) th = Math.atan2(g.z - v.z, g.x - v.x);
+        v.x = g.x; v.z = g.z;
+      }
+      // a moored ship swings to lie along the quay unhurriedly; at sea the helm is followed closely
+      v.heading += angDiff(th, v.heading) * Math.min(1, docked ? realDt * (1.1 + 2.2 * simRate) : dt * 6);
       v.spawn = Math.min(1, v.spawn + dt * 0.7);
 
       // --- float
