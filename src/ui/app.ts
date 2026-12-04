@@ -972,6 +972,8 @@ export class App {
       if (now === 'wait' && this.fleetSeen[s.id] === 'ok' && !this.introOpen) {
         this.toast(t('own.waiting.toast', { ship: L(s.name), port: L(PORT[s.portId ?? s.homePortId].name) }), '');
         if (SPEEDS[this.speedIdx] < 24) this.sound.chime('player', 2);
+        // three days pass in seconds at the higher speeds: give the player time to answer
+        if (!this.paused && SPEEDS[this.speedIdx] > 3) { this.setSpeed(0); this.toast(t('own.slowed'), ''); }
       }
       this.fleetSeen[s.id] = now;
     }

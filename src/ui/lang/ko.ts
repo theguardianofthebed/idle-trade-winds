@@ -757,4 +757,9 @@ export const ko: Record<string, string> = {
   'save.quitting': '저장하는 중…',
   'save.quit.browser': '저장했습니다. 이제 창을 닫으셔도 됩니다.',
   'intro.saves': '다른 연대기 · 새 세계',
+  'ev.find.flotsam': '{s0}[이/가] {water}에서 떠다니는 화물을 건졌습니다 — {gold}금어치.',
+  'ev.find.bottle': '{s0}[이/가] {water}에서 병 하나를 건졌습니다. 안에는 {port}의 최근 시세표가 들어 있었습니다.',
+  'ev.find.castaway': '{s0}[이/가] {water}에서 뗏목 위의 조난자들을 구했습니다.',
+  'ev.find.whales': '고래 떼가 {water}[을/를] 건너는 {s0} 곁을 함께 헤엄쳤습니다. 선원들의 얼굴이 밝습니다.',
+  'own.slowed': '지시를 내릴 수 있게 빠르기를 ×1로 늦췄습니다.',
 };

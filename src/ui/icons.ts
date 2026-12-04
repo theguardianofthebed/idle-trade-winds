@@ -47,7 +47,9 @@ export function iconFor(type: string, tag: string): string {
   if (type.startsWith('ev.storm')) return ICON.storm;
   if (type === 'ev.festival' || type === 'ev.deed.festival') return ICON.lantern;
   if (type.startsWith('ev.warden') || type === 'ev.newCutter') return ICON.shield;
-  if (type.startsWith('ev.trade') || type === 'ev.endow') return ICON.coin;
+  if (type.startsWith('ev.trade') || type === 'ev.endow' || type === 'ev.find.flotsam') return ICON.coin;
+  if (type.startsWith('ev.find.')) return ICON.spark;
+  if (type.startsWith('ev.own.')) return ICON.ship;
   return ICON[tag] ?? ICON.world;
 }
 

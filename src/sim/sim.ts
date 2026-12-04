@@ -6,6 +6,7 @@ import { sinkShip } from './combat';
 import { dailyCrews } from './crew';
 import { FACTIONS, GOOD_IDS, PORTS, WATERS, openPorts, waterAt } from './data';
 import { dailyPort, shortageWatch, tickPort } from './economy';
+import { dailyFinds } from './finds';
 import { dailyFortune, dailyGrowth } from './growth';
 import { dailySettling } from './settle';
 import { dailyIncidents, dailyPetitions } from './incidents';
@@ -72,6 +73,7 @@ function endOfDay(w: World) {
   const st = w.stats;
   const day = dayOf(w.t) - 1;
   dailyCrews(w);
+  dailyFinds(w);
   dailyFortune(w);
   for (const p of PORTS) {
     dailyPort(w, w.ports[p.id]);

@@ -770,4 +770,9 @@ export const en: Record<string, string> = {
   'save.quitting': 'Saving…',
   'save.quit.browser': 'Saved. You can close this window now.',
   'intro.saves': 'Other chronicles · new world',
+  'ev.find.flotsam': '{s0} hauled drifting cargo out of {water}: {gold} gold’s worth.',
+  'ev.find.bottle': '{s0} fished a bottle out of {water}; inside, a fresh price list from {port}.',
+  'ev.find.castaway': '{s0} took castaways off a raft in {water}.',
+  'ev.find.whales': 'Whales kept {s0} company across {water}. The crew is in good heart.',
+  'own.slowed': 'Slowed to ×1 so you can give the order.',
 };
