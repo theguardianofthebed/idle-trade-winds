@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Little Trade Winds — 3D world renderer.
+// Idle Trade Wind — 3D world renderer.
 // Reads a `World` every frame and draws the Lantern Reach. Never mutates the
 // simulation (apart from draining the transient `world.fx` queue).
 // ---------------------------------------------------------------------------

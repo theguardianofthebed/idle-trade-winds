@@ -1,7 +1,7 @@
 // 한국어 문구. 키는 en.ts 와 같아야 합니다.
 // {x} 는 UI 가 채워 넣고, 이름 뒤의 [이/가] [을/를] [은/는] [와/과] [으로/로] 는 받침에 맞춰 자동 선택됩니다.
 export const ko: Record<string, string> = {
-  'app.title': 'Little Trade Winds',
+  'app.title': 'Idle Trade Wind',
   'app.subtitle': '작은 행운들이 오가는 살아 있는 바다',
   'app.reach': '등불 해역',
   'ui.day': '{n}일째',

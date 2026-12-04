@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Little Trade Winds — simulation types.
+// Idle Trade Wind — simulation types.
 // Everything in `World` is plain JSON so the whole world can be saved/loaded.
 // Static definitions (goods, ports, islands, factions, waters) live in ./data.
 // ---------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// The world of Little Trade Winds: the Lantern Reach.
+// The world of Idle Trade Wind: the Lantern Reach.
 // All lore lives here. Keep names consistent with docs/vision.md.
 // ---------------------------------------------------------------------------
 import type { FactionDef, GoodDef, GoodId, IslandDef, LText, PortDef, WaterDef, World } from './types';

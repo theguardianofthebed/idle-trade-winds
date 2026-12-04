@@ -68,10 +68,10 @@ jobs:
           if [ ! -f "$notes" ]; then notes="docs/releases/default.md"; fi
           ls -la release
           gh release create "v$VERSION" \
-            release/Little-Trade-Winds-Setup-*.exe \
-            release/Little-Trade-Winds-*-portable.exe \
-            release/Little-Trade-Winds-*-win-x64.zip \
+            release/Idle-Trade-Wind-Setup-*.exe \
+            release/Idle-Trade-Wind-*-portable.exe \
+            release/Idle-Trade-Wind-*-win-x64.zip \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "Little Trade Winds $VERSION (Windows)" \
+            --title "Idle Trade Wind $VERSION (Windows)" \
             --notes-file "$notes"

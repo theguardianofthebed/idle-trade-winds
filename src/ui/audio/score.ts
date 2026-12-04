@@ -1,4 +1,4 @@
-// The music of Little Trade Winds, written down as plain data.
+// The music of Idle Trade Wind, written down as plain data.
 //
 // One original theme ("Fair Wind"), a gentle barcarolle in 6/8. Everything else the
 // game plays is a variation of it: the notes are stored as scale steps rather than

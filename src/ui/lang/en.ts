@@ -2,7 +2,7 @@
 // {x} placeholders are filled by the UI; entity names become clickable links.
 export const en: Record<string, string> = {
   // --- general ui
-  'app.title': 'Little Trade Winds',
+  'app.title': 'Idle Trade Wind',
   'app.subtitle': 'A living sea of small fortunes',
   'app.reach': 'The Lantern Reach',
   'ui.day': 'Day {n}',

@@ -1,9 +1,9 @@
 {
-  "name": "little-trade-winds",
+  "name": "idle-trade-wind",
   "version": "0.5.0",
   "private": true,
   "description": "A small autonomous fantasy maritime trade & society simulation.",
-  "author": "Little Trade Winds",
+  "author": "Idle Trade Wind",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -20,7 +20,7 @@
   },
   "build": {
     "appId": "games.littletradewinds.app",
-    "productName": "Little Trade Winds",
+    "productName": "Idle Trade Wind",
     "files": [
       "dist/**/*",
       "electron/**/*"
@@ -50,7 +50,7 @@
         }
       ],
       "icon": "build/icon.png",
-      "artifactName": "Little-Trade-Winds-${version}-win-x64.${ext}"
+      "artifactName": "Idle-Trade-Wind-${version}-win-x64.${ext}"
     },
     "mac": {
       "target": [
@@ -72,17 +72,17 @@
       "ko"
     ],
     "nsis": {
-      "artifactName": "Little-Trade-Winds-Setup-${version}.${ext}",
+      "artifactName": "Idle-Trade-Wind-Setup-${version}.${ext}",
       "oneClick": true,
       "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Little Trade Winds",
-      "uninstallDisplayName": "Little Trade Winds",
+      "shortcutName": "Idle Trade Wind",
+      "uninstallDisplayName": "Idle Trade Wind",
       "runAfterFinish": true
     },
     "portable": {
-      "artifactName": "Little-Trade-Winds-${version}-portable.${ext}"
+      "artifactName": "Idle-Trade-Wind-${version}-portable.${ext}"
     }
   },
   "devDependencies": {

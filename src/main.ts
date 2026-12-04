@@ -233,5 +233,5 @@ async function boot() {
 boot().catch((err) => {
   console.error(err);
   const el = document.getElementById('app');
-  if (el) el.innerHTML = `<pre style="color:#f1e8d4;padding:24px;white-space:pre-wrap">Little Trade Winds could not start.\n\n${String(err?.stack ?? err)}</pre>`;
+  if (el) el.innerHTML = `<pre style="color:#f1e8d4;padding:24px;white-space:pre-wrap">Idle Trade Wind could not start.\n\n${String(err?.stack ?? err)}</pre>`;
 });

@@ -476,7 +476,7 @@ export class App {
     const blob = new Blob([this.host.saves.exportText()], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `little-trade-winds-day${Math.floor(this.w.t / 24) + 1}-seed${this.w.seed}.json`;
+    a.download = `idle-trade-wind-day${Math.floor(this.w.t / 24) + 1}-seed${this.w.seed}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();

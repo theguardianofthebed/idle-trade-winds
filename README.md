@@ -4,15 +4,15 @@
 > The game develops based on idle credits left for Claude that I didn't use in time.
 > The update is released only when the owner of the repository approves.
 
-# Idle Trade Wind (예전 이름: Little Trade Winds — 작은 무역풍)
+# Idle Trade Wind — 가만히 있어도 자라는 당신의 배
 
-> **이름과 방향이 바뀌는 중입니다(2026-12-04).** 새 이름은 **Idle Trade Wind** — 가만히 있어도 자라는 당신의 배.
-> 게임 안의 제목과 설치 파일 이름은 아직 예전 그대로입니다. 새 방향은 [`docs/idle-direction.md`](docs/idle-direction.md) 에 있습니다.
+> 예전 이름은 Little Trade Winds 였습니다(2026-12-04 에 바뀜). 저장소와 브랜치 이름, v0.5.0 까지의 설치 파일 이름에는 예전 이름이 남아 있습니다.
+> 새 방향은 [`docs/idle-direction.md`](docs/idle-direction.md) 에 있습니다.
 
 > 등불 해역이라는 작은 바다에서, 상단과 해적과 순찰대가 저마다의 사정으로 살아갑니다.
 > 당신은 그 바다를 지켜보다가, 가끔 살짝 손을 얹습니다.
 
-**Little Trade Winds** 는 내 컴퓨터에서 혼자 돌아가는 판타지 해상 교역 시뮬레이션입니다.
+**Idle Trade Wind** 는 내 컴퓨터에서 혼자 돌아가는 판타지 해상 교역 시뮬레이션입니다.
 배를 직접 몰지 않습니다. 28척 남짓한 배의 선장들이 **스스로 판단하고, 겪은 일을 기억하고, 생각을 바꾸는** 모습을
 지켜보는 게임입니다. 누구든 눌러 보면 *무엇을 하려는지, 왜 그런지, 다른 선택지는 무엇이었는지*가 나옵니다.
 
@@ -33,8 +33,8 @@
 ### Windows — 파일 하나 받아서 실행 (가장 쉬운 방법)
 
 1. 이 저장소의 **[Releases](https://github.com/theguardianofthebed/little-trade-wind/releases)** 로 갑니다(저장소 오른쪽의 "Releases").
-2. 맨 위 버전의 **Assets** 에서 `Little-Trade-Winds-Setup-….exe` 를 내려받습니다.
-3. 더블클릭하면 설치되고 게임이 바로 켜집니다. 다음부터는 바탕 화면의 **Little Trade Winds** 로 실행합니다.
+2. 맨 위 버전의 **Assets** 에서 설치 파일(`…-Setup-….exe`)을 내려받습니다. (v0.5.0 까지는 `Little-Trade-Winds-Setup-…`, 그 뒤로는 `Idle-Trade-Wind-Setup-…`)
+3. 더블클릭하면 설치되고 게임이 바로 켜집니다. 다음부터는 바탕 화면의 **Idle Trade Wind**(v0.5.0 까지는 Little Trade Winds) 로 실행합니다.
 
 - **"Windows 의 PC 보호" 창이 뜨면** `추가 정보` → `실행` 을 누릅니다. 유료 코드 서명을 하지 않아서 뜨는 경고입니다.
 - 설치하고 싶지 않으면 `…-portable.exe`(파일 하나로 실행, 시작이 조금 느림)나 `…-win-x64.zip`(압축을 풀어 실행)을 받으세요.

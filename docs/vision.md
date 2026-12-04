@@ -1,4 +1,4 @@
-# 비전 — Little Trade Winds 는 어떤 게임인가
+# 비전 — Idle Trade Wind 는 어떤 게임인가
 
 ## 한 문장으로
 

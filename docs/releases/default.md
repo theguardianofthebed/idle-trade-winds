@@ -4,9 +4,9 @@
 
 | 파일 | 이런 분께 |
 |---|---|
-| `Little-Trade-Winds-Setup-….exe` | **추천.** 더블클릭하면 설치되고 바로 실행됩니다. 바탕 화면과 시작 메뉴에 바로 가기가 생깁니다. |
-| `Little-Trade-Winds-…-portable.exe` | 설치 없이 파일 하나로 실행하고 싶을 때. 켤 때마다 압축을 풀어서 시작이 5~15초쯤 걸립니다. |
-| `Little-Trade-Winds-…-win-x64.zip` | 위 둘이 안 될 때. 압축을 풀고 안에 있는 `Little Trade Winds.exe` 를 실행합니다. |
+| `Idle-Trade-Wind-Setup-….exe` | **추천.** 더블클릭하면 설치되고 바로 실행됩니다. 바탕 화면과 시작 메뉴에 바로 가기가 생깁니다. |
+| `Idle-Trade-Wind-…-portable.exe` | 설치 없이 파일 하나로 실행하고 싶을 때. 켤 때마다 압축을 풀어서 시작이 5~15초쯤 걸립니다. |
+| `Idle-Trade-Wind-…-win-x64.zip` | 위 둘이 안 될 때. 압축을 풀고 안에 있는 `Idle Trade Wind.exe` 를 실행합니다. |
 
 ## "Windows 의 PC 보호" 창이 뜨면
 
