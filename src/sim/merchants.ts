@@ -4,6 +4,7 @@
 import { dayOf, emit, fx } from './chronicle';
 import { FACTION, GOOD, GOOD_IDS, PORT, WATER, openPorts } from './data';
 import { settleDebts } from './crew';
+import { ownStandingOrders } from './fleet';
 import { buyCost, priceFor, sellValue, targetStock, tariffFor } from './economy';
 import { portPath, portPathWaters, seaPath, pathLength } from './nav';
 import { shiftRelation } from './relations';
@@ -148,6 +149,14 @@ export function merchantPlan(w: World, s: Ship) {
   const day = dayOf(w.t);
   m.prices[here.id] = { day, p: { ...here.price } };
 
+  // one of the player's own ships first sees whether the Keeper has left word
+  let unbidden = false;
+  if (s.own) {
+    const word = ownStandingOrders(w, s);
+    if (word === 'done') return;
+    unbidden = word === 'unbidden';
+  }
+
   // sheltering with a cargo still aboard: put back to sea for the original market
   if (m.trip && cargoUnits(s) > 0 && m.trip.to !== here.id) {
     s.decision = { t: w.t, key: 'goal.resume', params: { port: m.trip.to }, reasons: [{ key: 'why.cargoAboard', params: { port: m.trip.to }, weight: 0.5 }], options: [] };
@@ -240,6 +249,9 @@ export function merchantPlan(w: World, s: Ship) {
   best.chosen = true;
   const shown: DecisionOption[] = options.slice(0, 5).map(({ key, params, score, parts, chosen }) => ({ key, params, score: Math.round(score * 10) / 10, parts, chosen }));
 
+  // a ship told to await orders that has waited long enough says so
+  if (unbidden) best.reasons.unshift({ key: 'why.noOrders', weight: 0.3 });
+
   if (best.key === 'opt.wait') {
     s.busyUntil = w.t + range(w, 5, 10);
     s.decision = { t: w.t, key: 'goal.wait', params: { port: here.id }, reasons: best.reasons, options: shown };
@@ -270,8 +282,69 @@ export function merchantPlan(w: World, s: Ship) {
   depart(w, s, dest);
 }
 
+/**
+ * The Keeper has named a harbour: load for it if asked (cargo already aboard stays aboard and
+ * is sold there too) and put to sea. Only called for a docked ship.
+ */
+export function sailByOrder(w: World, s: Ship, dest: string, load: boolean) {
+  const here = w.ports[s.portId!];
+  const m = s.merchant!;
+  const reasons: Reason[] = [{ key: 'why.keeperWord', params: { port: dest }, weight: 1 }];
+  let trip = m.trip && cargoUnits(s) > 0 ? m.trip : undefined;
+  if (trip) trip.to = dest;
+  else trip = m.trip = { from: here.id, to: dest, startT: w.t, expected: 0, spent: 0, goods: {}, incident: false };
+  let top: GoodId | undefined;
+  if (load) {
+    const b = buildBundle(w, s, here, dest, true);
+    trip.expected += b.revenue - b.cost;
+    trip.spent += b.cost;
+    for (const g of GOOD_IDS) if (b.goods[g]) trip.goods[g] = (trip.goods[g] ?? 0) + b.goods[g]!;
+    top = b.top;
+    if (b.qty > 0) {
+      fx(w, { kind: 'trade', pos: PORT[here.id].dock, portId: here.id, shipId: s.id });
+      const bp = believedPrice(w, s, dest, b.top!);
+      reasons.push({ key: 'why.cheapHere', params: { good: b.top!, port: here.id, pct: Math.round((here.price[b.top!] / GOOD[b.top!].basePrice - 1) * 100) }, weight: 0.5 });
+      reasons.push({ key: bp.age > 20 ? 'why.guessThere' : 'why.dearThere', params: { good: b.top!, port: dest, price: Math.round(bp.p), age: Math.min(bp.age, 99) }, weight: 0.5 });
+    } else reasons.push({ key: 'why.nothingToLoad', params: { port: dest }, weight: -0.3 });
+  }
+  s.decision = {
+    t: w.t, key: 'goal.order',
+    params: { port: dest, from: here.id, good: top ?? '', qty: cargoUnits(s), expected: Math.round(trip.expected) },
+    reasons, options: [],
+  };
+  depart(w, s, dest);
+}
+
+/** What the captain reckons each harbour would pay, as things stand: the table behind a choice of destination. */
+export interface Outlook {
+  port: string;
+  days: number;
+  /** expected profit of the best cargo to be had here for that harbour (null at sea: nothing can be loaded) */
+  profit: number | null;
+  qty: number;
+  top?: GoodId;
+  /** chance of trouble on the way, as this captain believes (0..1; 0 at sea, where the road is not yet chosen) */
+  risk: number;
+}
+export function tradeOutlook(w: World, s: Ship): Outlook[] {
+  if (!s.merchant) return [];
+  const here = s.state === 'docked' && s.portId ? w.ports[s.portId] : null;
+  const out: Outlook[] = [];
+  for (const d of openPorts(w)) {
+    if (here && d.id === here.id) continue;
+    if (here) {
+      const b = buildBundle(w, s, here, d.id, false);
+      out.push({ port: d.id, days: portPath(here.id, d.id).len / (s.baseSpeed * 24), profit: b.qty >= CHUNK ? b.revenue - b.cost : 0, qty: b.qty, top: b.top, risk: routeRisk(s, here.id, d.id).p });
+    } else {
+      out.push({ port: d.id, days: (dist(s.pos, d.dock) * 1.15) / (s.baseSpeed * 24), profit: null, qty: 0, risk: 0 });
+    }
+  }
+  return out.sort((a, b) => (here ? (b.profit ?? 0) / (b.days + 0.45) - (a.profit ?? 0) / (a.days + 0.45) : a.days - b.days));
+}
+
 export function depart(w: World, s: Ship, dest: string) {
   const from = s.portId;
+  if (s.own && s.own.waitT) s.own.waitT = 0;
   s.state = 'sailing';
   s.portId = null;
   s.destPortId = dest;
@@ -318,6 +391,8 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   s.speed = 0;
   s.path = [];
   port.visitsToday++;
+  // the Keeper's order to come here has been carried out
+  if (s.own?.order?.kind === 'sail' && s.own.order.port === portId) s.own.order = null;
 
   // ran for shelter somewhere other than the market we were bound for: keep the cargo, try again
   if (m.trip && portId !== m.trip.to && cargoUnits(s) > 0 && (portId === m.trip.from || rand(w) < 0.6)) {
@@ -385,6 +460,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
       const tithe = profit * 0.12;
       s.gold -= tithe;
       w.factions[s.factionId].treasury += tithe;
+      if (s.own) s.own.paid += tithe;
       s.morale = clamp(s.morale + clamp(profit / 900, 0, 0.14), 0, 1);
     } else {
       s.morale = clamp(s.morale + clamp(profit / 700, -0.16, 0), 0, 1);
@@ -464,6 +540,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     const gift = (s.gold - 2400) * 0.5;
     s.gold -= gift;
     w.factions[s.factionId].treasury += gift;
+    if (s.own) s.own.paid += gift;
   }
   if (s.gold > 1700 && s.capacity < 150 && rand(w) < 0.35) {
     s.capacity += 12;

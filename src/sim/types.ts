@@ -100,6 +100,8 @@ export interface FactionDef {
   /** trait bias added to captains of this faction (-0.3..0.3) */
   bias: Partial<Traits>;
   crews: number;
+  /** the player's own fleet: no ships until the player launches them, and no house politics of its own */
+  player?: boolean;
 }
 
 export interface Traits {
@@ -209,6 +211,36 @@ export interface WardenMemory {
   captures: number;
 }
 
+/** how one of the player's captains weighs things: the same merchant reckoning, a different temperament */
+export type OwnStrategy = 'steady' | 'daring' | 'pathfinder' | 'provider';
+
+/** a word from the Keeper to one of their own ships */
+export interface OwnOrder {
+  kind: 'sail' | 'hold';
+  /** sail: the harbour to make for */
+  port?: string;
+  /** sail: fill the hold with whatever should sell best there before leaving */
+  load?: boolean;
+  /** when the order was given (hour) */
+  t: number;
+  /** hold: until when (hour) */
+  until?: number;
+}
+
+/** present only on the player's own ships */
+export interface OwnShip {
+  strategy: OwnStrategy;
+  /** true: sails by its strategy. false: waits in harbour for the Keeper's word, but never longer than a few days */
+  auto: boolean;
+  order: OwnOrder | null;
+  /** when it began waiting for orders in harbour (hour); 0 = not waiting */
+  waitT: number;
+  /** harbours in a row it has left without orders (each makes the next wait shorter); an order clears it */
+  unbidden: number;
+  /** everything it has paid into the fleet's purse */
+  paid: number;
+}
+
 export interface Ship {
   id: string;
   kind: ShipKind;
@@ -254,6 +286,8 @@ export interface Ship {
   merchant?: MerchantMemory;
   pirate?: PirateMemory;
   warden?: WardenMemory;
+  /** set on the player's own ships (see fleet.ts) */
+  own?: OwnShip;
 
   blessedUntil: number;
   omenUntil: number;
@@ -543,6 +577,8 @@ export interface Player {
   favorMax: number;
   spent: number;
   deeds: number;
+  /** ships of their own the player has launched so far */
+  launched: number;
 }
 
 export interface World {

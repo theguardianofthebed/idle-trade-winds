@@ -1,0 +1,292 @@
+// ---------------------------------------------------------------------------
+// The player's own ships: "The Keeper's Own".
+//
+// At most three. Each is an ordinary merchant crew that reckons exactly as
+// every other captain does (merchants.ts); what the player chooses is its
+// temperament (the strategy) and, when they wish, where it goes next.
+//
+// Two promises kept here:
+//  - they do not tip the sea: same hulls, same prices, same pirates, same
+//    wages as anyone else, and never more than three of them;
+//  - they are never left idle for good: a ship told to hold, or to await
+//    orders, takes up its own trade again after a few days.
+// ---------------------------------------------------------------------------
+import { bury, emit, fx } from './chronicle';
+import { OWN_FACTION, PORT } from './data';
+import { sailByOrder } from './merchants';
+import { seaPath } from './nav';
+import { clamp, range } from './rng';
+import { setPath, weatherAt } from './sailing';
+import { cargoUnits, makeShip } from './world';
+import type { OwnStrategy, Ship, Traits, World } from './types';
+
+export const OWN_MAX = 3;
+/** a ship holding or awaiting orders in harbour takes up its own trade again after this many hours */
+export const AWAIT_HOURS = 72;
+/** how far into the red the purse may go to keep one of its ships from ruin */
+export const OWN_OVERDRAFT = 1500;
+
+/**
+ * The four temperaments. They set how bold, greedy, dutiful and restless the captain is;
+ * skill (cunning) is the captain's own and is not for the choosing.
+ */
+export const STRATEGIES: Record<OwnStrategy, Pick<Traits, 'bold' | 'greed' | 'honor' | 'wander'>> = {
+  /** known roads, calm water, small sure profits */
+  steady: { bold: 0.3, greed: 0.45, honor: 0.6, wander: 0.15 },
+  /** the fattest margin, whatever water lies between; sails through storms, stands and fights */
+  daring: { bold: 0.88, greed: 0.88, honor: 0.3, wander: 0.4 },
+  /** drawn to harbours it has not seen; carries news as much as cargo */
+  pathfinder: { bold: 0.6, greed: 0.35, honor: 0.5, wander: 0.94 },
+  /** feeds hungry harbours first, stands by ships in trouble, takes a thinner margin */
+  provider: { bold: 0.55, greed: 0.15, honor: 0.94, wander: 0.25 },
+};
+export const STRATEGY_IDS = Object.keys(STRATEGIES) as OwnStrategy[];
+
+export function applyStrategy(s: Ship, strategy: OwnStrategy) {
+  if (!s.own) return;
+  s.own.strategy = strategy;
+  Object.assign(s.captain.traits, STRATEGIES[strategy]);
+}
+
+export function ownShips(w: World): Ship[] {
+  return w.ships.filter((s) => s.alive && !!s.own);
+}
+export function purse(w: World): number {
+  return w.factions[OWN_FACTION]?.treasury ?? 0;
+}
+
+function own(w: World, id: string): Ship | undefined {
+  return w.ships.find((s) => s.id === id && s.alive && !!s.own && !!s.merchant);
+}
+
+// --- launching ---------------------------------------------------------------------
+
+/** what the next ship costs: Favour, or gold from the purse the earlier ships have filled */
+export function launchCost(w: World): { favor: number; gold: number } {
+  const n = Math.min(OWN_MAX - 1, ownShips(w).length);
+  return { favor: [30, 50, 70][n], gold: [1200, 2400, 4000][n] };
+}
+
+export type Pay = 'favor' | 'gold';
+
+export function canLaunch(w: World, portId: string, pay: Pay): { ok: boolean; why?: string } {
+  const def = PORT[portId];
+  const port = w.ports[portId];
+  if (!def || !port || def.hidden || port.vacant || def.kind === 'haven') return { ok: false, why: 'own.badPort' };
+  if (ownShips(w).length >= OWN_MAX) return { ok: false, why: 'own.full' };
+  const cost = launchCost(w);
+  if (pay === 'favor' && w.player.favor < cost.favor) return { ok: false, why: 'deed.noFavor' };
+  if (pay === 'gold' && purse(w) < cost.gold) return { ok: false, why: 'own.noGold' };
+  return { ok: true };
+}
+
+/** launch one of the player's own ships at a harbour, which becomes its home */
+export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnStrategy = 'steady'): Ship | null {
+  if (!canLaunch(w, portId, pay).ok) return null;
+  const cost = launchCost(w);
+  if (pay === 'favor') {
+    w.player.favor -= cost.favor;
+    w.player.spent += cost.favor;
+  } else w.factions[OWN_FACTION].treasury -= cost.gold;
+  const s = makeShip(w, OWN_FACTION, portId);
+  // a sound middling trader, the same every time: the player's ships are not a roll of the dice
+  s.capacity = 84;
+  s.baseSpeed = 13.3;
+  s.crew = s.maxCrew = 10;
+  s.arms = 0.65;
+  s.gold = 600;
+  s.morale = 0.78;
+  s.busyUntil = w.t + 1.5;
+  s.own = { strategy, auto: true, order: null, waitT: 0, unbidden: 0, paid: 0 };
+  applyStrategy(s, strategy);
+  w.ships.push(s);
+  w.player.launched++;
+  emit(w, { type: 'ev.own.launch', tag: 'player', weight: 2, ships: [s.id], portId, factions: [OWN_FACTION], pos: PORT[portId].dock, data: { n: ownShips(w).length } });
+  fx(w, { kind: 'spawn', pos: PORT[portId].dock, shipId: s.id });
+  fx(w, { kind: 'bless', pos: PORT[portId].dock, shipId: s.id, power: 0.8 });
+  return s;
+}
+
+// --- standing choices --------------------------------------------------------------
+
+export function setStrategy(w: World, shipId: string, strategy: OwnStrategy): boolean {
+  const s = own(w, shipId);
+  if (!s || !STRATEGIES[strategy]) return false;
+  applyStrategy(s, strategy);
+  return true;
+}
+
+/** auto: trade by its strategy. Not auto: wait in harbour for orders (never longer than AWAIT_HOURS). */
+export function setAuto(w: World, shipId: string, auto: boolean): boolean {
+  const s = own(w, shipId);
+  if (!s) return false;
+  s.own!.auto = auto;
+  s.own!.waitT = 0;
+  s.own!.unbidden = 0;
+  // a docked ship thinks again at once, so the change shows
+  if (s.state === 'docked') s.busyUntil = Math.min(s.busyUntil, w.t + 0.3);
+  return true;
+}
+
+export function renameOwn(w: World, shipId: string, name: string): boolean {
+  const s = own(w, shipId);
+  const clean = name.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24);
+  if (!s || !clean) return false;
+  s.name = { en: clean, ko: clean };
+  return true;
+}
+
+// --- orders ------------------------------------------------------------------------
+
+export function canOrderSail(w: World, shipId: string, portId: string): { ok: boolean; why?: string } {
+  const s = own(w, shipId);
+  if (!s) return { ok: false, why: 'deed.badTarget' };
+  const def = PORT[portId];
+  const port = w.ports[portId];
+  if (!def || !port || def.hidden || port.vacant) return { ok: false, why: 'own.badPort' };
+  if (s.state === 'docked' && s.portId === portId) return { ok: false, why: 'own.alreadyThere' };
+  return { ok: true };
+}
+
+/** "Make for that harbour." Works in harbour and at sea. */
+export function orderSail(w: World, shipId: string, portId: string, load = true): boolean {
+  if (!canOrderSail(w, shipId, portId).ok) return false;
+  const s = own(w, shipId)!;
+  const o = s.own!;
+  o.order = { kind: 'sail', port: portId, load, t: w.t };
+  o.waitT = 0;
+  o.unbidden = 0;
+  if (s.state === 'docked') {
+    // cast off promptly (the captain still finishes what is in hand)
+    s.busyUntil = Math.min(s.busyUntil, w.t + 0.6);
+  } else if (s.state === 'fleeing' && s.pursuerId) {
+    // running from a pirate: first get clear. The order stands, and the ship turns for that harbour once it is safe
+    const m = s.merchant!;
+    if (m.trip) m.trip.to = portId;
+  } else {
+    // already under way: put the helm over now; whatever is in the hold is sold there
+    const m = s.merchant!;
+    if (m.trip) m.trip.to = portId;
+    else m.trip = { from: s.homePortId, to: portId, startT: w.t, expected: 0, spent: 0, goods: { ...s.cargo }, incident: false };
+    s.state = 'sailing';
+    s.destPortId = portId;
+    setPath(s, seaPath(s.pos, portId));
+    s.decision = {
+      t: w.t, key: 'goal.order', params: { port: portId, from: '', good: '', qty: cargoUnits(s), expected: Math.round(m.trip.expected) },
+      reasons: [{ key: 'why.keeperWord', params: { port: portId }, weight: 1 }], options: [],
+    };
+  }
+  return true;
+}
+
+/** "Stay where you are." Only in harbour, and only for a few days. */
+export function orderHold(w: World, shipId: string): boolean {
+  const s = own(w, shipId);
+  if (!s || s.state !== 'docked') return false;
+  s.own!.order = { kind: 'hold', t: w.t, until: w.t + AWAIT_HOURS };
+  s.own!.waitT = 0;
+  s.own!.unbidden = 0;
+  s.busyUntil = w.t; // think again at once, so the order shows
+  return true;
+}
+
+export function cancelOrder(w: World, shipId: string): boolean {
+  const s = own(w, shipId);
+  if (!s || !s.own!.order) return false;
+  s.own!.order = null;
+  if (s.state === 'docked') s.busyUntil = Math.min(s.busyUntil, w.t + 0.3);
+  return true;
+}
+
+/**
+ * Called from merchantPlan for a docked own ship that is free to act.
+ *  'done'     — this module has decided what the ship does now
+ *  'unbidden' — it waited for orders long enough and now chooses for itself
+ *  'free'     — nothing to say: plan as any merchant would
+ */
+export function ownStandingOrders(w: World, s: Ship): 'done' | 'unbidden' | 'free' {
+  const o = s.own!;
+  const here = s.portId!;
+  const ord = o.order;
+  if (ord?.kind === 'sail') {
+    const port = ord.port ? w.ports[ord.port] : undefined;
+    if (!port || port.vacant || ord.port === here) o.order = null; // nothing left to do
+    else {
+      // even the Keeper's word waits for a storm to leave the harbour mouth (the daring go anyway)
+      if (weatherAt(w, PORT[here].dock).storm > 0.35 && s.captain.traits.bold < 0.8) {
+        s.busyUntil = w.t + range(w, 2, 4);
+        s.decision = { t: w.t, key: 'goal.waitStorm', params: { port: here }, reasons: [{ key: 'why.stormHere', weight: -1 }, { key: 'why.keeperWord', params: { port: ord.port! }, weight: 0.6 }], options: [] };
+        return 'done';
+      }
+      sailByOrder(w, s, ord.port!, ord.load !== false);
+      return 'done';
+    }
+  } else if (ord?.kind === 'hold') {
+    const left = (ord.until ?? 0) - w.t;
+    if (left > 0) {
+      s.busyUntil = w.t + Math.min(left, 3);
+      s.morale = clamp(s.morale + 0.002, 0, 1);
+      s.decision = { t: w.t, key: 'goal.holdOrder', params: { port: here, hours: Math.ceil(left) }, reasons: [{ key: 'why.keeperHold', weight: 0.6 }], options: [] };
+      return 'done';
+    }
+    o.order = null;
+  }
+  if (o.auto) return 'free';
+  // awaiting orders: patient, but not for ever
+  if (o.waitT < 0) return 'unbidden'; // already chose for itself here; keep going until it sails
+  if (!o.waitT) o.waitT = w.t;
+  // a ship left without word again and again waits less each time: it is never laid up for long
+  const left = Math.max(8, AWAIT_HOURS / (1 + 2 * o.unbidden)) - (w.t - o.waitT);
+  if (left > 0) {
+    s.busyUntil = w.t + Math.min(left, 3);
+    s.decision = { t: w.t, key: 'goal.awaitOrders', params: { port: here, hours: Math.ceil(left) }, reasons: [{ key: 'why.awaiting', weight: 0.2 }], options: [] };
+    return 'done';
+  }
+  o.waitT = -1;
+  o.unbidden++;
+  return 'unbidden';
+}
+
+// --- the purse ---------------------------------------------------------------------
+
+/** sell one of the player's ships out of service (in harbour only); what it holds goes to the purse */
+export function retireOwn(w: World, shipId: string): boolean {
+  const s = own(w, shipId);
+  if (!s || s.state !== 'docked') return false;
+  const back = Math.max(0, Math.round(s.gold - s.debt)) + 300;
+  w.factions[OWN_FACTION].treasury += back;
+  s.alive = false;
+  s.state = 'sunk';
+  s.busyUntil = w.t;
+  emit(w, { type: 'ev.own.retire', tag: 'player', weight: 2, ships: [s.id], portId: s.portId ?? undefined, factions: [OWN_FACTION], pos: { ...s.pos }, data: { gold: back } });
+  bury(w, s, 'retired');
+  return true;
+}
+
+/** what the purse pays to raise a harbour's works by half a step: the grander the harbour, the dearer */
+export function endowCost(w: World, portId: string): number {
+  return 2000 + 1500 * Math.floor(w.ports[portId]?.works ?? 0);
+}
+
+export function canEndow(w: World, portId: string): { ok: boolean; why?: string } {
+  const def = PORT[portId];
+  const port = w.ports[portId];
+  if (!def || !port || def.hidden || port.vacant) return { ok: false, why: 'own.badPort' };
+  if (port.works >= 5) return { ok: false, why: 'deed.maxed' };
+  if (purse(w) < endowCost(w, portId)) return { ok: false, why: 'own.noGold' };
+  return { ok: true };
+}
+
+/** spend the purse on a harbour's works: what the ships earn goes back into the towns */
+export function endowFromPurse(w: World, portId: string): boolean {
+  if (!canEndow(w, portId).ok) return false;
+  const port = w.ports[portId];
+  const cost = endowCost(w, portId);
+  w.factions[OWN_FACTION].treasury -= cost;
+  port.works = Math.min(5, port.works + 0.5);
+  port.prosperity = clamp(port.prosperity + 0.04, 0, 1);
+  port.standing[OWN_FACTION] = clamp((port.standing[OWN_FACTION] ?? 0) + 12, -100, 100);
+  emit(w, { type: 'ev.own.endow', tag: 'player', weight: 2, portId, factions: [OWN_FACTION], pos: PORT[portId].dock, data: { gold: cost, level: Math.round(port.works * 10) / 10 } });
+  fx(w, { kind: 'invest', pos: PORT[portId].town, portId });
+  return true;
+}

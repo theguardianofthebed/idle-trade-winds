@@ -11,3 +11,10 @@ export { DEEDS, canDeed, doDeed, answerPetition } from './player';
 export type { DeedId } from './player';
 export { portPath, seaPath, isLand } from './nav';
 export { cargoValue } from './combat';
+export {
+  OWN_MAX, AWAIT_HOURS, OWN_OVERDRAFT, STRATEGIES, STRATEGY_IDS, ownShips, purse, launchCost, canLaunch, launchOwn, setStrategy, setAuto,
+  renameOwn, canOrderSail, orderSail, orderHold, cancelOrder, retireOwn, endowCost, canEndow, endowFromPurse,
+} from './fleet';
+export type { Pay } from './fleet';
+export { tradeOutlook } from './merchants';
+export type { Outlook } from './merchants';

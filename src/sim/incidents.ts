@@ -3,7 +3,7 @@
 // and the occasional petition that reaches the player.
 // ---------------------------------------------------------------------------
 import { dayOf, emit, fx } from './chronicle';
-import { FACTION, FACTIONS, GOOD, GOOD_IDS, PORT, WATERS, openPorts } from './data';
+import { FACTION, GOOD, GOOD_IDS, HOUSES, PORT, WATERS, openPorts } from './data';
 import { PROD_BASE } from './economy';
 import { shiftRelation, relation } from './relations';
 import { chance, clamp, dist, irange, pick, rand, range } from './rng';
@@ -128,12 +128,12 @@ export function dailyIncidents(w: World) {
   }
   // --- false rumours: a sly, faithless captain in port sends rivals on a fool's errand
   if (chance(w, 0.12)) {
-    const liars = w.ships.filter((s) => s.alive && s.kind === 'merchant' && s.state === 'docked' && s.captain.traits.cunning > 0.62 && s.captain.traits.honor < 0.4);
+    const liars = w.ships.filter((s) => s.alive && s.kind === 'merchant' && !s.own && s.state === 'docked' && s.captain.traits.cunning > 0.62 && s.captain.traits.honor < 0.4);
     if (liars.length) {
       const liar = pick(w, liars);
       const here = w.ports[liar.portId!];
       const far = pick(w, ports.filter((p) => p.id !== here.id && dist(PORT[p.id].dock, PORT[here.id].dock) > 500));
-      const rivals = FACTIONS.filter((f) => f.kind === 'merchant' && f.id !== liar.factionId).sort((a, b) => relation(w, liar.factionId, a.id) - relation(w, liar.factionId, b.id));
+      const rivals = HOUSES.filter((f) => f.kind === 'merchant' && f.id !== liar.factionId).sort((a, b) => relation(w, liar.factionId, a.id) - relation(w, liar.factionId, b.id));
       if (far && rivals.length) {
         const g = pick(w, GOOD_IDS.filter((x) => GOOD[x].cls !== 'staple'));
         const note = (here.news.prices[far.id] ||= { day, p: {} });
@@ -147,7 +147,7 @@ export function dailyIncidents(w: World) {
   }
   // --- tariff dispute between a house and a port
   if (chance(w, 0.035)) {
-    const f = pick(w, FACTIONS.filter((x) => x.kind === 'merchant'));
+    const f = pick(w, HOUSES.filter((x) => x.kind === 'merchant'));
     const p = pick(w, ports.filter((x) => PORT[x.id].homeFaction !== f.id && PORT[x.id].kind !== 'haven'));
     if (p && !activeAt(w, p.id, 'dispute')) {
       const len = irange(w, 6, 10);

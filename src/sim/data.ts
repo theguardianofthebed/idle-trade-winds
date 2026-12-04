@@ -552,8 +552,30 @@ export const FACTIONS: FactionDef[] = [
     bias: { honor: 0.3, bold: 0.1, greed: -0.3 },
     crews: 3,
   },
+  {
+    // the player's own ships (at most three). It starts with none: see fleet.ts.
+    id: 'keeper',
+    name: { en: 'The Keeper’s Own', ko: '바람지기 선단' },
+    motto: { en: 'Where the little winds lead.', ko: '작은 바람이 이끄는 곳으로.' },
+    blurb: {
+      en: 'Your own ships, under lilac sails. Each captain trades by the temperament you choose, and will sail wherever you send them.',
+      ko: '연보라 돛을 단 당신의 배들. 선장들은 당신이 골라 준 기질대로 장사하고, 가라는 곳이면 어디든 갑니다.',
+    },
+    kind: 'merchant',
+    homePortId: 'auremar',
+    color: '#c79bff',
+    accent: '#f4e6ff',
+    sail: '#eadcff',
+    bias: {},
+    crews: 0,
+    player: true,
+  },
 ];
 export const FACTION: Record<string, FactionDef> = Object.fromEntries(FACTIONS.map((f) => [f.id, f]));
+/** the player's fleet */
+export const OWN_FACTION = 'keeper';
+/** every house, band and guard that runs itself (everything but the player's fleet) */
+export const HOUSES: FactionDef[] = FACTIONS.filter((f) => !f.player);
 
 // --- names -----------------------------------------------------------------
 

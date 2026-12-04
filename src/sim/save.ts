@@ -1,6 +1,6 @@
 // Save / load: the world is plain JSON.
 import { SAVE_VERSION, makePortState } from './world';
-import { FRONTIER_PORTS, PORT } from './data';
+import { FACTION, FACTIONS, FRONTIER_PORTS, OWN_FACTION, PORT } from './data';
 import { RANK_CAP, RANK_OF_KIND } from './growth';
 import type { World } from './types';
 
@@ -36,12 +36,31 @@ function upgradeFrom4(w: World) {
   w.version = 5;
 }
 
+/** version 5 → 6: the player may keep ships of their own (a fleet with no ships yet, and an empty purse). */
+function upgradeFrom5(w: World) {
+  const mine = FACTION[OWN_FACTION];
+  if (!w.factions[mine.id]) {
+    const relations: Record<string, number> = {};
+    for (const o of FACTIONS) {
+      if (o.id === mine.id) continue;
+      const r = o.kind === 'merchant' ? 12 : o.kind === 'pirate' ? -45 : 30;
+      relations[o.id] = r;
+      if (w.factions[o.id]) w.factions[o.id].relations[mine.id] = r;
+    }
+    w.factions[mine.id] = { id: mine.id, treasury: 0, relations, relationNotes: [], worth: [], respawnAt: [], charter: 0, log: [] };
+  }
+  for (const p of Object.values(w.ports)) if (p.standing[mine.id] === undefined) p.standing[mine.id] = 0;
+  w.player.launched ??= 0;
+  w.version = 6;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
     if (!w || !Array.isArray(w.ships)) return null;
     if (w.version === 3) upgradeFrom3(w);
     if (w.version === 4) upgradeFrom4(w);
+    if (w.version === 5) upgradeFrom5(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     return w;

@@ -1,6 +1,7 @@
 // Daily life aboard: wages, morale, desertion, mutiny, bankruptcy, new crews.
 import { bury, emit, forgetShip, fx } from './chronicle';
 import { FACTION, FACTIONS, PORT, WATERS, openPorts } from './data';
+import { OWN_OVERDRAFT, applyStrategy } from './fleet';
 import { CHARTER_MAX } from './growth';
 import { seaPath } from './nav';
 import { chance, clamp, irange, range } from './rng';
@@ -25,14 +26,17 @@ export function settleDebts(w: World, s: Ship): boolean {
   const fac = w.factions[s.factionId];
   // enough to clear the debt and leave a little to trade with
   const need = Math.max(450, Math.round(150 - s.gold));
-  if (fac.treasury > need + 300 && s.debt + need <= 2600) {
+  // (the harbour lenders trust the Keeper's name: the player's purse may run a little into the red to save a ship)
+  const canCover = s.own ? fac.treasury - need >= -OWN_OVERDRAFT : fac.treasury > need + 300;
+  if (canCover && s.debt + need <= 2600) {
     fac.treasury -= need;
     s.gold += need;
     s.debt += need;
     emit(w, { type: 'ev.bailout', tag: 'crew', weight: 1, ships: [s.id], portId: s.portId ?? undefined, factions: [s.factionId], pos: { ...s.pos }, data: { gold: need } });
     return true;
   }
-  if (tr.bold > 0.62 && tr.honor < 0.42) {
+  // (the player's own captains do not turn their coats: a ruined ship of theirs is simply sold off)
+  if (!s.own && tr.bold > 0.62 && tr.honor < 0.42) {
     turnPirate(w, s, 'ev.turnPirate');
     return false;
   }
@@ -97,9 +101,10 @@ export function dailyCrews(w: World) {
     // --- crew tension
     if (s.kind !== 'warden' && s.morale < 0.2 && chance(w, 0.22)) {
       if (s.morale < 0.1 && tr.honor < 0.45 && chance(w, 0.4)) {
-        if (s.kind === 'merchant' && chance(w, 0.4)) { turnPirate(w, s, 'ev.mutinyPirate'); continue; }
+        if (s.kind === 'merchant' && !s.own && chance(w, 0.4)) { turnPirate(w, s, 'ev.mutinyPirate'); continue; }
         const old = s.captain.name;
         s.captain = makeCaptain(w, s.kind, FACTION[s.factionId].bias);
+        if (s.own) applyStrategy(s, s.own.strategy); // the new captain takes up the same standing orders
         s.morale = 0.55;
         emit(w, { type: 'ev.mutiny', tag: 'crew', weight: 3, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId], data: { old: old.en, oldKo: old.ko } });
       } else if (s.crew > 4) {
@@ -120,6 +125,16 @@ export function dailyCrews(w: World) {
   const merchantsAlive = w.ships.filter((s) => s.alive && s.kind === 'merchant').length;
   for (const f of FACTIONS) {
     const fs = w.factions[f.id];
+    if (f.player) {
+      // the player's fleet builds nothing by itself: ships are launched by the player, the purse is theirs to spend
+      fs.respawnAt.length = 0;
+      const mine = w.ships.filter((s) => s.alive && s.factionId === f.id);
+      if (mine.length || fs.worth.length) {
+        fs.worth.push(Math.round(mine.reduce((a, s) => a + netWorth(w, s), fs.treasury)));
+        if (fs.worth.length > 40) fs.worth.shift();
+      }
+      continue;
+    }
     let alive = w.ships.filter((s) => s.alive && s.factionId === f.id).length;
     // how many ships this house or band may keep: its founding fleet, plus what it has earned since.
     // Pirates multiply when there is more to prey on.
