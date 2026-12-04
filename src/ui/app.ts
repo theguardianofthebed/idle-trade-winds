@@ -17,6 +17,7 @@ import { ICON } from './icons';
 import { L, bindWorld, clock, ent, esc, eventHtml, fmt, getLang, setLang, t, tx, type Lang } from './i18n';
 import { dangerLevel, findEvent, inspectorHtml, portStatusChips } from './inspector';
 import { Sound, type Sky } from './audio';
+import { parseSeed, type SlotMeta } from '../saves';
 
 /** the part of the 3D renderer the interface talks to */
 export interface RendererLike {
@@ -57,8 +58,25 @@ export interface AppHost {
   /** day number of a stored chronicle, if this world was loaded from one */
   loadedDay: number | null;
   saveSettings(): void;
+  /** the quick save */
   saveWorld(): void;
-  newWorld(): void;
+  /** the save slots (see src/saves.ts) */
+  saves: {
+    active(): number;
+    list(): (SlotMeta | null)[];
+    /** save this world in full */
+    save(): Promise<boolean>;
+    /** play another slot (saves, then reloads) */
+    load(slot: number): Promise<void>;
+    /** begin a new world in a slot (saves the current one, then reloads). seed null = any */
+    fresh(slot: number, seed: number | null): Promise<void>;
+    remove(slot: number): Promise<void>;
+    rename(slot: number, name: string): void;
+    exportText(): string;
+    importText(text: string, name: string): Promise<number | 'bad' | 'full'>;
+    /** save and close the window; resolves false when the window could not close itself */
+    quit(): Promise<boolean>;
+  };
 }
 
 export const SPEEDS = [1, 3, 8, 24];
@@ -192,12 +210,16 @@ export class App {
         <div class="menu-row"><span>${t('ui.sound')}</span><div class="seg"><button data-act="sound-on" class="${s.sound ? 'on' : ''}">${t('ui.on')}</button><button data-act="sound-off" class="${s.sound ? '' : 'on'}">${t('ui.off')}</button></div></div>
         <div class="menu-row vol ${s.sound ? '' : 'dim'}"><span>${t('ui.music')}</span><input type="range" min="0" max="100" step="5" value="${Math.round(s.musicVol * 100)}" data-vol="music" aria-label="${t('ui.music')}"><output>${Math.round(s.musicVol * 100)}</output></div>
         <div class="menu-row vol ${s.sound ? '' : 'dim'}"><span>${t('ui.sfx')}</span><input type="range" min="0" max="100" step="5" value="${Math.round(s.sfxVol * 100)}" data-vol="sfx" aria-label="${t('ui.sfx')}"><output>${Math.round(s.sfxVol * 100)}</output></div>
+        <h3>${t('save.title')}</h3>
+        <p class="muted">${t('save.hint')}</p>
+        <ul class="slots"></ul>
+        <div class="menu-row seed-row"><label for="ltw-seed">${t('save.seed')}</label><input id="ltw-seed" type="text" maxlength="24" data-seed placeholder="${esc(t('save.seed.any'))}" autocomplete="off" spellcheck="false"><small>${t('save.seed.now', { seed: this.w.seed })}</small></div>
+        <div class="menu-row"><div class="row-btns"><button class="btn" data-act="export">${t('save.export')}</button><button class="btn" data-act="import">${t('save.import')}</button><input type="file" accept=".json,application/json" data-import hidden></div><button class="btn primary" data-act="quit">${t('save.quit')}</button></div>
         <details class="listen" ${this.listenOpen ? 'open' : ''}><summary>${t('ui.listen')}</summary>
           <p class="muted">${t('ui.listen.hint')}</p>
           <div class="menu-row"><div class="seg">${[0, 1, 2, 3].map((i) => `<button data-listen-season="${i}" class="${pv?.season === i ? 'on' : ''}">${t('season.' + i)}</button>`).join('')}</div></div>
           <div class="menu-row"><div class="seg">${(['clear', 'rain', 'fog', 'storm'] as const).map((k) => `<button data-listen-sky="${k}" class="${pv?.sky === k ? 'on' : ''}">${t('ui.sky.' + k)}</button>`).join('')}</div><button class="btn ${pv ? '' : 'on'}" data-act="listen-auto">${t('ui.listen.auto')}</button></div>
         </details>
-        <div class="menu-row"><button class="btn" data-act="save">${t('ui.save')}</button><button class="btn danger" data-act="new-world">${t('ui.newWorld')}</button></div>
         <h3>${t('help.title')}</h3>
         <ul class="help">${['camera', 'select', 'time', 'overlays', 'deeds', 'fleet', 'almanac', 'keys'].map((k) => `<li>${t('help.' + k)}</li>`).join('')}</ul>
       </div></div>
@@ -206,7 +228,8 @@ export class App {
         <h1>${t('app.title')}</h1><p class="sub">${t('app.subtitle')}</p>
         <p>${t('intro.line1')}</p><p>${t('intro.line2')}</p><p>${t('intro.line3')}</p>
         <div class="intro-btns">
-          ${this.host.loadedDay != null ? `<button class="btn primary" data-act="begin">${t('intro.continue', { n: this.host.loadedDay + 1 })}</button><button class="btn" data-act="new-world">${t('intro.fresh')}</button>` : `<button class="btn primary" data-act="begin">${t('intro.begin')}</button>`}
+          ${this.host.loadedDay != null ? `<button class="btn primary" data-act="begin">${t('intro.continue', { n: this.host.loadedDay + 1 })}</button>` : `<button class="btn primary" data-act="begin">${t('intro.begin')}</button>`}
+          ${this.host.loadedDay != null || this.host.saves.list().some(Boolean) ? `<button class="btn" data-act="saves">${t('intro.saves')}</button>` : ''}
         </div>
         <div class="intro-lang"><button data-lang="ko" class="${getLang() === 'ko' ? 'on' : ''}">한국어</button> · <button data-lang="en" class="${getLang() === 'en' ? 'on' : ''}">English</button></div>
       </div></div>
@@ -219,7 +242,7 @@ export class App {
       feed: q('.feed'), feedChips: q('.feed-chips'), feedList: q('.feed-list'), insp: q('.insp'), inspBody: q('.insp-body'),
       petitions: q('.petitions'), gazette: q('.gazette'), toasts: q('.toasts'), tip: q('.tip'), almanac: q('.almanac'), almBody: q('.alm-body'),
       menu: q('.overlay.menu'), intro: q('.overlay.intro'), banner: q('.banner'), speeds: q('.speeds'), toggles: q('.toggles'),
-      dock: q('.fleet-dock'), pickbar: q('.pickbar'),
+      dock: q('.fleet-dock'), pickbar: q('.pickbar'), slots: q('.slots'),
     };
     this.last = {};
     this.lastFeedId = -1;
@@ -238,6 +261,7 @@ export class App {
     root.addEventListener('click', (e) => this.onClick(e));
     root.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement;
+      if (el.dataset?.slotName != null) { this.host.saves.rename(+el.dataset.slotName, el.value); return; }
       const which = el.dataset?.vol;
       if (!which) return;
       const v = Math.min(1, Math.max(0, +el.value / 100));
@@ -258,6 +282,10 @@ export class App {
     });
     this.root.addEventListener('mouseenter', (e) => { if ((e.target as HTMLElement).classList?.contains('gazette')) this.gazetteHover = true; }, true);
     this.root.addEventListener('mouseleave', (e) => { if ((e.target as HTMLElement).classList?.contains('gazette')) this.gazetteHover = false; }, true);
+    root.addEventListener('change', (e) => {
+      const el = e.target as HTMLInputElement;
+      if (el.dataset?.import != null && el.files?.[0]) void this.importFile(el.files[0]).then(() => (el.value = ''));
+    });
     window.addEventListener('keydown', (e) => this.onKey(e));
     const touch = () => (this.inputAt = performance.now());
     window.addEventListener('wheel', touch, { passive: true });
@@ -276,7 +304,8 @@ export class App {
       return;
     }
     if (this.introOpen) {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.begin(); }
+      if (this.menuOpen) { if (e.key === 'Escape') this.toggleMenu(); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.begin(); }
       return;
     }
     const k = e.key;
@@ -315,6 +344,7 @@ export class App {
       this.rebuild();
       return;
     }
+    if ((n = hit('data-slot-act'))) { void this.slotAct(n.dataset.slotAct!, +n.dataset.slot!); return; }
     if ((n = hit('data-own'))) { if (!(n as HTMLButtonElement).disabled) this.own(n.dataset.own!, n); return; }
     if ((n = hit('data-sel'))) { this.select(parseSel(n.dataset.sel), true); return; }
     if ((n = hit('data-act'))) { this.act(n.dataset.act!); return; }
@@ -338,8 +368,10 @@ export class App {
       case 'tgl-mine': this.toggleSetting('mine'); break;
       case 'gazette-close': this.timers.gazette = 0; this.el.gazette.classList.remove('open'); break;
       case 'banner': if (this.bannerEv) this.focusEvent(this.bannerEv.id); break;
-      case 'save': this.host.saveWorld(); this.toast(t('ui.saved'), 'good'); break;
-      case 'new-world': if (window.confirm(t('ui.newWorld.confirm'))) this.host.newWorld(); break;
+      case 'saves': if (!this.menuOpen) this.toggleMenu(); this.el.slots.scrollIntoView({ block: 'center' }); break;
+      case 'export': this.exportFile(); break;
+      case 'import': (this.el.menu.querySelector('[data-import]') as HTMLInputElement | null)?.click(); break;
+      case 'quit': void this.quit(); break;
       case 'begin': this.begin(); break;
       case 'listen-auto': this.sound.setPreview(null); this.listenOpen = true; this.rebuild(); break;
       case 'sound-on': case 'sound-off': this.host.settings.sound = a === 'sound-on'; this.sound.setEnabled(this.host.settings.sound); this.host.saveSettings(); this.rebuild(); break;
@@ -375,6 +407,90 @@ export class App {
   private toggleMenu() {
     this.menuOpen = !this.menuOpen;
     this.el.menu.classList.toggle('open', this.menuOpen);
+    if (this.menuOpen) this.renderSlots();
+  }
+
+  // --- save slots --------------------------------------------------------------------
+  private renderSlots() {
+    const saves = this.host.saves;
+    const active = saves.active();
+    const list = saves.list();
+    const when = (ms: number) => new Date(ms).toLocaleString(getLang() === 'ko' ? 'ko-KR' : 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    this.el.slots.innerHTML = list.map((m, i) => {
+      const cur = i === active;
+      // the slot in play always shows the world as it is now
+      const day = cur ? Math.floor(this.w.t / 24) : m?.day ?? 0;
+      const seed = cur ? this.w.seed : m?.seed ?? 0;
+      const mine = cur ? this.w.ships.filter((s) => s.alive && s.own).length : m?.mine ?? 0;
+      const has = cur || !!m;
+      const info = has ? `${t('ui.day', { n: day + 1 })} · ${t('save.seedOf', { seed })}${mine ? ' · ' + t('save.mine', { n: mine }) : ''}${m ? ' · ' + t('save.at', { when: when(m.savedAt) }) : ''}` : t('save.empty');
+      const name = m?.name || '';
+      return `<li class="slot ${cur ? 'cur' : ''} ${has ? '' : 'empty'}"><span class="slot-n">${i + 1}</span><div class="slot-main">${has ? `<input type="text" class="slot-name" maxlength="24" data-slot-name="${i}" value="${esc(name)}" placeholder="${esc(t('save.name', { n: i + 1 }))}" aria-label="${esc(t('save.name', { n: i + 1 }))}">` : `<b>${t('save.name', { n: i + 1 })}</b>`}<small>${cur ? `<em>${t('save.playing')}</em> · ` : ''}${info}</small></div><div class="slot-btns">${cur ? `<button class="btn" data-slot-act="save" data-slot="${i}">${t('ui.save')}</button>` : m ? `<button class="btn primary" data-slot-act="load" data-slot="${i}">${t('save.load')}</button>` : ''}<button class="btn" data-slot-act="new" data-slot="${i}">${t('ui.newWorld')}</button>${!cur && m ? `<button class="btn ghost danger" data-slot-act="delete" data-slot="${i}" title="${esc(t('save.delete'))}">${ICON.close}</button>` : ''}</div></li>`;
+    }).join('');
+  }
+  private busy = false;
+  private async slotAct(act: string, slot: number) {
+    if (this.busy) return;
+    const saves = this.host.saves;
+    const m = saves.list()[slot];
+    const cur = slot === saves.active();
+    try {
+      this.busy = true;
+      if (act === 'save') {
+        const ok = await saves.save();
+        this.toast(t(ok ? 'ui.saved' : 'save.failed'), ok ? 'good' : 'bad');
+        this.renderSlots();
+      } else if (act === 'load') {
+        this.toast(t('save.switching'), '');
+        await saves.load(slot);
+      } else if (act === 'new') {
+        if ((cur || m) && !window.confirm(t(cur ? 'ui.newWorld.confirm' : 'save.overwrite.confirm', { n: slot + 1 }))) return;
+        const field = this.el.menu.querySelector('[data-seed]') as HTMLInputElement | null;
+        this.toast(t('save.switching'), '');
+        await saves.fresh(slot, parseSeed(field?.value ?? ''));
+      } else if (act === 'delete') {
+        if (!window.confirm(t('save.delete.confirm', { n: slot + 1 }))) return;
+        await saves.remove(slot);
+        this.renderSlots();
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+  private exportFile() {
+    const blob = new Blob([this.host.saves.exportText()], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `little-trade-winds-day${Math.floor(this.w.t / 24) + 1}-seed${this.w.seed}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    this.toast(t('save.exported'), 'good');
+  }
+  private async importFile(file: File) {
+    let res: number | 'bad' | 'full' = 'bad';
+    try {
+      if (file.size < 40 * 1024 * 1024) res = await this.host.saves.importText(await file.text(), file.name.replace(/\.json$/i, '').slice(0, 24));
+    } catch {
+      res = 'bad';
+    }
+    if (res === 'bad') this.toast(t('save.import.bad'), 'bad');
+    else if (res === 'full') this.toast(t('save.import.full'), 'bad');
+    else this.toast(t('save.import.ok', { n: res + 1 }), 'good');
+    this.renderSlots();
+  }
+  private async quit() {
+    if (this.busy) return;
+    this.busy = true;
+    this.toast(t('save.quitting'), 'good');
+    try {
+      const closed = await this.host.saves.quit();
+      if (!closed) this.toast(t('save.quit.browser'), 'good');
+    } finally {
+      this.busy = false;
+    }
+    this.renderSlots();
   }
   private toggleSetting(k: 'lanes' | 'danger' | 'labels' | 'cinema' | 'mine') {
     const s = this.host.settings;
@@ -402,6 +518,7 @@ export class App {
   private rebuild() {
     this.build();
     this.el.menu.classList.toggle('open', this.menuOpen);
+    if (this.menuOpen) this.renderSlots();
     this.el.almanac.classList.toggle('open', this.almOpen);
     this.el.ui.classList.toggle('has-insp', !!this.sel);
     this.el.insp.classList.toggle('open', !!this.sel);

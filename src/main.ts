@@ -5,13 +5,12 @@ import '@fontsource/cormorant-garamond/500.css';
 import '@fontsource/cormorant-garamond/600.css';
 import '@fontsource-variable/noto-sans-kr/index.css';
 import './ui/styles.css';
-import { TICK, createWorld, deserialize, serialize, stepWorld } from './sim';
+import { SaveStore, browserBlobs, browserKV } from './saves';
+import { TICK, createWorld, serialize, stepWorld } from './sim';
 import type { Selection, World } from './sim';
 import { App, type AppHost, type RendererLike, type Settings } from './ui/app';
 
-const SAVE_KEY = 'ltw.world.v3';
 const SETTINGS_KEY = 'ltw.settings.v1';
-const FRESH_KEY = 'ltw.fresh';
 
 /** what the 3D module gives back (see src/render/index.ts) */
 interface Renderer3D extends RendererLike {
@@ -54,25 +53,16 @@ function loadSettings(): Settings {
   return def;
 }
 
-function loadWorld(): { world: World; loadedDay: number | null } {
+async function loadWorld(store: SaveStore): Promise<{ world: World; loadedDay: number | null }> {
+  let booted: Awaited<ReturnType<SaveStore['boot']>> = { slot: 0, world: null, seed: undefined };
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (raw) {
-      const w = deserialize(raw);
-      if (w) return { world: w, loadedDay: Math.floor(w.t / 24) };
-    }
-  } catch {
-    /* fall through to a new world */
+    booted = await store.boot();
+  } catch (err) {
+    console.warn('could not read the saves', err);
   }
-  let seed: number | undefined;
-  try {
-    if (localStorage.getItem(FRESH_KEY)) {
-      seed = (Date.now() % 2147483000) + 1;
-      localStorage.removeItem(FRESH_KEY);
-    }
-  } catch {
-    /* ignore */
-  }
+  if (booted.world) return { world: booted.world, loadedDay: Math.floor(booted.world.t / 24) };
+  // undefined: the very first world, the same for everyone. null: any sea. A number: the seed that was asked for.
+  const seed = booted.seed === undefined ? undefined : booted.seed ?? (Date.now() % 2147483000) + 1;
   const world = createWorld(seed);
   // let the sea find its rhythm before anyone looks: four quiet days of trade
   for (let i = 0; i < 960; i++) {
@@ -89,14 +79,20 @@ async function boot() {
   const uiRoot = document.getElementById('ui')!;
 
   const settings = loadSettings();
-  const { world, loadedDay } = loadWorld();
+  const store = new SaveStore(browserKV(), browserBlobs());
+  const { world, loadedDay } = await loadWorld(store);
 
+  let discardOnExit = false;
+  /** the quick save (one synchronous write): used when the window closes or is hidden */
   const saveWorld = () => {
-    try {
-      localStorage.setItem(SAVE_KEY, serialize(world));
-    } catch (err) {
-      console.warn('save failed', err);
-    }
+    if (!discardOnExit) store.saveLive(world);
+  };
+  /** leave this world for another slot or a new sea: save it in full, then reload */
+  const leave = async (then: () => void | Promise<void>) => {
+    await store.saveFull(world);
+    discardOnExit = true;
+    await then();
+    location.reload();
   };
   const saveSettings = () => {
     try {
@@ -138,26 +134,34 @@ async function boot() {
     loadedDay,
     saveSettings,
     saveWorld,
-    newWorld: () => {
-      try {
-        localStorage.removeItem(SAVE_KEY);
-        localStorage.setItem(FRESH_KEY, '1');
-      } catch {
-        /* ignore */
-      }
-      discardOnExit = true;
-      location.reload();
+    saves: {
+      active: () => store.active,
+      list: () => store.list(),
+      save: () => store.saveFull(world),
+      load: (slot) => leave(() => store.switchTo(slot)),
+      fresh: (slot, seed) => leave(() => store.startFresh(slot, seed)),
+      remove: (slot) => store.remove(slot),
+      rename: (slot, name) => {
+        // a world that has never been saved has no entry to name yet
+        if (slot === store.active && !store.list()[slot]) store.saveLive(world);
+        store.rename(slot, name);
+      },
+      exportText: () => serialize(world),
+      importText: (text, name) => store.importText(text, name),
+      quit: async () => {
+        await store.saveFull(world);
+        // the desktop app closes its window; a browser tab may not close itself
+        window.close();
+        return new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 400));
+      },
     },
   };
-  let discardOnExit = false;
   app = new App(uiRoot, host);
 
   window.addEventListener('resize', () => renderer?.resize());
-  window.addEventListener('beforeunload', () => {
-    if (!discardOnExit) saveWorld();
-  });
+  window.addEventListener('beforeunload', saveWorld);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && !discardOnExit) saveWorld();
+    if (document.hidden) saveWorld();
   });
 
   let last = performance.now();
@@ -209,7 +213,8 @@ async function boot() {
       const run = () => {
         savePending = false;
         lastSave = performance.now();
-        if (!discardOnExit) saveWorld();
+        // the day's save goes to the slot as well (the write happens off the main thread)
+        void store.saveFull(world);
       };
       const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
       if (idle) idle(run, { timeout: 1500 });
