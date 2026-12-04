@@ -40,6 +40,8 @@ function loadSettings(): Settings {
     mine: true,
     feedOpen: true,
     seenIntro: false,
+    guide: 0,
+    guideOff: false,
     sound: true,
     musicVol: 0.7,
     sfxVol: 0.7,

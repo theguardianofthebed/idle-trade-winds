@@ -689,3 +689,28 @@ body.ltw-picking .ltw-canvas { cursor: crosshair !important; }
 .seed-row input:focus { border-color: var(--gold); outline: none; }
 .seed-row small { color: var(--muted); user-select: text; }
 .row-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* the first-voyage guide: four small things to try, ticked off as they are done.
+   It sits in the gap between the chronicle (left) and the petitions (right), and narrows with it. */
+.guide { position: absolute; left: 400px; right: 358px; bottom: 14px; margin: 0 auto; max-width: 396px; padding: 10px 14px 12px; transform: translateY(24px); opacity: 0; pointer-events: none !important; transition: opacity 0.5s, transform 0.5s var(--ease), right 0.5s var(--ease); }
+.guide.open { opacity: 1; transform: none; pointer-events: auto !important; }
+.has-insp .guide { right: 756px; }
+.guide header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.guide header b { font-family: var(--ltw-font-display); font-size: 16px; color: var(--cream); flex: 1; }
+.guide-ico .ico { width: 16px; height: 16px; color: var(--gold); }
+.guide-x { font-size: 12px; color: var(--muted); padding: 2px 8px; border-radius: 12px; border: 1px solid var(--line-soft); white-space: nowrap; }
+.guide-x:hover { color: var(--cream); border-color: var(--line); }
+.guide ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.guide li { display: grid; grid-template-columns: 20px 1fr; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; }
+.guide li i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-soft); display: grid; place-items: center; font-style: normal; font-size: 10.5px; }
+.guide li.now { color: var(--cream); }
+.guide li.now i { border-color: var(--gold); color: var(--gold-hi); box-shadow: 0 0 10px rgba(232, 194, 122, 0.35); }
+.guide li.done { color: #6f8196; }
+.guide li.done span { text-decoration: line-through; text-decoration-color: rgba(143, 224, 168, 0.5); }
+.guide li.done i { border-color: transparent; background: rgba(143, 224, 168, 0.18); color: var(--good); font-size: 12px; }
+.guide-hint { margin: 8px 0 0; padding-top: 7px; border-top: 1px solid var(--line-soft); color: #c9d6e4; font-size: 12.5px; line-height: 1.5; }
+.has-guide .toasts { bottom: 218px; }
+.intro-on .guide { display: none; }
+/* no room for it beside an open panel on a small window: it waits until the panel is closed */
+@media (max-width: 1400px) { .has-insp .guide { display: none; } .has-insp.has-guide .toasts { bottom: 26px; } }
+@media (max-width: 1040px) { .guide { display: none; } .has-guide .toasts { bottom: 26px; } }

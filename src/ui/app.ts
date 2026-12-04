@@ -44,6 +44,9 @@ export interface Settings {
   mine: boolean;
   feedOpen: boolean;
   seenIntro: boolean;
+  /** the first-voyage guide: which steps are done (bits, in GUIDE_STEPS order) and whether it is put away */
+  guide: number;
+  guideOff: boolean;
   sound: boolean;
   /** 0..1 */
   musicVol: number;
@@ -93,6 +96,11 @@ function parseSel(v: string | null | undefined): Selection {
   if (kind === 'ship' || kind === 'port' || kind === 'water' || kind === 'faction') return { kind, id };
   return null;
 }
+/** the first-voyage guide: four small things to try, ticked off as the player does them */
+const GUIDE_STEPS = ['ship', 'almanac', 'mine', 'deed'] as const;
+type GuideStep = (typeof GUIDE_STEPS)[number];
+const GUIDE_ALL = (1 << GUIDE_STEPS.length) - 1;
+
 const sameSel = (a: Selection, b: Selection) => (!a && !b) || (!!a && !!b && a.kind === b.kind && a.id === b.id);
 
 export class App {
@@ -187,6 +195,7 @@ export class App {
         <div class="fleet-dock"></div>
       </div>
       <div class="pickbar"></div>
+      <div class="guide panel"></div>
       <div class="banner"></div>
       <aside class="feed panel ${s.feedOpen ? '' : 'shut'}">
         <header><button class="feed-head" data-act="feed-toggle">${ICON.book}<b>${t('ui.chronicle')}</b><span class="caret">${ICON.down}</span></button></header>
@@ -222,6 +231,7 @@ export class App {
         </details>
         <h3>${t('help.title')}</h3>
         <ul class="help">${['camera', 'select', 'time', 'overlays', 'deeds', 'fleet', 'almanac', 'keys'].map((k) => `<li>${t('help.' + k)}</li>`).join('')}</ul>
+        <div class="menu-row"><span class="muted">${t('guide.again.hint')}</span><button class="btn" data-act="guide-again">${t('guide.again')}</button></div>
       </div></div>
       <div class="overlay intro ${this.introOpen ? 'open' : ''}"><div class="intro-card">
         <div class="intro-mark">${ICON.wind}</div>
@@ -242,7 +252,7 @@ export class App {
       feed: q('.feed'), feedChips: q('.feed-chips'), feedList: q('.feed-list'), insp: q('.insp'), inspBody: q('.insp-body'),
       petitions: q('.petitions'), gazette: q('.gazette'), toasts: q('.toasts'), tip: q('.tip'), almanac: q('.almanac'), almBody: q('.alm-body'),
       menu: q('.overlay.menu'), intro: q('.overlay.intro'), banner: q('.banner'), speeds: q('.speeds'), toggles: q('.toggles'),
-      dock: q('.fleet-dock'), pickbar: q('.pickbar'), slots: q('.slots'),
+      dock: q('.fleet-dock'), pickbar: q('.pickbar'), slots: q('.slots'), guide: q('.guide'),
     };
     this.last = {};
     this.lastFeedId = -1;
@@ -373,6 +383,8 @@ export class App {
       case 'import': (this.el.menu.querySelector('[data-import]') as HTMLInputElement | null)?.click(); break;
       case 'quit': void this.quit(); break;
       case 'begin': this.begin(); break;
+      case 'guide-skip': this.host.settings.guideOff = true; this.host.saveSettings(); this.renderGuide(); break;
+      case 'guide-again': this.host.settings.guide = 0; this.host.settings.guideOff = false; this.host.saveSettings(); if (this.menuOpen) this.toggleMenu(); this.renderGuide(); break;
       case 'listen-auto': this.sound.setPreview(null); this.listenOpen = true; this.rebuild(); break;
       case 'sound-on': case 'sound-off': this.host.settings.sound = a === 'sound-on'; this.sound.setEnabled(this.host.settings.sound); this.host.saveSettings(); this.rebuild(); break;
     }
@@ -388,6 +400,7 @@ export class App {
     this.el.intro.classList.remove('open');
     this.el.ui.classList.remove('intro-on');
     this.renderSpeeds();
+    this.renderGuide();
   }
   togglePause() {
     this.paused = !this.paused;
@@ -402,11 +415,13 @@ export class App {
     this.almOpen = !this.almOpen;
     if (!this.almOpen) this.last.almShown = '';
     this.el.almanac.classList.toggle('open', this.almOpen);
-    if (this.almOpen) this.renderAlmanac(true);
+    if (this.almOpen) { this.renderAlmanac(true); this.mark('almanac'); }
+    this.renderGuide();
   }
   private toggleMenu() {
     this.menuOpen = !this.menuOpen;
     this.el.menu.classList.toggle('open', this.menuOpen);
+    this.renderGuide();
     if (this.menuOpen) this.renderSlots();
   }
 
@@ -553,6 +568,7 @@ export class App {
       this.el.inspBody.scrollTop = 0;
       this.renderInspector(true);
       if (focus) this.focus(sel);
+      if (sel.kind === 'ship' && !this.introOpen) this.mark('ship');
     }
   }
   /** a click on the 3D world */
@@ -652,6 +668,7 @@ export class App {
       this.el.favor.classList.remove('pulse');
       void this.el.favor.offsetWidth;
       this.el.favor.classList.add('pulse');
+      this.mark('deed');
       this.refreshAll();
     }
   }
@@ -664,6 +681,7 @@ export class App {
     this.el.ui.classList.toggle('picking', !!s);
     document.body.classList.toggle('ltw-picking', !!s);
     this.renderInspector(true);
+    this.renderGuide();
   }
   private sendShip(shipId: string, portId: string) {
     const can = canOrderSail(this.w, shipId, portId);
@@ -706,6 +724,7 @@ export class App {
           this.toast(t('own.launched.toast', { ship: L(s.name) }), 'good');
           this.sound.chime('player', 3);
           if (!this.host.settings.mine) this.toggleSetting('mine');
+          this.mark('mine');
           this.select({ kind: 'ship', id: s.id });
         }
         break;
@@ -748,8 +767,38 @@ export class App {
     const res = answerPetition(this.w, id, choice);
     if (res === 'noFavor') this.toast(t('deed.noFavor'), 'bad');
     else if (res === 'gone') this.toast(t('pet.tooLate'), 'bad');
-    else if (res === 'done') this.toast(t('deed.done'), 'good');
+    else if (res === 'done') { this.toast(t('deed.done'), 'good'); if (choice !== 'decline') this.mark('deed'); }
     this.refreshAll();
+  }
+
+  // --- the first-voyage guide --------------------------------------------------------
+  /** the player has just done one of the guide's steps */
+  private mark(step: GuideStep) {
+    const s = this.host.settings;
+    const bit = 1 << GUIDE_STEPS.indexOf(step);
+    if (s.guideOff || s.guide & bit) return;
+    s.guide |= bit;
+    this.host.saveSettings();
+    if (s.guide === GUIDE_ALL) this.sound.chime('player', 2);
+    this.renderGuide();
+  }
+  private renderGuide() {
+    const s = this.host.settings;
+    const el = this.el.guide;
+    const show = !s.guideOff && !this.introOpen && !this.almOpen && !this.menuOpen && !this.fleetUi.picking;
+    el.classList.toggle('open', show);
+    this.el.ui.classList.toggle('has-guide', show);
+    if (!show) return;
+    const all = s.guide === GUIDE_ALL;
+    const next = GUIDE_STEPS.find((_, i) => !(s.guide & (1 << i)));
+    const rows = GUIDE_STEPS.map((k, i) => {
+      const done = !!(s.guide & (1 << i));
+      return `<li class="${done ? 'done' : k === next ? 'now' : ''}"><i>${done ? '✓' : i + 1}</i><span>${t('guide.' + k)}</span></li>`;
+    }).join('');
+    this.set('guide', el, `
+      <header><span class="guide-ico">${ICON.wind}</span><b>${t('guide.title')}</b><button class="guide-x" data-act="guide-skip" title="${esc(t(all ? 'ui.close' : 'guide.skip'))}">${all ? t('ui.close') : t('guide.skip')}</button></header>
+      <ol>${rows}</ol>
+      <p class="guide-hint">${t(all ? 'guide.done' : 'guide.' + next + '.hint')}</p>`);
   }
 
   toast(msg: string, tone = '') {
