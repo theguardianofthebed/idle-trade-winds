@@ -27,9 +27,10 @@ src/sim/      시뮬레이션. 화면과 무관한 순수 로직. 상태는 전�
 src/render/   Three.js 3D 화면. World 를 읽기만 한다.
 src/ui/       DOM 인터페이스(인스펙터, 연감, 연대기, HUD). 글귀는 lang/ko.ts, lang/en.ts.
 src/ui/audio/ 음악과 효과음(전부 코드로 합성). score.ts = 악보, music.ts = 연주, sfx.ts = 효과음, index.ts = 믹서.
-src/main.ts   세계 만들기/불러오기, 게임 루프, 저장.
+src/main.ts   세계 만들기/불러오기, 게임 루프.
+src/saves.ts  저장 칸 3개(본문은 IndexedDB, 목록과 '닫힐 때 쓰는 사본'은 localStorage). 저장소를 주입받아 테스트 가능.
 electron/     데스크톱 창(dist/ 를 띄우기만 함).
-scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서).
+scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서, longrun.ts = 장기 실행, fleetcheck.ts = 플레이어 배가 균형을 흔드는지).
 tests/        vitest 테스트.
 docs/         기획 원문과 설계 문서.
 ```

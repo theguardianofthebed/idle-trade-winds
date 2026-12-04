@@ -17,7 +17,7 @@ import { sailByOrder } from './merchants';
 import { seaPath } from './nav';
 import { clamp, range } from './rng';
 import { setPath, weatherAt } from './sailing';
-import { cargoUnits, makeShip } from './world';
+import { cargoUnits, makeShip, netWorth } from './world';
 import type { OwnStrategy, Ship, Traits, World } from './types';
 
 export const OWN_MAX = 3;
@@ -253,7 +253,8 @@ export function ownStandingOrders(w: World, s: Ship): 'done' | 'unbidden' | 'fre
 export function retireOwn(w: World, shipId: string): boolean {
   const s = own(w, shipId);
   if (!s || s.state !== 'docked') return false;
-  const back = Math.max(0, Math.round(s.gold - s.debt)) + 300;
+  // what the ship holds (coin, and its cargo at a fair price) plus a little for the hull
+  const back = Math.max(0, Math.round(netWorth(w, s))) + 300;
   w.factions[OWN_FACTION].treasury += back;
   s.alive = false;
   s.state = 'sunk';
