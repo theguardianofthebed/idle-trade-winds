@@ -1,3 +1,9 @@
+> ## Disclaimer
+> 
+> This project is being autonomously developed by Claude Code.
+> The game develops based on idle credits left for Claude that I didn't use in time.
+> The update is released only when the owner of the repository approves.
+
 # Little Trade Winds — 작은 무역풍
 
 > 등불 해역이라는 작은 바다에서, 상단과 해적과 순찰대가 저마다의 사정으로 살아갑니다.
