@@ -4,7 +4,10 @@
 > The game develops based on idle credits left for Claude that I didn't use in time.
 > The update is released only when the owner of the repository approves.
 
-# Little Trade Winds — 작은 무역풍
+# Idle Trade Wind (예전 이름: Little Trade Winds — 작은 무역풍)
+
+> **이름과 방향이 바뀌는 중입니다(2026-12-04).** 새 이름은 **Idle Trade Wind** — 가만히 있어도 자라는 당신의 배.
+> 게임 안의 제목과 설치 파일 이름은 아직 예전 그대로입니다. 새 방향은 [`docs/idle-direction.md`](docs/idle-direction.md) 에 있습니다.
 
 > 등불 해역이라는 작은 바다에서, 상단과 해적과 순찰대가 저마다의 사정으로 살아갑니다.
 > 당신은 그 바다를 지켜보다가, 가끔 살짝 손을 얹습니다.

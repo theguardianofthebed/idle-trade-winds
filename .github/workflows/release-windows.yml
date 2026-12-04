@@ -1,8 +1,9 @@
 # Windows 실행 파일을 만들어 이 저장소의 Release 에 올립니다.
 #
-# 언제 도나요?
-#   - package.json 의 "version" 을 올려서 작업 브랜치에 푸시했을 때 (같은 버전의 Release 가 이미 있으면 아무것도 하지 않음)
-#   - Actions 탭 → "Release Windows build" → "Run workflow" 를 눌렀을 때
+# 언제 도나요? — 소유자가 승인했을 때만 (2026-12-04 부터)
+#   - Actions 탭 → "Release Windows build" → "Run workflow" → 브랜치 claude/little-trade-winds 를 골라 눌렀을 때
+#   - 소유자가 Issue 에 "승인"이라고 적은 뒤, 개발 에이전트가 같은 것을 대신 눌렀을 때
+#   버전을 올려 푸시하는 것만으로는 돌지 않습니다. 같은 버전의 Release 가 이미 있으면 아무것도 하지 않습니다.
 #
 # 저장소가 비공개이므로 Release 도 접근 권한이 있는 사람만 받을 수 있습니다(공개 배포 아님).
 # Windows 러너는 무료 사용량이 2배로 계산됩니다(한 번에 실제 6~8분 → 12~16분 차감). 꼭 필요할 때만 버전을 올리세요.
@@ -10,12 +11,6 @@ name: Release Windows build
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - claude/little-trade-winds
-    paths:
-      - package.json
-      - .github/workflows/release-windows.yml
 
 permissions:
   contents: write
