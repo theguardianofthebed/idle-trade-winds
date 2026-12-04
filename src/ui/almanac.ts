@@ -9,6 +9,7 @@ import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, clock, dayLabel, ent, esc, eventHtml, fmt, t, tx } from './i18n';
 import { dangerLevel, findEvent, portStatusChips, rankLabel, relLevel } from './inspector';
+import { shownFactions } from './fleet';
 import { crestSvg } from './portrait';
 
 export type AlmTab = 'glance' | 'trade' | 'crews' | 'waters' | 'houses' | 'ports' | 'chronicle';
@@ -195,7 +196,7 @@ export function seaBrief(w: World): string {
   if (storm) add(ICON.weather ?? '', t('brief.storm', { storm: esc(L(storm.name)), water: ent('water', waterAt(storm.pos.x, storm.pos.y)) }), 'warn');
 
   // --- the houses
-  const houses = FACTIONS.filter((f) => f.kind === 'merchant').map((f) => ({ f, worth: w.factions[f.id].worth })).filter((x) => x.worth.length > 0);
+  const houses = FACTIONS.filter((f) => f.kind === 'merchant' && !f.player).map((f) => ({ f, worth: w.factions[f.id].worth })).filter((x) => x.worth.length > 0);
   if (houses.length) {
     const top = houses.sort((a, b) => b.worth[b.worth.length - 1] - a.worth[a.worth.length - 1])[0];
     const now = top.worth[top.worth.length - 1];
@@ -204,7 +205,7 @@ export function seaBrief(w: World): string {
     let html = t('brief.house.' + trend, { faction: ent('faction', top.f.id), gold: fmt(now) });
     let feud: { a: string; b: string; r: number } | null = null;
     for (const a of FACTIONS) for (const b of FACTIONS) {
-      if (a.id >= b.id || a.kind !== 'merchant' || b.kind !== 'merchant') continue;
+      if (a.id >= b.id || a.kind !== 'merchant' || b.kind !== 'merchant' || a.player || b.player) continue;
       const r = w.factions[a.id].relations[b.id] ?? 0;
       if (r < -35 && (!feud || r < feud.r)) feud = { a: a.id, b: b.id, r };
     }
@@ -314,12 +315,13 @@ function watersTab(w: World): string {
 }
 
 function housesTab(w: World): string {
+  const FS = shownFactions(w);
   let head = '<th></th>';
-  for (const f of FACTIONS) head += `<th data-sel="faction:${f.id}" title="${esc(L(f.name))}">${crestSvg(f.id, 30)}</th>`;
+  for (const f of FS) head += `<th data-sel="faction:${f.id}" title="${esc(L(f.name))}">${crestSvg(f.id, 30)}</th>`;
   let rows = '';
-  for (const a of FACTIONS) {
+  for (const a of FS) {
     rows += `<tr><td class="g" data-sel="faction:${a.id}">${crestSvg(a.id, 22)}<span>${esc(L(a.name))}</span></td>`;
-    for (const b of FACTIONS) {
+    for (const b of FS) {
       if (a.id === b.id) { rows += `<td class="self"></td>`; continue; }
       const v = w.factions[a.id].relations[b.id] ?? 0;
       const lvl = relLevel(v);
@@ -332,8 +334,8 @@ function housesTab(w: World): string {
   let out = `<section class="card"><h3>${t('alm.relMatrix')}</h3><p class="hint">${t('alm.relMatrix.hint')}</p><div class="scroll-x"><table class="matrix rel-matrix"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div><p class="legend rel-legend">${[-3, -2, -1, 0, 1, 2].map((l) => `<span class="rc rel${l}">${t('rel.' + l)}</span>`).join('')}</p></section>`;
 
   const pacts: string[] = [];
-  for (let i = 0; i < FACTIONS.length; i++) for (let j = i + 1; j < FACTIONS.length; j++) {
-    const a = FACTIONS[i], b = FACTIONS[j];
+  for (let i = 0; i < FS.length; i++) for (let j = i + 1; j < FS.length; j++) {
+    const a = FS[i], b = FS[j];
     const v = w.factions[a.id].relations[b.id] ?? 0;
     const pirateSide = a.kind === 'pirate' || b.kind === 'pirate';
     const bothPir = a.kind === 'pirate' && b.kind === 'pirate';
@@ -346,7 +348,7 @@ function housesTab(w: World): string {
   }
   for (const inc of w.incidents) if (inc.kind === 'dispute' && inc.portId && inc.factionA) pacts.push(`<li class="warn">${t('port.status.dispute', { faction: '' }).replace(/\s*$/, '')} ${ent('faction', inc.factionA)} ↔ ${ent('port', inc.portId)}</li>`);
   out += `<div class="two"><section class="card"><h3>${t('alm.feuds')}</h3>${pacts.length ? `<ul class="pacts">${pacts.join('')}</ul>` : `<p class="muted">${t('alm.feuds.none')}</p>`}</section>`;
-  out += `<section class="card"><h3>${t('fac.worth')}</h3><ul class="houses">${FACTIONS.map((f) => {
+  out += `<section class="card"><h3>${t('fac.worth')}</h3><ul class="houses">${FS.map((f) => {
     const fs = w.factions[f.id];
     const n = w.ships.filter((s) => s.alive && s.factionId === f.id).length;
     return `<li data-sel="faction:${f.id}">${crestSvg(f.id, 34)}<div><b>${esc(L(f.name))}</b><small>${t('fkind.' + f.kind)} · ${t('fac.crews')} ${n}</small></div>${spark(fs.worth.length > 1 ? fs.worth : [0, 0], 110, 26, f.color)}<b class="num">${fmt(fs.worth[fs.worth.length - 1] ?? fs.treasury)}</b></li>`;

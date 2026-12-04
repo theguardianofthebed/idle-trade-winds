@@ -1,9 +1,16 @@
 // The whole interface: time ribbon, chronicle feed, inspector, almanac,
 // petitions, dawn ledger, tooltips, menu and intro.
-import { GOOD, PORT, WATER, openPorts, waterAt } from '../sim/data';
+import { GOOD, OWN_FACTION, PORT, WATER, openPorts, waterAt } from '../sim/data';
 import { daylight, hourOf } from '../sim/chronicle';
 import { portNeeds, seasonOf } from '../sim/economy';
 import { DEEDS, answerPetition, canDeed, doDeed, type DeedId } from '../sim/player';
+import {
+  canEndow, canLaunch, canOrderSail, cancelOrder, endowFromPurse, launchOwn, orderHold, orderSail, ownShips, renameOwn, retireOwn, setAuto, setStrategy,
+  type Pay,
+} from '../sim/fleet';
+import { tradeOutlook } from '../sim/merchants';
+import type { OwnStrategy } from '../sim/types';
+import { awaiting, fleetDockHtml, type FleetUi } from './fleet';
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
 import { ICON } from './icons';
@@ -17,7 +24,7 @@ export interface RendererLike {
   setHover(sel: Selection): void;
   focusOn(target: Vec2 | Selection, opts?: { distance?: number; instant?: boolean }): void;
   follow(shipId: string | null): void;
-  setOverlays(o: Partial<{ lanes: boolean; danger: boolean; weather: boolean; labels: boolean }>): void;
+  setOverlays(o: Partial<{ lanes: boolean; danger: boolean; weather: boolean; labels: boolean; mine: boolean }>): void;
   setLang(lang: Lang): void;
   setPortBadges(b: Record<string, { text: string; tone?: 'good' | 'warn' | 'bad' | 'info' }>): void;
   setQuality(q: 'low' | 'medium' | 'high'): void;
@@ -32,6 +39,8 @@ export interface Settings {
   danger: boolean;
   labels: boolean;
   cinema: boolean;
+  /** ping markers on the player's own ships */
+  mine: boolean;
   feedOpen: boolean;
   seenIntro: boolean;
   sound: boolean;
@@ -99,6 +108,8 @@ export class App {
   private listenOpen = false;
   /** when the player last moved the view with the wheel or keys (ms) */
   private inputAt = 0;
+  /** the interface's own state for the player's fleet (which lists are open, what is being picked) */
+  private fleetUi: FleetUi = { destOpen: false, load: true, picking: null, renaming: null };
 
   constructor(root: HTMLElement, host: AppHost) {
     this.root = root;
@@ -154,7 +165,10 @@ export class App {
         <button class="tgl" data-act="tgl-danger" title="${esc(t('ui.peril.tip'))} (P)">${ICON.skull}<span>${t('ui.peril')}</span></button>
         <button class="tgl" data-act="tgl-labels" title="${esc(t('ui.labels.tip'))}">${ICON.tag}<span>${t('ui.labels')}</span></button>
         <button class="tgl" data-act="tgl-cinema" title="${esc(t('ui.cinema.tip'))}">${ICON.film}<span>${t('ui.cinema')}</span></button>
+        <button class="tgl tgl-mine" data-act="tgl-mine" title="${esc(t('ui.mine.tip'))} (M)">${ICON.ship}<span>${t('ui.mine')}</span></button>
+        <div class="fleet-dock"></div>
       </div>
+      <div class="pickbar"></div>
       <div class="banner"></div>
       <aside class="feed panel ${s.feedOpen ? '' : 'shut'}">
         <header><button class="feed-head" data-act="feed-toggle">${ICON.book}<b>${t('ui.chronicle')}</b><span class="caret">${ICON.down}</span></button></header>
@@ -185,7 +199,7 @@ export class App {
         </details>
         <div class="menu-row"><button class="btn" data-act="save">${t('ui.save')}</button><button class="btn danger" data-act="new-world">${t('ui.newWorld')}</button></div>
         <h3>${t('help.title')}</h3>
-        <ul class="help">${['camera', 'select', 'time', 'overlays', 'deeds', 'almanac', 'keys'].map((k) => `<li>${t('help.' + k)}</li>`).join('')}</ul>
+        <ul class="help">${['camera', 'select', 'time', 'overlays', 'deeds', 'fleet', 'almanac', 'keys'].map((k) => `<li>${t('help.' + k)}</li>`).join('')}</ul>
       </div></div>
       <div class="overlay intro ${this.introOpen ? 'open' : ''}"><div class="intro-card">
         <div class="intro-mark">${ICON.wind}</div>
@@ -205,6 +219,7 @@ export class App {
       feed: q('.feed'), feedChips: q('.feed-chips'), feedList: q('.feed-list'), insp: q('.insp'), inspBody: q('.insp-body'),
       petitions: q('.petitions'), gazette: q('.gazette'), toasts: q('.toasts'), tip: q('.tip'), almanac: q('.almanac'), almBody: q('.alm-body'),
       menu: q('.overlay.menu'), intro: q('.overlay.intro'), banner: q('.banner'), speeds: q('.speeds'), toggles: q('.toggles'),
+      dock: q('.fleet-dock'), pickbar: q('.pickbar'),
     };
     this.last = {};
     this.lastFeedId = -1;
@@ -251,6 +266,15 @@ export class App {
 
   private onKey(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const field = e.target as HTMLElement | null;
+    if (field && (field.tagName === 'INPUT' || field.tagName === 'TEXTAREA')) {
+      // typing a name must not pause the sea or change its speed
+      if (field.hasAttribute('data-own-name')) {
+        if (e.key === 'Enter') { e.preventDefault(); this.own('rename-ok', field); }
+        else if (e.key === 'Escape') { e.preventDefault(); this.own('rename-no', field); }
+      }
+      return;
+    }
     if (this.introOpen) {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.begin(); }
       return;
@@ -260,12 +284,14 @@ export class App {
     else if (k >= '1' && k <= '4') this.setSpeed(+k - 1);
     else if (k === 'Tab') { e.preventDefault(); this.toggleAlmanac(); }
     else if (k === 'Escape') {
-      if (this.menuOpen) this.toggleMenu();
+      if (this.fleetUi.picking) this.setPicking(null);
+      else if (this.menuOpen) this.toggleMenu();
       else if (this.almOpen) this.toggleAlmanac();
       else if (this.sel) this.select(null);
     } else if (k === 'f' || k === 'F') this.toggleFollow();
     else if (k === 'l' || k === 'L') this.toggleSetting('lanes');
     else if (k === 'p' || k === 'P') this.toggleSetting('danger');
+    else if (k === 'm' || k === 'M') this.toggleSetting('mine');
   }
 
   private onClick(e: MouseEvent) {
@@ -289,6 +315,7 @@ export class App {
       this.rebuild();
       return;
     }
+    if ((n = hit('data-own'))) { if (!(n as HTMLButtonElement).disabled) this.own(n.dataset.own!, n); return; }
     if ((n = hit('data-sel'))) { this.select(parseSel(n.dataset.sel), true); return; }
     if ((n = hit('data-act'))) { this.act(n.dataset.act!); return; }
     if ((n = hit('data-ev'))) { this.focusEvent(+n.dataset.ev!); return; }
@@ -308,6 +335,7 @@ export class App {
       case 'tgl-danger': this.toggleSetting('danger'); break;
       case 'tgl-labels': this.toggleSetting('labels'); break;
       case 'tgl-cinema': this.toggleSetting('cinema'); break;
+      case 'tgl-mine': this.toggleSetting('mine'); break;
       case 'gazette-close': this.timers.gazette = 0; this.el.gazette.classList.remove('open'); break;
       case 'banner': if (this.bannerEv) this.focusEvent(this.bannerEv.id); break;
       case 'save': this.host.saveWorld(); this.toast(t('ui.saved'), 'good'); break;
@@ -348,7 +376,7 @@ export class App {
     this.menuOpen = !this.menuOpen;
     this.el.menu.classList.toggle('open', this.menuOpen);
   }
-  private toggleSetting(k: 'lanes' | 'danger' | 'labels' | 'cinema') {
+  private toggleSetting(k: 'lanes' | 'danger' | 'labels' | 'cinema' | 'mine') {
     const s = this.host.settings;
     s[k] = !s[k];
     if (k === 'cinema') {
@@ -360,9 +388,9 @@ export class App {
   }
   private applyOverlays() {
     const s = this.host.settings;
-    this.host.renderer?.setOverlays({ lanes: s.lanes, danger: s.danger, labels: s.labels, weather: true });
+    this.host.renderer?.setOverlays({ lanes: s.lanes, danger: s.danger, labels: s.labels, weather: true, mine: s.mine });
     const btns = this.el.toggles.querySelectorAll('.tgl');
-    (['lanes', 'danger', 'labels', 'cinema'] as const).forEach((k, i) => btns[i]?.classList.toggle('on', s[k]));
+    (['lanes', 'danger', 'labels', 'cinema', 'mine'] as const).forEach((k, i) => btns[i]?.classList.toggle('on', s[k]));
   }
   private setLanguage(lang: Lang) {
     this.host.settings.lang = lang;
@@ -394,6 +422,11 @@ export class App {
       const id = sel.id;
       if (!this.w.ships.some((s) => s.id === id) && !this.w.graveyard.some((g) => g.id === id)) sel = null;
     }
+    if (!sameSel(sel, this.sel)) {
+      // a different panel: nothing half-typed or half-picked carries over
+      this.fleetUi.renaming = null;
+      if (this.fleetUi.picking && !(sel && sel.kind === 'ship' && sel.id === this.fleetUi.picking)) this.setPicking(null);
+    }
     this.sel = sel;
     this.host.renderer?.setSelection(sel);
     if (this.following && (!sel || sel.kind !== 'ship' || sel.id !== this.following)) this.setFollow(null);
@@ -408,6 +441,19 @@ export class App {
   /** a click on the 3D world */
   pick(sel: Selection) {
     if (this.introOpen) return;
+    // choosing the next harbour for one of the player's ships
+    const picking = this.fleetUi.picking;
+    if (picking) {
+      if (sel && sel.kind === 'port') {
+        this.sendShip(picking, sel.id);
+        this.setPicking(null);
+        return;
+      }
+      // a click on one of the player's other ships just changes who is being sent
+      if (sel && sel.kind === 'ship' && this.w.ships.some((s) => s.id === sel.id && s.alive && s.own)) { this.select(sel); this.setPicking(sel.id); return; }
+      if (!sel || sel.kind !== 'water') this.setPicking(null);
+      return;
+    }
     if (this.host.settings.cinema && sel) this.toggleSetting('cinema');
     this.select(sel);
   }
@@ -436,7 +482,14 @@ export class App {
       const p = PORT[sel.id];
       if (!p) return '';
       const needs = p.hidden ? null : portNeeds(w.ports[sel.id]);
-      return `<b>${esc(L(p.name))}</b><small>${t('portkind.' + p.kind)} · ${esc(L(p.epithet))}</small>${needs ? `<p class="tip-flags">${portStatusChips(w, sel.id)}</p>` + (needs.scarce.length ? `<p>${t('alm.col.needs')}: ${needs.scarce.slice(0, 3).map((g) => esc(L(GOOD[g].name))).join(', ')}</p>` : '') : ''}`;
+      let send = '';
+      const ps = this.fleetUi.picking ? w.ships.find((x) => x.id === this.fleetUi.picking && x.alive) : undefined;
+      if (ps) {
+        const can = canOrderSail(w, ps.id, sel.id);
+        const o = can.ok ? tradeOutlook(w, ps).find((x) => x.port === sel.id) : undefined;
+        send = `<p class="tip-send">${can.ok ? t('own.tip.send', { ship: L(ps.name) }) + (o ? ` · ${o.days.toFixed(1)}${t('ui.daysShort')}` + (o.profit != null && o.qty > 0 && this.fleetUi.load ? ` · ${o.profit >= 0 ? '+' : ''}${fmt(Math.round(o.profit))}` : '') : '') : t(can.why ?? 'own.badPort')}</p>`;
+      }
+      return `<b>${esc(L(p.name))}</b><small>${t('portkind.' + p.kind)} · ${esc(L(p.epithet))}</small>${send}${needs ? `<p class="tip-flags">${portStatusChips(w, sel.id)}</p>` + (needs.scarce.length ? `<p>${t('alm.col.needs')}: ${needs.scarce.slice(0, 3).map((g) => esc(L(GOOD[g].name))).join(', ')}</p>` : '') : ''}`;
     }
     if (sel.kind === 'water') {
       const wd = WATER[sel.id];
@@ -485,6 +538,95 @@ export class App {
       this.refreshAll();
     }
   }
+  // --- the player's own fleet ------------------------------------------------------
+  private setPicking(id: string | null) {
+    this.fleetUi.picking = id;
+    const s = id ? this.w.ships.find((x) => x.id === id) : undefined;
+    this.el.pickbar.innerHTML = s ? `<div class="pick-card">${ICON.target}<span>${t('own.pick.bar', { ship: esc(L(s.name)) })}</span><button class="link" data-own="pick-cancel">${t('ui.cancel')} (Esc)</button></div>` : '';
+    this.el.pickbar.classList.toggle('open', !!s);
+    this.el.ui.classList.toggle('picking', !!s);
+    document.body.classList.toggle('ltw-picking', !!s);
+    this.renderInspector(true);
+  }
+  private sendShip(shipId: string, portId: string) {
+    const can = canOrderSail(this.w, shipId, portId);
+    if (!can.ok) { this.toast(t(can.why ?? 'own.badPort'), 'bad'); return; }
+    if (orderSail(this.w, shipId, portId, this.fleetUi.load)) {
+      const s = this.w.ships.find((x) => x.id === shipId)!;
+      this.toast(t('own.sent', { ship: L(s.name), port: L(PORT[portId].name) }), 'good');
+      this.sound.chime('player', 2);
+    }
+    this.afterOwn();
+  }
+  private afterOwn() {
+    this.renderDock();
+    this.renderInspector(true);
+    this.renderAlmanac(true);
+  }
+  private renderDock() {
+    this.set('dock', this.el.dock, fleetDockHtml(this.w, this.sel?.kind === 'ship' ? this.sel.id : null));
+  }
+  /** a click on one of the fleet's own controls */
+  private own(action: string, n: HTMLElement) {
+    const w = this.w;
+    const ui = this.fleetUi;
+    const shipId = n.dataset.ship ?? (this.sel?.kind === 'ship' ? this.sel.id : '');
+    const portId = n.dataset.port ?? '';
+    switch (action) {
+      case 'guide': {
+        // show where a ship can be launched: the harbour panel has the button
+        const cur = this.sel?.kind === 'port' && canLaunch(w, this.sel.id, 'favor').why !== 'own.badPort' ? this.sel.id : 'auremar';
+        this.select({ kind: 'port', id: cur }, true);
+        this.toast(t('own.launch.guide'), '');
+        return;
+      }
+      case 'launch': {
+        const pay = (n.dataset.pay as Pay) ?? 'favor';
+        const can = canLaunch(w, portId, pay);
+        if (!can.ok) { this.toast(t(can.why ?? 'own.badPort'), 'bad'); return; }
+        const s = launchOwn(w, portId, pay);
+        if (s) {
+          this.toast(t('own.launched.toast', { ship: L(s.name) }), 'good');
+          this.sound.chime('player', 3);
+          if (!this.host.settings.mine) this.toggleSetting('mine');
+          this.select({ kind: 'ship', id: s.id });
+        }
+        break;
+      }
+      case 'strategy': setStrategy(w, shipId, n.dataset.strat as OwnStrategy); break;
+      case 'auto': setAuto(w, shipId, n.dataset.v === '1'); break;
+      case 'sail': this.sendShip(shipId, portId); return;
+      case 'hold': if (orderHold(w, shipId)) this.toast(t('own.held'), 'good'); break;
+      case 'cancel': cancelOrder(w, shipId); break;
+      case 'dest': ui.destOpen = !ui.destOpen; break;
+      case 'load': ui.load = n.dataset.v === '1'; break;
+      case 'pick': this.setPicking(ui.picking === shipId ? null : shipId); return;
+      case 'pick-cancel': this.setPicking(null); return;
+      case 'rename': ui.renaming = shipId; this.renderInspector(true); (this.el.inspBody.querySelector('[data-own-name]') as HTMLInputElement | null)?.select(); return;
+      case 'rename-ok': {
+        const field = this.el.inspBody.querySelector('[data-own-name]') as HTMLInputElement | null;
+        const id = ui.renaming;
+        ui.renaming = null;
+        if (id && field && renameOwn(w, id, field.value)) { this.lastFeedId = -1; this.host.renderer?.setLang(getLang()); }
+        break;
+      }
+      case 'rename-no': ui.renaming = null; break;
+      case 'retire': {
+        const s = w.ships.find((x) => x.id === shipId);
+        if (!s || !window.confirm(t('own.retire.confirm', { ship: L(s.name) }))) return;
+        if (retireOwn(w, shipId)) { this.toast(t('own.retired.toast', { ship: L(s.name) }), ''); this.select(null); }
+        break;
+      }
+      case 'endow': {
+        const can = canEndow(w, portId);
+        if (!can.ok) { this.toast(t(can.why ?? 'own.badPort'), 'bad'); return; }
+        if (endowFromPurse(w, portId)) this.toast(t('own.endowed.toast', { port: L(PORT[portId].name) }), 'good');
+        break;
+      }
+    }
+    this.afterOwn();
+  }
+
   private petition(id: number, choice: string) {
     const res = answerPetition(this.w, id, choice);
     if (res === 'noFavor') this.toast(t('deed.noFavor'), 'bad');
@@ -568,7 +710,8 @@ export class App {
       const e = w.chronicle[i];
       if (!passes(e, this.feedFilter)) continue;
       const row = headlineRow(e, Math.floor(e.t / 24) !== Math.floor(w.t / 24));
-      rows.push(e.id > prevMax ? row.replace('class="log-row', 'class="log-row fresh') : row);
+      const cls = (e.id > prevMax ? ' fresh' : '') + (e.factions?.includes(OWN_FACTION) ? ' mine' : '');
+      rows.push(cls ? row.replace('class="log-row', 'class="log-row' + cls) : row);
     }
     if (this.pointerDown) { this.lastFeedId = -1; return; }
     this.set('feed', this.el.feedList, rows.length ? `<ul class="log">${rows.join('')}</ul>` : `<p class="muted pad">${t('ui.noEvents')}</p>`);
@@ -576,7 +719,8 @@ export class App {
     for (let i = w.chronicle.length - 1; i >= 0; i--) {
       const e = w.chronicle[i];
       if (e.id <= this.lastEvId) break;
-      if (e.weight >= 3) this.bannerQueue.unshift(e);
+      // the great events, and anything of note that happens to the player's own ships
+      if (e.weight >= 3 || (e.weight >= 2 && e.tag !== 'player' && e.factions?.includes(OWN_FACTION) && e.type !== 'ev.tradeBig')) this.bannerQueue.unshift(e);
       if (e.weight >= 2 && !this.introOpen && SPEEDS[this.speedIdx] < 24) this.sound.chime(e.tag as Parameters<Sound['chime']>[0], e.weight);
     }
     if (w.chronicle.length) this.lastEvId = w.chronicle[w.chronicle.length - 1].id;
@@ -602,14 +746,14 @@ export class App {
   /** returns true when it did real work this frame */
   private renderInspector(force = false): boolean {
     if (!this.sel) return false;
-    if (!force && this.pointerDown) return false;
+    if (!force && (this.pointerDown || this.fleetUi.renaming)) return false;
     // nothing moves while the world is paused: no need to rebuild the same panel
     const stamp = `${this.w.t}|${this.sel.kind}:${this.sel.id}|${this.following}|${getLang()}|${this.w.player.favor}`;
     if (!force && this.last.inspStamp === stamp) return false;
     this.last.inspStamp = stamp;
     const body = this.el.inspBody;
     const top = body.scrollTop;
-    const html = inspectorHtml(this.w, this.sel, this.following === this.sel.id);
+    const html = inspectorHtml(this.w, this.sel, this.following === this.sel.id, this.fleetUi);
     if (!html) { this.select(null); return true; }
     if (this.set('insp', body, html)) body.scrollTop = top;
     return true;
@@ -701,6 +845,21 @@ export class App {
     this.timers.cinema = lively.length ? 12 : 16;
   }
 
+  /** tell the player, once, when one of their ships starts waiting for orders or is lost */
+  private fleetSeen: Record<string, 'wait' | 'ok'> = {};
+  private checkFleet() {
+    const w = this.w;
+    if (this.fleetUi.picking && !w.ships.some((s) => s.id === this.fleetUi.picking && s.alive)) this.setPicking(null);
+    for (const s of ownShips(w)) {
+      const now = awaiting(s) ? 'wait' : 'ok';
+      if (now === 'wait' && this.fleetSeen[s.id] === 'ok' && !this.introOpen) {
+        this.toast(t('own.waiting.toast', { ship: L(s.name), port: L(PORT[s.portId ?? s.homePortId].name) }), '');
+        if (SPEEDS[this.speedIdx] < 24) this.sound.chime('player', 2);
+      }
+      this.fleetSeen[s.id] = now;
+    }
+  }
+
   private refreshAll() {
     this.renderSpeeds();
     this.renderRibbon();
@@ -710,6 +869,7 @@ export class App {
     this.renderAlmanac(true);
     this.renderPetitions();
     this.renderBadges();
+    this.renderDock();
   }
 
   /** once per frame */
@@ -781,6 +941,8 @@ export class App {
       this.timers.slow = 0.8;
       this.renderPetitions();
       this.renderBadges();
+      this.renderDock();
+      this.checkFleet();
       this.tuneSound();
       if (this.hoverSel) this.el.tip.innerHTML = this.tipHtml(this.hoverSel);
       if (this.following && !w.ships.some((s) => s.id === this.following && s.alive)) this.setFollow(null);

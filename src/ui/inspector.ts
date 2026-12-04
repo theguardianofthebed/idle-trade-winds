@@ -1,5 +1,5 @@
 // The agent inspector: who they are, what they are doing, and why.
-import { FACTION, FACTIONS, GOOD, GOODS, GOOD_IDS, PORT, WATER, WATERS, waterAt } from '../sim/data';
+import { FACTION, GOOD, GOODS, GOOD_IDS, PORT, WATER, WATERS, waterAt } from '../sim/data';
 import { CONS_BASE, consRate, makes, portNeeds, prodRate, tariffFor } from '../sim/economy';
 import { RANK_MAX, rankOutlook, riseDays, seatFor } from '../sim/growth';
 import { settleOutlook } from '../sim/settle';
@@ -12,6 +12,7 @@ import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, dayLabel, ent, esc, eventHtml, fmt, goodChip, t, tx } from './i18n';
 import { crestSvg, portEmblem, portraitSvg } from './portrait';
+import { keeperHtml, ownOrdersHtml, portFleetHtml, shownFactions, type FleetUi } from './fleet';
 
 export function findEvent(w: World, id: number): ChronicleEvent | undefined {
   const a = w.chronicle;
@@ -119,7 +120,7 @@ function shipWhere(w: World, s: Ship): string {
   return tx('state.' + s.state, params);
 }
 
-function shipInspector(w: World, s: Ship, following: boolean): string {
+function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): string {
   const f = FACTION[s.factionId];
   const day = Math.floor(w.t / 24);
   let out = `<header class="insp-head" style="--fc:${f.color}">
@@ -139,6 +140,7 @@ function shipInspector(w: World, s: Ship, following: boolean): string {
   if (s.targetShipId) flags.push(`<span class="flag warn"><span>${tx('insp.targeting', { ship: s.targetShipId })}</span></span>`);
   out += `<div class="insp-actions"><button class="chip-btn ${following ? 'on' : ''}" data-act="follow">${ICON.eye}${t(following ? 'ui.following' : 'ui.follow')}</button><button class="chip-btn" data-act="locate">${ICON.target}${t('ui.locate')}</button>${flags.join('')}</div>`;
 
+  if (s.own) out += blk(t('own.orders'), ownOrdersHtml(w, s, ui), 'blk-orders');
   out += blk(t('insp.now'), decisionHtml(s.decision), 'blk-now');
   const deeds: DeedId[] = s.kind === 'merchant' ? ['bless', 'whisper'] : s.kind === 'pirate' ? ['omen'] : ['bless'];
   out += blk(t('insp.deeds'), `<div class="deeds">${deeds.map((d) => deedBtn(w, d, s.id)).join('')}</div>`, 'blk-deeds');
@@ -320,6 +322,8 @@ function portInspector(w: World, id: string): string {
     <div class="spark-row">${spark(port.history.prosperity, 250, 30, col)}</div>`);
 
   out += blk(t('insp.deeds'), `<div class="deeds">${(['invest', 'relief', 'festival'] as DeedId[]).map((d) => deedBtn(w, d, id)).join('')}</div>`, 'blk-deeds');
+  const fleet = portFleetHtml(w, id);
+  if (fleet) out += blk(t('own.port'), fleet, 'blk-orders');
   out += blk(t('port.growth'), growthHtml(w, port) + (port.foundedT !== undefined && port.mother ? `<p class="muted">${tx('port.founded', { mother: port.mother, day: Math.floor(port.foundedT / 24) + 1 })}</p>` : ''));
 
   // --- why
@@ -353,7 +357,7 @@ function portInspector(w: World, id: string): string {
 
   out += blk(t('port.inHarbour'), shipsBlk);
 
-  const standing = FACTIONS.filter((f) => f.kind === 'merchant').map((f) => `<li><span>${ent('faction', f.id)}</span>${biMeter((port.standing[f.id] ?? 0) / 100)}<b>${Math.round(tariffFor(port, f.id) * 100)}%</b></li>`).join('');
+  const standing = shownFactions(w).filter((f) => f.kind === 'merchant').map((f) => `<li><span>${ent('faction', f.id)}</span>${biMeter((port.standing[f.id] ?? 0) / 100)}<b>${Math.round(tariffFor(port, f.id) * 100)}%</b></li>`).join('');
   out += blk(t('port.standing'), `<ul class="kv">${standing}</ul>`);
   out += blk(t('port.events'), logHtml(w, port.log, 8));
   return out;
@@ -419,9 +423,10 @@ function factionInspector(w: World, id: string): string {
   </header>
   <p class="blurb">${esc(L(f.blurb))}</p>`;
   const crews = w.ships.filter((s) => s.alive && s.factionId === id);
+  if (f.player) out += blk(t('own.fleet'), keeperHtml(w), 'blk-orders');
   out += blk(t('fac.worth'), `<div class="stats"><div class="stat"><span>${t('fac.treasury')}</span><b>${fmt(fs.treasury)}</b></div><div class="stat"><span>${t('fac.crews')}</span><b>${crews.length}</b></div></div><div class="spark-row">${spark(fs.worth, 250, 36, f.color)}</div>${fs.respawnAt.length ? `<p class="note">${t('fac.replacing', { n: fs.respawnAt.length })}</p>` : ''}`);
   out += blk(t('fac.crews'), `<ul class="here">${crews.map((s) => `<li class="k-${s.kind}">${ent('ship', s.id)}<small>${esc(L(s.captain.name))} · ${tx(s.decision?.key ?? 'goal.none', s.decision?.params ?? {})}</small></li>`).join('')}</ul>`);
-  const rel = FACTIONS.filter((o) => o.id !== id).map((o) => {
+  const rel = shownFactions(w).filter((o) => o.id !== id).map((o) => {
     const v = fs.relations[o.id] ?? 0;
     const note = fs.relationNotes.find((n) => n.other === o.id);
     return `<li><span>${ent('faction', o.id)}</span>${biMeter(v / 100)}<b class="rel${relLevel(v)}">${t('rel.' + relLevel(v))}</b>${note ? `<small class="rel-note">${note.delta > 0 ? '▲' : '▼'} ${tx(note.key, note.params ?? {})} · ${t('ui.day', { n: note.day + 1 })}</small>` : ''}</li>`;
@@ -431,7 +436,7 @@ function factionInspector(w: World, id: string): string {
   return out;
 }
 
-export function inspectorHtml(w: World, sel: Selection, following: boolean): string {
+export function inspectorHtml(w: World, sel: Selection, following: boolean, ui: FleetUi = { destOpen: false, load: true, picking: null, renaming: null }): string {
   if (!sel) return '';
   if (sel.kind === 'ship') {
     const s = w.ships.find((x) => x.id === sel.id);
@@ -440,7 +445,7 @@ export function inspectorHtml(w: World, sel: Selection, following: boolean): str
       if (!g) return '';
       return `<header class="insp-head" style="--fc:${FACTION[g.factionId].color}"><div class="insp-id"><div class="kicker">${t('kind.' + g.kind)} · ${ent('faction', g.factionId)}</div><h2>${esc(L(g.name))}</h2><div class="sub">${esc(L(g.captain))}</div><div class="where">${t('alm.fate.' + g.fate)} · ${t('ui.day', { n: g.day + 1 })}</div></div></header>`;
     }
-    return shipInspector(w, s, following);
+    return shipInspector(w, s, following, ui);
   }
   if (sel.kind === 'port') return w.ports[sel.id] ? portInspector(w, sel.id) : '';
   if (sel.kind === 'water') return w.waters[sel.id] ? waterInspector(w, sel.id) : '';

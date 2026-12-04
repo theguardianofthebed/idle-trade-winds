@@ -12,6 +12,7 @@ import { U, createEnv, updateEnv, type Env } from './env';
 import { Fx } from './fx';
 import { buildTerrain, makeShapes, makeShoreTexture, type Shape } from './islands';
 import './labels.css';
+import { Pings, type PingShip } from './pings';
 import { Labels } from './labels';
 import { Beam, DECAL_GLOW, DECAL_RING, DECAL_SELECT, Decals, Gulls, Pillar } from './life';
 import { Ambient, GlowPoints, Particles } from './points';
@@ -27,7 +28,7 @@ import { makeWorldMaterial } from './worldmat';
 
 export type Lang = 'en' | 'ko';
 export type Quality = 'low' | 'medium' | 'high';
-export interface Overlays { lanes: boolean; danger: boolean; weather: boolean; labels: boolean }
+export interface Overlays { lanes: boolean; danger: boolean; weather: boolean; labels: boolean; /** ping markers on the player's own ships */ mine: boolean }
 export interface RendererOptions {
   container: HTMLElement;
   world: World;
@@ -71,6 +72,8 @@ const SEL_GOLD = rgb('#ffe6a6');
 const SEL_COL: Record<string, RGB> = { merchant: rgb('#ffe2a0'), pirate: rgb('#ff8a72'), warden: rgb('#a9ccff') };
 const BLESS = rgb('#ffe9a8');
 const OMEN = rgb('#9a6cff');
+const MINE = rgb('#cfa9ff');
+const MINE_ALERT = rgb('#ffc46b');
 
 /** everything that depends on the quality setting */
 class Stage {
@@ -197,7 +200,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   let lang: Lang = opts.lang;
   let world = opts.world;
   let disposed = false;
-  const overlays: Overlays = { lanes: false, danger: false, weather: true, labels: true };
+  const overlays: Overlays = { lanes: false, danger: false, weather: true, labels: true, mine: true };
   let selection: Selection = null;
   let hover: Selection = null;
   let followId: string | null = null;
@@ -210,6 +213,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   const routeBuf = new Float32Array(2 * 300);
   const route = { pts: routeBuf, n: 0 };
   const labelShips: { id: string; name: string; kind: string; x: number; y: number; z: number }[] = [];
+  const pingShips: PingShip[] = [];
 
   const rig = new CameraRig(canvas, {
     onClick: (x, y) => { if (opts.onPick) opts.onPick(pick(x, y, false)); },
@@ -218,6 +222,12 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   });
   let stage = new Stage(renderer, rig.camera, quality);
   let labels = new Labels(container, lang, stage.info);
+  const pings = new Pings(container);
+  pings.onClick = (id, offscreen) => {
+    const sel: Selection = { kind: 'ship', id };
+    if (offscreen) focusOn(sel);
+    if (opts.onPick) opts.onPick(sel);
+  };
   let badges: Record<string, { text: string; tone?: string }> = {};
   wire();
 
@@ -403,6 +413,21 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       const pose = ships.pose(s.id);
       if (pose) decals.add(pose.x, 1.0, pose.z, pose.r * 2.1, blessed ? BLESS : OMEN, 0.5 + 0.15 * Math.sin(env.time * 2 + i), DECAL_GLOW, 0.1, 0, blessed ? 0.8 : 0.7);
     }
+    // the player's own ships: a soft ring on the water, and a ping pennant over it
+    pingShips.length = 0;
+    if (overlays.mine) {
+      for (let i = 0; i < world.ships.length; i++) {
+        const s = world.ships[i];
+        if (!s.alive || !s.own) continue;
+        const pose = ships.pose(s.id);
+        if (!pose) continue;
+        const alert = !s.own.auto && s.state === 'docked' && !s.own.order;
+        const beat = 0.5 + 0.5 * Math.sin(env.time * 2.4 + i * 2.1);
+        decals.add(pose.x, 1.1, pose.z, pose.r * 1.3 + 2.6 * zoomK + beat * 1.2, alert ? MINE_ALERT : MINE, 0.5 + 0.25 * beat, DECAL_RING, 0.08, 0, 1.2);
+        const chosen = !!selection && selection.kind === 'ship' && selection.id === s.id;
+        pingShips.push({ id: s.id, name: s.name[lang], x: pose.x, y: pose.y + 4, z: pose.z, alert, selected: chosen });
+      }
+    }
     const mark = (sel: Selection, strong: boolean) => {
       if (!sel) return;
       if (sel.kind === 'ship') {
@@ -428,7 +453,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
             decals.add(ex, 1.2, ez, (5 + 2.4 * zoomK) * (0.4 + 0.3 * Math.sin(env.time * 3)), col, 0.5, DECAL_GLOW, 0.1, 0, 1.2);
           }
         } else decals.add(pose.x, 1.15, pose.z, r, col, 0.6, DECAL_RING, 0.06, 0, 1.1);
-        if (opts.shipLabels !== false) labelShips.push({ id: s.id + lang, name: s.name[lang], kind: s.kind, x: pose.x, y: pose.y + 15 * (pose.r / 7), z: pose.z });
+        if (opts.shipLabels !== false && !(overlays.mine && s.own)) labelShips.push({ id: s.id + lang, name: s.name[lang], kind: s.kind, x: pose.x, y: pose.y + 15 * (pose.r / 7), z: pose.z });
       } else if (sel.kind === 'port') {
         const p = PORT[sel.id];
         const info = stage.info[sel.id];
@@ -467,6 +492,8 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     labels.showPorts = overlays.labels;
     labels.showWaters = overlays.danger;
     labels.update(cam, cssW, cssH, world, labelShips);
+    pings.visible = overlays.mine;
+    pings.update(cam, cssW, cssH, pingShips);
 
     // draw
     renderer.info.reset();
@@ -564,6 +591,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       rig.dispose();
       stage.dispose();
       labels.dispose();
+      pings.dispose();
       renderer.dispose();
       canvas.remove();
     },

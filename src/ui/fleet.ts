@@ -1,0 +1,148 @@
+// The player's own ships in the interface: the little dock on the left, the
+// orders block in a ship's panel, and the fleet lines in harbour and house panels.
+import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
+import { AWAIT_HOURS, OWN_MAX, STRATEGY_IDS, canEndow, canLaunch, canOrderSail, endowCost, launchCost, ownShips, purse, type Pay } from '../sim/fleet';
+import { tradeOutlook } from '../sim/merchants';
+import type { FactionDef, Ship, World } from '../sim/types';
+import { ICON, goodIcon } from './icons';
+import { L, esc, fmt, portName, t } from './i18n';
+
+/** what the panel needs to know about the interface's own state */
+export interface FleetUi {
+  /** the list of harbours to send a ship to is open */
+  destOpen: boolean;
+  /** load a cargo for the harbour named (false: sail as it is) */
+  load: boolean;
+  /** the ship whose next harbour is being picked on the map */
+  picking: string | null;
+  /** the ship whose name is being typed */
+  renaming: string | null;
+}
+
+/** the player's house is not listed among the others until it has put a ship to sea */
+export function shownFactions(w: World): FactionDef[] {
+  return FACTIONS.filter((f) => !f.player || w.player.launched > 0);
+}
+
+const isMine = (s: Ship) => !!s.own && s.alive;
+/** waiting in harbour for the player's word */
+export const awaiting = (s: Ship) => isMine(s) && !s.own!.auto && s.state === 'docked' && !s.own!.order;
+
+function shipLine(s: Ship): string {
+  const o = s.own!;
+  if (o.order?.kind === 'sail' && s.state === 'docked') return t('own.line.casting', { port: portName(o.order.port ?? '') });
+  if (o.order?.kind === 'hold') return t('own.line.hold', { port: portName(s.portId ?? '') });
+  if (awaiting(s)) return t('own.line.await', { port: portName(s.portId ?? '') });
+  if (s.state === 'docked') return t('own.line.docked', { port: portName(s.portId ?? '') });
+  if (s.state === 'fleeing') return t('own.line.fleeing', { port: portName(s.destPortId ?? '') });
+  return t('own.line.sailing', { port: portName(s.destPortId ?? '') });
+}
+
+/** the little fleet list under the map toggles */
+export function fleetDockHtml(w: World, selId: string | null): string {
+  const mine = ownShips(w);
+  const cost = launchCost(w);
+  let out = '';
+  if (mine.length || w.player.launched > 0) {
+    out += `<button class="fd-head" data-sel="faction:${OWN_FACTION}" title="${esc(t('own.dock.tip'))}">${ICON.ship}<b>${t('own.dock.title')}</b><span>${mine.length}/${OWN_MAX}</span><small>${ICON.coin}${fmt(Math.round(purse(w)))}</small></button>`;
+  }
+  for (const s of mine) {
+    const alert = awaiting(s);
+    const hurt = s.hull < 45 || !!s.pursuerId;
+    out += `<button class="fd-ship${alert ? ' alert' : ''}${hurt ? ' hurt' : ''}${selId === s.id ? ' sel' : ''}" data-sel="ship:${s.id}" title="${esc(t('own.strat.' + s.own!.strategy))} · ${esc(t(s.own!.auto ? 'own.mode.auto' : 'own.mode.manual'))}"><i class="fd-dot st-${s.state === 'docked' ? 'docked' : s.state === 'fleeing' ? 'fleeing' : 'sailing'}"></i><span class="fd-name">${esc(L(s.name))}</span><small>${esc(shipLine(s))}</small></button>`;
+  }
+  if (mine.length < OWN_MAX) {
+    const can = w.player.favor >= cost.favor || purse(w) >= cost.gold;
+    out += `<button class="fd-add${can ? '' : ' dim'}" data-own="guide" title="${esc(t('own.launch.tip'))}"><b>+</b><span>${t(mine.length ? 'own.dock.more' : 'own.dock.first')}</span><small>${ICON.spark}${cost.favor}</small></button>`;
+  }
+  return out;
+}
+
+function orderNow(w: World, s: Ship): string {
+  const o = s.own!;
+  const ord = o.order;
+  if (ord?.kind === 'sail') return t(s.state === 'docked' ? 'own.now.sailSoon' : 'own.now.sail', { port: portName(ord.port ?? '') });
+  if (ord?.kind === 'hold') return t('own.now.hold', { hours: Math.max(1, Math.ceil((ord.until ?? 0) - w.t)) });
+  if (!o.auto && s.state === 'docked') {
+    if (o.waitT > 0) return t('own.now.await', { hours: Math.max(1, Math.ceil(Math.max(8, AWAIT_HOURS / (1 + 2 * o.unbidden)) - (w.t - o.waitT))) });
+    return t('own.now.unbidden');
+  }
+  return t(o.auto ? 'own.now.auto' : 'own.now.manualSea');
+}
+
+/** the orders block at the top of one of the player's ships */
+export function ownOrdersHtml(w: World, s: Ship, ui: FleetUi): string {
+  const o = s.own!;
+  const docked = s.state === 'docked';
+  let out = `<div class="seg own-mode"><button data-own="auto" data-v="1" data-ship="${s.id}" class="${o.auto ? 'on' : ''}" title="${esc(t('own.mode.auto.tip'))}">${t('own.mode.auto')}</button><button data-own="auto" data-v="0" data-ship="${s.id}" class="${o.auto ? '' : 'on'}" title="${esc(t('own.mode.manual.tip'))}">${t('own.mode.manual')}</button></div>`;
+  out += `<p class="note">${t(o.auto ? 'own.mode.auto.tip' : 'own.mode.manual.tip')}</p>`;
+  out += `<h5>${t('own.strategy')}</h5><div class="strats">${STRATEGY_IDS.map((k) => `<button class="strat ${o.strategy === k ? 'on' : ''}" data-own="strategy" data-strat="${k}" data-ship="${s.id}" title="${esc(t('own.strat.' + k + '.tip'))}">${t('own.strat.' + k)}</button>`).join('')}</div><p class="note">${t('own.strat.' + o.strategy + '.tip')}</p>`;
+  out += `<h5>${t('own.order')}</h5><p class="order-now${awaiting(s) ? ' alert' : ''}">${esc(orderNow(w, s))}${o.order ? ` <button class="link" data-own="cancel" data-ship="${s.id}">${t('own.cancel')}</button>` : ''}</p>`;
+  const picking = ui.picking === s.id;
+  out += `<div class="deeds"><button class="deed ${picking ? 'on' : ''}" data-own="pick" data-ship="${s.id}" title="${esc(t('own.pick.tip'))}">${ICON.target}<span class="deed-name">${t(picking ? 'own.pick.on' : 'own.pick')}</span></button><button class="deed ${ui.destOpen ? 'on' : ''}" data-own="dest" title="${esc(t('own.dest.tip'))}"><span class="deed-name">${t('own.dest')}</span><span class="caret">${ui.destOpen ? ICON.up : ICON.down}</span></button>${docked ? `<button class="deed" data-own="hold" data-ship="${s.id}" title="${esc(t('own.hold.tip'))}"><span class="deed-name">${t('own.hold')}</span></button>` : ''}</div>`;
+  if (ui.destOpen) {
+    const look = tradeOutlook(w, s).filter((x) => canOrderSail(w, s.id, x.port).ok);
+    out += `<div class="seg own-load"><button data-own="load" data-v="1" class="${ui.load ? 'on' : ''}" title="${esc(t('own.load.tip'))}">${t('own.load')}</button><button data-own="load" data-v="0" class="${ui.load ? '' : 'on'}" title="${esc(t('own.noload.tip'))}">${t('own.noload')}</button></div>`;
+    out += `<table class="outlook"><thead><tr><th>${t('own.col.port')}</th><th>${t('own.col.days')}</th><th>${t('own.col.profit')}</th><th>${t('own.col.risk')}</th></tr></thead><tbody>`;
+    for (const x of look) {
+      const risk = Math.round(x.risk * 100);
+      const profit = x.profit == null ? `<span class="muted">${t('own.atSea')}</span>` : x.qty > 0 && ui.load ? `${x.top ? goodIcon(x.top) : ''}<b class="${x.profit >= 0 ? 'pos' : 'neg'}">${x.profit >= 0 ? '+' : ''}${fmt(Math.round(x.profit))}</b>` : `<span class="muted">—</span>`;
+      out += `<tr data-own="sail" data-ship="${s.id}" data-port="${x.port}" class="${o.order?.kind === 'sail' && o.order.port === x.port ? 'on' : ''}"><td>${esc(portName(x.port))}</td><td>${x.days.toFixed(1)}${t('ui.daysShort')}</td><td>${profit}</td><td class="${risk >= 35 ? 'neg' : risk >= 15 ? 'warn' : ''}">${x.profit == null ? '' : risk + '%'}</td></tr>`;
+    }
+    out += `</tbody></table><p class="hint">${t(docked ? 'own.dest.hint' : 'own.dest.hintSea')}</p>`;
+  }
+  if (ui.renaming === s.id) {
+    out += `<div class="own-rename"><input type="text" maxlength="24" value="${esc(L(s.name))}" data-own-name aria-label="${esc(t('own.rename'))}"><button class="btn" data-own="rename-ok" data-ship="${s.id}">${t('own.rename.ok')}</button><button class="btn ghost" data-own="rename-no">${t('ui.cancel')}</button></div>`;
+  } else {
+    out += `<div class="own-foot"><span class="muted">${t('own.paid', { gold: fmt(Math.round(o.paid)) })}</span><button class="link" data-own="rename" data-ship="${s.id}">${t('own.rename')}</button><button class="link danger" data-own="retire" data-ship="${s.id}" ${docked ? '' : 'disabled'} title="${esc(t('own.retire.tip'))}">${t('own.retire')}</button></div>`;
+  }
+  return out;
+}
+
+function launchBtn(w: World, portId: string, pay: Pay): string {
+  const can = canLaunch(w, portId, pay);
+  const cost = launchCost(w);
+  const tip = t('own.launch.tip') + (can.ok ? '' : ' — ' + t(can.why!));
+  return `<button class="deed" data-own="launch" data-port="${portId}" data-pay="${pay}" ${can.ok ? '' : 'disabled'} title="${esc(tip)}"><span class="deed-name">${t(pay === 'favor' ? 'own.launch' : 'own.launch.gold')}</span><span class="deed-cost">${pay === 'favor' ? ICON.spark + cost.favor : ICON.coin + fmt(cost.gold)}</span></button>`;
+}
+
+/** what the player's fleet can do at this harbour (empty when nothing applies) */
+export function portFleetHtml(w: World, portId: string): string {
+  const def = PORT[portId];
+  const port = w.ports[portId];
+  if (!def || !port || def.hidden || port.vacant) return '';
+  const mine = ownShips(w);
+  let out = '';
+  const here = mine.filter((s) => s.state === 'docked' && s.portId === portId);
+  const away = mine.filter((s) => !(s.state === 'docked' && s.portId === portId));
+  if (here.length) out += `<p class="note">${t('own.port.here', { n: here.length })}: ${here.map((s) => `<a class="ent ent-ship mine" data-sel="ship:${s.id}">${esc(L(s.name))}</a>`).join(', ')}</p>`;
+  if (away.length) {
+    out += `<h5>${t('own.port.send')}</h5><div class="deeds">${away.map((s) => {
+      const going = s.own!.order?.kind === 'sail' && s.own!.order.port === portId;
+      return `<button class="deed ${going ? 'on' : ''}" data-own="sail" data-ship="${s.id}" data-port="${portId}" title="${esc(t('own.port.send.tip'))}">${ICON.ship}<span class="deed-name">${esc(L(s.name))}</span></button>`;
+    }).join('')}</div>`;
+  }
+  if (mine.length < OWN_MAX && def.kind !== 'haven') {
+    out += `<div class="deeds">${launchBtn(w, portId, 'favor')}${w.player.launched > 0 ? launchBtn(w, portId, 'gold') : ''}</div>`;
+    if (!mine.length) out += `<p class="hint">${t('own.launch.hint')}</p>`;
+  }
+  if (w.player.launched > 0) {
+    const can = canEndow(w, portId);
+    out += `<div class="deeds"><button class="deed" data-own="endow" data-port="${portId}" ${can.ok ? '' : 'disabled'} title="${esc(t('own.endow.tip') + (can.ok ? '' : ' — ' + t(can.why!)))}"><span class="deed-name">${t('own.endow')}</span><span class="deed-cost">${ICON.coin}${fmt(endowCost(w, portId))}</span></button></div>`;
+  }
+  return out;
+}
+
+/** the fleet page shown at the top of the player's own house */
+export function keeperHtml(w: World): string {
+  const mine = ownShips(w);
+  const cost = launchCost(w);
+  const p = purse(w);
+  let out = `<div class="stats"><div class="stat"><span>${t('own.purse')}</span><b class="${p < 0 ? 'neg' : ''}">${fmt(Math.round(p))}</b></div><div class="stat"><span>${t('own.ships')}</span><b>${mine.length}<small>/${OWN_MAX}</small></b></div><div class="stat"><span>${t('own.launched')}</span><b>${w.player.launched}</b></div></div>`;
+  out += mine.length
+    ? `<ul class="here fleet-list">${mine.map((s) => `<li class="k-mine${awaiting(s) ? ' alert' : ''}"><a class="ent ent-ship mine" data-sel="ship:${s.id}">${esc(L(s.name))}</a><small>${esc(t('own.strat.' + s.own!.strategy))} · ${esc(shipLine(s))} · ${t('own.paid', { gold: fmt(Math.round(s.own!.paid)) })}</small></li>`).join('')}</ul>`
+    : `<p class="muted">${t('own.none')}</p>`;
+  out += `<p class="hint">${t('own.about')}</p>`;
+  if (mine.length < OWN_MAX) out += `<p class="hint">${t('own.next', { favor: cost.favor, gold: fmt(cost.gold) })}</p>`;
+  return out;
+}

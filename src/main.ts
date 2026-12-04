@@ -38,6 +38,7 @@ function loadSettings(): Settings {
     danger: false,
     labels: true,
     cinema: false,
+    mine: true,
     feedOpen: true,
     seenIntro: false,
     sound: true,
