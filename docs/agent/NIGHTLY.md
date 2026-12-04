@@ -71,7 +71,7 @@
 
 ### 6. 기록과 보고
 
-1. 커밋·푸시(브랜치 `claude/little-trade-winds`).
+1. 커밋·푸시(브랜치 `claude/idle-trade-winds`).
 2. `STATUS.md` 를 실제와 맞게.
 3. **`docs/reports/YYYY-MM-DD.md`** 를 씁니다(아래 양식). Claude 채팅 프로젝트가 이 파일로 진행 상황을 압니다.
 4. 소유자가 해 볼 것이나 정해 줄 것이 생겼으면 우편함 Issue 19 에 짧게 댓글을 답니다(매일 달지 않습니다 — 알릴 것이 있을 때만).
@@ -111,8 +111,8 @@
    Issue 를 하나 엽니다 — 제목 `[릴리스 승인 요청] v<버전>`, 내용은 달라진 것과 확인한 것. (버전을 올려 푸시해도 이제 빌드는 저절로 돌지 않습니다.)
 2. 소유자가 승인하는 방법 둘 중 하나:
    - 그 Issue(또는 우편함)에 **"승인"** 이라고 댓글 → 다음 밤에 에이전트가 빌드를 돌립니다.
-   - GitHub 의 Actions 탭 → **Release Windows build** → **Run workflow** → 브랜치 `claude/little-trade-winds` 선택 → 바로 빌드됩니다.
-3. 에이전트가 돌릴 때: `gh api repos/theguardianofthebed/little-trade-wind/actions/workflows/release-windows.yml/dispatches -f ref=claude/little-trade-winds`,
+   - GitHub 의 Actions 탭 → **Release Windows build** → **Run workflow** → 브랜치 `claude/idle-trade-winds` 선택 → 바로 빌드됩니다.
+3. 에이전트가 돌릴 때: `gh api repos/theguardianofthebed/little-trade-wind/actions/workflows/release-windows.yml/dispatches -f ref=claude/idle-trade-winds`,
    끝나면 Release 에 파일 3개가 올라갔는지 확인하고 Issue 에 링크를 답니다.
 4. 승인 없이 빌드를 돌리지 않습니다. 승인을 재촉하지도 않습니다.
 

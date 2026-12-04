@@ -52,7 +52,7 @@
 터미널(Windows 는 PowerShell)을 열고 한 줄씩 실행합니다.
 
 ```bash
-git clone -b claude/little-trade-winds https://github.com/theguardianofthebed/little-trade-wind.git
+git clone -b claude/idle-trade-winds https://github.com/theguardianofthebed/little-trade-wind.git
 ```
 
 ```bash

@@ -22,7 +22,7 @@
 2. **지침:** [`instructions.md`](instructions.md) 의 상자 안 글을 프로젝트의 지침 칸에 붙여 넣습니다.
 3. **자료:** 프로젝트 자료에 이 저장소를 연결합니다.
    - 저장소가 비공개라서 웹 검색으로는 읽을 수 없습니다. 프로젝트 자료에서 GitHub 를 연결하고 저장소 `theguardianofthebed/little-trade-wind` 를 고릅니다.
-   - **브랜치는 `claude/little-trade-winds`** 를 고릅니다(`main` 은 없습니다).
+   - **브랜치는 `claude/idle-trade-winds`** 를 고릅니다(`main` 은 없습니다).
    - 고를 파일: `STATUS.md`, `AGENTS.md`, `README.md`, 그리고 **`docs/` 폴더 전체**. 코드(`src/`)는 넣지 않아도 됩니다. 세계의 규칙은 `docs/simulation-notes.md` 에 글로 적혀 있습니다.
    - GitHub 연결이 보이지 않으면 위 파일들을 내려받아 직접 올려도 됩니다. 이 경우 밤샘 보고가 쌓일 때마다 다시 올려야 합니다.
 4. **대화하기 전에 자료를 최신으로:** 밤샘 에이전트가 매일 저장소를 바꾸므로, 중요한 대화 전에는 프로젝트 자료의 동기화(새로 고침)를 한 번 눌러 주세요. Claude 가 "STATUS.md 날짜가 며칠 전"이라고 하면 동기화가 안 된 것입니다.

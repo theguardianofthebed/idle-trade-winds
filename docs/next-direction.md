@@ -220,7 +220,7 @@ _원문은 [`PROJECT_BRIEF.md`](PROJECT_BRIEF.md) Part D. **세 가지 모두 �
 
 ## 변하지 않는 약속
 
-- 작업 브랜치는 `claude/little-trade-winds`. main 병합 금지.
+- 작업 브랜치는 `claude/idle-trade-winds`. main 병합 금지.
 - 유료 API·유료 서비스·새 결제 금지. 외부 DB·운영 서버 금지. 모든 것은 로컬에서 혼자 돌아가야 합니다.
 - 남의 그림·음악·디자인을 베끼지 않습니다. 참고는 느낌까지만.
 - 선장들은 LLM 이 아니라 규칙과 수식으로 움직입니다.
