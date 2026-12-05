@@ -128,11 +128,34 @@ export function setAuto(w: World, shipId: string, auto: boolean): boolean {
   return true;
 }
 
+/** a name the player typed: no control characters or markup, at most 24 characters */
+const cleanName = (name: string) => name.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24);
+
 export function renameOwn(w: World, shipId: string, name: string): boolean {
   const s = own(w, shipId);
-  const clean = name.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24);
+  const clean = cleanName(name);
   if (!s || !clean) return false;
   s.name = { en: clean, ko: clean };
+  return true;
+}
+
+/** the player names the captain of one of their ships (asked when the ship is launched, and whenever they like) */
+export function renameCaptain(w: World, shipId: string, name: string): boolean {
+  const s = own(w, shipId);
+  const clean = cleanName(name);
+  if (!s || !clean) return false;
+  s.captain.name = { en: clean, ko: clean };
+  return true;
+}
+
+/** the player picks another face for the captain's portrait (null: the face the captain came with).
+ *  Only the picture changes: nothing in the simulation depends on it. */
+export function setCaptainFace(w: World, shipId: string, face: number | null): boolean {
+  const s = own(w, shipId);
+  if (!s) return false;
+  if (face === null || face === s.captain.portraitSeed) { delete s.captain.face; return true; }
+  if (!Number.isInteger(face) || face < 0 || face >= 1e9) return false;
+  s.captain.face = face;
   return true;
 }
 

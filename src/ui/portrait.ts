@@ -25,10 +25,12 @@ function shade(hex: string, k: number): string {
 }
 
 export function portraitSvg(c: Captain, factionId: string, kind: ShipKind, size = 96): string {
-  const r = rng(c.portraitSeed);
+  // the player may have picked another face for the captain of one of their own ships
+  const seed = c.face ?? c.portraitSeed;
+  const r = rng(seed);
   const f = FACTION[factionId];
   const tr = c.traits;
-  const id = 'p' + c.portraitSeed.toString(36);
+  const id = 'p' + seed.toString(36);
   const skin = SKIN[Math.floor(r() * SKIN.length)];
   const old = c.age > 50;
   let hair = HAIR[Math.floor(r() * HAIR.length)];

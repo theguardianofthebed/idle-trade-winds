@@ -121,6 +121,9 @@ export interface Captain {
   name: LText;
   title: LText;
   portraitSeed: number;
+  /** the face the player picked for the captain of one of their own ships: the portrait is drawn from this
+   *  instead of portraitSeed. The simulation never reads it. */
+  face?: number;
   age: number;
   traits: Traits;
 }

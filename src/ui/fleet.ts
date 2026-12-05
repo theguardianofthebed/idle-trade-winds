@@ -6,6 +6,7 @@ import { tradeOutlook } from '../sim/merchants';
 import type { FactionDef, Ship, World } from '../sim/types';
 import { ICON, goodIcon } from './icons';
 import { L, esc, fmt, portName, t } from './i18n';
+import { portraitSvg } from './portrait';
 
 /** what the panel needs to know about the interface's own state */
 export interface FleetUi {
@@ -17,6 +18,34 @@ export interface FleetUi {
   picking: string | null;
   /** the ship whose name is being typed */
   renaming: string | null;
+  /** the ship whose captain is being named (asked at launch) */
+  naming: string | null;
+  /** the ship whose captain's portrait is being chosen, and which page of faces is shown */
+  faces: string | null;
+  facePage: number;
+}
+
+/** how many faces one page of the portrait chooser offers */
+export const FACES_PER_PAGE = 8;
+/** the faces offered for a captain: always the same for the same ship and page; page 0 begins with the face they came with */
+export function faceChoices(s: Ship, page: number): number[] {
+  const base = s.captain.portraitSeed;
+  return Array.from({ length: FACES_PER_PAGE }, (_, i) =>
+    page === 0 && i === 0 ? base : ((base ^ Math.imul(page * FACES_PER_PAGE + i + 1, 0x9e3779b1)) >>> 0) % 1_000_000_000);
+}
+
+/** under the header of one of the player's ships: name the captain, change the portrait */
+export function ownCaptainHtml(s: Ship, ui: FleetUi): string {
+  if (ui.naming === s.id) {
+    return `<div class="own-captain"><p class="note">${t('own.captain.ask')}</p><div class="own-rename"><input type="text" maxlength="24" value="${esc(L(s.captain.name))}" data-own-captain aria-label="${esc(t('own.captain.rename'))}"><button class="btn" data-own="captain-ok" data-ship="${s.id}">${t('own.rename.ok')}</button><button class="btn ghost" data-own="captain-no">${t('own.captain.keep')}</button></div></div>`;
+  }
+  if (ui.faces === s.id) {
+    const now = s.captain.face ?? s.captain.portraitSeed;
+    const faces = faceChoices(s, ui.facePage).map((seed) =>
+      `<button class="face${seed === now ? ' on' : ''}" data-own="face" data-face="${seed}" data-ship="${s.id}">${portraitSvg({ ...s.captain, face: seed }, s.factionId, s.kind, 56)}</button>`).join('');
+    return `<div class="own-captain"><p class="note">${t('own.face.hint')}</p><div class="faces">${faces}</div><div class="own-foot"><button class="link" data-own="faces-more">${t('own.face.more')}</button><span class="muted"></span><button class="link" data-own="faces-close">${t('ui.close')}</button></div></div>`;
+  }
+  return `<div class="own-captain links"><button class="link" data-own="captain" data-ship="${s.id}">${t('own.captain.rename')}</button><button class="link" data-own="faces" data-ship="${s.id}">${t('own.face')}</button></div>`;
 }
 
 /** the player's house is not listed among the others until it has put a ship to sea */

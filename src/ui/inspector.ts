@@ -12,7 +12,7 @@ import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, dayLabel, ent, esc, eventHtml, fmt, goodChip, t, tx } from './i18n';
 import { crestSvg, portEmblem, portraitSvg } from './portrait';
-import { keeperHtml, ownOrdersHtml, portFleetHtml, shownFactions, type FleetUi } from './fleet';
+import { keeperHtml, ownCaptainHtml, ownOrdersHtml, portFleetHtml, shownFactions, type FleetUi } from './fleet';
 
 export function findEvent(w: World, id: number): ChronicleEvent | undefined {
   const a = w.chronicle;
@@ -124,7 +124,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   const f = FACTION[s.factionId];
   const day = Math.floor(w.t / 24);
   let out = `<header class="insp-head" style="--fc:${f.color}">
-    <div class="insp-portrait">${portraitSvg(s.captain, s.factionId, s.kind, 92)}</div>
+    <div class="insp-portrait">${s.own && s.alive ? `<button class="portrait-btn" data-own="faces" data-ship="${s.id}" title="${esc(t('own.face'))}">${portraitSvg(s.captain, s.factionId, s.kind, 92)}</button>` : portraitSvg(s.captain, s.factionId, s.kind, 92)}</div>
     <div class="insp-id">
       <div class="kicker">${t('kind.' + s.kind)} · ${ent('faction', s.factionId)}</div>
       <h2>${esc(L(s.name))}</h2>
@@ -132,6 +132,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
       <div class="where">${shipWhere(w, s)}</div>
     </div>
   </header>`;
+  if (s.own && s.alive) out += ownCaptainHtml(s, ui);
   const flags: string[] = [];
   if (s.blessedUntil > w.t) flags.push(`<span class="flag good">${ICON.spark}${t('insp.blessed')}</span>`);
   if (s.omenUntil > w.t) flags.push(`<span class="flag bad">${t('insp.omen')}</span>`);
@@ -436,7 +437,7 @@ function factionInspector(w: World, id: string): string {
   return out;
 }
 
-export function inspectorHtml(w: World, sel: Selection, following: boolean, ui: FleetUi = { destOpen: false, load: true, picking: null, renaming: null }): string {
+export function inspectorHtml(w: World, sel: Selection, following: boolean, ui: FleetUi = { destOpen: false, load: true, picking: null, renaming: null, naming: null, faces: null, facePage: 0 }): string {
   if (!sel) return '';
   if (sel.kind === 'ship') {
     const s = w.ships.find((x) => x.id === sel.id);

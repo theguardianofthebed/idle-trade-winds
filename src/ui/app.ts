@@ -5,7 +5,7 @@ import { daylight, hourOf } from '../sim/chronicle';
 import { portNeeds, seasonOf } from '../sim/economy';
 import { DEEDS, answerPetition, canDeed, doDeed, type DeedId } from '../sim/player';
 import {
-  canEndow, canLaunch, canOrderSail, cancelOrder, endowFromPurse, launchOwn, orderHold, orderSail, ownShips, renameOwn, retireOwn, setAuto, setStrategy,
+  canEndow, canLaunch, canOrderSail, cancelOrder, endowFromPurse, launchOwn, orderHold, orderSail, ownShips, renameCaptain, renameOwn, retireOwn, setAuto, setCaptainFace, setStrategy,
   type Pay,
 } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
@@ -142,7 +142,7 @@ export class App {
   /** when the player last moved the view with the wheel or keys (ms) */
   private inputAt = 0;
   /** the interface's own state for the player's fleet (which lists are open, what is being picked) */
-  private fleetUi: FleetUi = { destOpen: false, load: true, picking: null, renaming: null };
+  private fleetUi: FleetUi = { destOpen: false, load: true, picking: null, renaming: null, naming: null, faces: null, facePage: 0 };
 
   constructor(root: HTMLElement, host: AppHost) {
     this.root = root;
@@ -319,6 +319,9 @@ export class App {
       if (field.hasAttribute('data-own-name')) {
         if (e.key === 'Enter') { e.preventDefault(); this.own('rename-ok', field); }
         else if (e.key === 'Escape') { e.preventDefault(); this.own('rename-no', field); }
+      } else if (field.hasAttribute('data-own-captain')) {
+        if (e.key === 'Enter') { e.preventDefault(); this.own('captain-ok', field); }
+        else if (e.key === 'Escape') { e.preventDefault(); this.own('captain-no', field); }
       }
       return;
     }
@@ -576,7 +579,7 @@ export class App {
     }
     if (!sameSel(sel, this.sel)) {
       // a different panel: nothing half-typed or half-picked carries over
-      this.fleetUi.renaming = null;
+      this.fleetUi.renaming = this.fleetUi.naming = this.fleetUi.faces = null;
       if (this.fleetUi.picking && !(sel && sel.kind === 'ship' && sel.id === this.fleetUi.picking)) this.setPicking(null);
     }
     this.sel = sel;
@@ -746,6 +749,11 @@ export class App {
           if (!this.host.settings.mine) this.toggleSetting('mine');
           this.mark('mine');
           this.select({ kind: 'ship', id: s.id });
+          // the first thing asked of a new ship: who is its captain? (Esc or "keep it" leaves the name it came with)
+          ui.naming = s.id;
+          this.afterOwn();
+          (this.el.inspBody.querySelector('[data-own-captain]') as HTMLInputElement | null)?.select();
+          return;
         }
         break;
       }
@@ -767,6 +775,19 @@ export class App {
         break;
       }
       case 'rename-no': ui.renaming = null; break;
+      case 'captain': ui.naming = shipId; ui.faces = null; this.renderInspector(true); (this.el.inspBody.querySelector('[data-own-captain]') as HTMLInputElement | null)?.select(); return;
+      case 'captain-ok': {
+        const field = this.el.inspBody.querySelector('[data-own-captain]') as HTMLInputElement | null;
+        const id = ui.naming;
+        ui.naming = null;
+        if (id && field && renameCaptain(w, id, field.value)) this.lastFeedId = -1;
+        break;
+      }
+      case 'captain-no': ui.naming = null; break;
+      case 'faces': ui.faces = ui.faces === shipId ? null : shipId; ui.facePage = 0; ui.naming = null; break;
+      case 'faces-more': ui.facePage = (ui.facePage + 1) % 12; break;
+      case 'faces-close': ui.faces = null; break;
+      case 'face': setCaptainFace(w, shipId, +n.dataset.face!); break;
       case 'retire': {
         const s = w.ships.find((x) => x.id === shipId);
         if (!s || !window.confirm(t('own.retire.confirm', { ship: L(s.name) }))) return;
@@ -934,7 +955,7 @@ export class App {
   /** returns true when it did real work this frame */
   private renderInspector(force = false): boolean {
     if (!this.sel) return false;
-    if (!force && (this.pointerDown || this.fleetUi.renaming)) return false;
+    if (!force && (this.pointerDown || this.fleetUi.renaming || this.fleetUi.naming)) return false;
     // nothing moves while the world is paused: no need to rebuild the same panel
     const stamp = `${this.w.t}|${this.sel.kind}:${this.sel.id}|${this.following}|${getLang()}|${this.w.player.favor}`;
     if (!force && this.last.inspStamp === stamp) return false;

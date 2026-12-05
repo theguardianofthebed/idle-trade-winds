@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { MARKET_PORTS, OWN_FACTION } from '../src/sim/data';
 import {
   AWAIT_HOURS, OWN_MAX, STRATEGIES, STRATEGY_IDS, canLaunch, cancelOrder, endowCost, endowFromPurse, launchCost, launchOwn, orderHold, orderSail,
-  ownShips, purse, renameOwn, retireOwn, setAuto, setStrategy,
+  ownShips, purse, renameCaptain, renameOwn, retireOwn, setAuto, setCaptainFace, setStrategy,
 } from '../src/sim/fleet';
+import { FACES_PER_PAGE, faceChoices } from '../src/ui/fleet';
+import { portraitSvg } from '../src/ui/portrait';
 import { tradeOutlook } from '../src/sim/merchants';
 import { deserialize, serialize } from '../src/sim/save';
 import { TICK, advance } from '../src/sim/sim';
@@ -136,6 +138,61 @@ describe('the player’s own ships', () => {
     expect(w.graveyard.some((g) => g.id === s.id && g.fate === 'retired')).toBe(true);
     // the next one can be bought with the purse
     expect(launchOwn(w, 'auremar', 'gold')).toBeTruthy();
+  });
+
+  it('let the player name the captain and pick a face, and nobody else’s', () => {
+    const { w, s } = withShip();
+    const born = { ...s.captain.name };
+    expect(renameCaptain(w, s.id, '  <b>윤슬</b>  ')).toBe(true);
+    expect(s.captain.name).toEqual({ en: 'b윤슬/b', ko: 'b윤슬/b' });
+    expect(renameCaptain(w, s.id, '   ')).toBe(false); // an empty name keeps the old one
+    expect(renameCaptain(w, s.id, 'x'.repeat(60))).toBe(true);
+    expect(s.captain.name.en).toHaveLength(24);
+    expect(born.en).not.toBe(s.captain.name.en);
+    // faces: the same choices every time, all different, the first page beginning with the face they came with
+    const page0 = faceChoices(s, 0);
+    expect(page0).toEqual(faceChoices(s, 0));
+    expect(page0[0]).toBe(s.captain.portraitSeed);
+    const many = [0, 1, 2, 3].flatMap((pg) => faceChoices(s, pg));
+    expect(new Set(many).size).toBe(4 * FACES_PER_PAGE);
+    for (const f of many) expect(Number.isInteger(f) && f >= 0 && f < 1e9).toBe(true);
+    // picking one changes the picture and nothing else
+    const before = portraitSvg(s.captain, s.factionId, s.kind);
+    const seed = s.captain.portraitSeed;
+    expect(setCaptainFace(w, s.id, page0[3])).toBe(true);
+    expect(s.captain.face).toBe(page0[3]);
+    expect(s.captain.portraitSeed).toBe(seed);
+    expect(portraitSvg(s.captain, s.factionId, s.kind)).not.toBe(before);
+    expect(setCaptainFace(w, s.id, 1.5)).toBe(false);
+    expect(setCaptainFace(w, s.id, -4)).toBe(false);
+    expect(s.captain.face).toBe(page0[3]);
+    // it survives a save
+    const back = deserialize(serialize(w))!;
+    const again = back.ships.find((x) => x.id === s.id)!;
+    expect(again.captain.face).toBe(page0[3]);
+    expect(again.captain.name.ko).toBe(s.captain.name.ko);
+    // and going back to the first face forgets the choice
+    expect(setCaptainFace(w, s.id, page0[0])).toBe(true);
+    expect(s.captain.face).toBeUndefined();
+    expect(portraitSvg(s.captain, s.factionId, s.kind)).toBe(before);
+    // other people's captains are not the player's to rename or repaint
+    const other = w.ships.find((x) => !x.own && x.alive)!;
+    expect(renameCaptain(w, other.id, 'Mine')).toBe(false);
+    expect(setCaptainFace(w, other.id, 7)).toBe(false);
+  });
+
+  it('sail the same sea whatever their captain is called or looks like', () => {
+    const run = (dress: boolean) => {
+      const { w, s } = withShip(23);
+      if (dress) {
+        renameCaptain(w, s.id, 'Somebody Else');
+        setCaptainFace(w, s.id, 123456789);
+      }
+      advance(w, 24 * 30);
+      const me = w.ships.find((x) => x.id === s.id)!;
+      return { gold: me.gold, pos: me.pos, trips: me.stats.trips, t: w.t, ships: w.ships.length, rng: w.rng };
+    };
+    expect(run(true)).toEqual(run(false));
   });
 
   it('offer an outlook for every other open harbour', () => {
