@@ -42,7 +42,7 @@ src/ui/audio/ 음악과 효과음(전부 코드로 합성). score.ts = 악보, m
 src/main.ts   세계 만들기/불러오기, 게임 루프.
 src/saves.ts  저장 칸 3개(본문은 IndexedDB, 목록과 '닫힐 때 쓰는 사본'은 localStorage). 저장소를 주입받아 테스트 가능.
 electron/     데스크톱 창(dist/ 를 띄우기만 함).
-scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서, longrun.ts = 장기 실행, fleetcheck.ts = 플레이어 배가 균형을 흔드는지).
+scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서, longrun.ts = 장기 실행, fleetcheck.ts = 플레이어 배가 균형을 흔드는지, dialcheck.ts = 전략 다이얼·규칙이 실제로 무엇을 바꾸는지).
 tests/        vitest 테스트.
 docs/         기획 원문과 설계 문서.
 docs/agent/   밤샘 개발 세션 안내(NIGHTLY.md)와 예약 작업에 붙일 글(nightly-prompt.md).
@@ -73,6 +73,8 @@ npm run typecheck    # 타입 검사
 npm run sim -- 120   # 화면 없이 120일 돌리고 밸런스 보고서 출력 (뒤에 씨앗 숫자 추가 가능)
 npm run audio-check  # 소리를 스피커 없이 측정(최대 음량, 깨짐). 소리를 손댔다면 꼭 돌리기
 npx tsx scripts/longrun.ts 1500 5   # 1,500일 장기 점검(씨앗 5): 세계가 굳거나 죽는지
+npx tsx scripts/fleetcheck.ts 400 5 # 내 배 3척(기질 조합, 다이얼·규칙 극단)을 넣어도 세계가 그대로인지
+npx tsx scripts/dialcheck.ts 250 5 7 11  # 전략 다이얼·규칙 하나하나가 항해 수·이익·습격을 얼마나 바꾸는지
 npm run dist         # 설치 파일 만들기(release/ 폴더)
 ```
 
