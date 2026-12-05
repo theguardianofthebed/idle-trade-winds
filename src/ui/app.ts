@@ -108,6 +108,9 @@ const GUIDE_ALL = (1 << GUIDE_STEPS.length) - 1;
 
 const sameSel = (a: Selection, b: Selection) => (!a && !b) || (!!a && !!b && a.kind === b.kind && a.id === b.id);
 
+/** the buttons of a ship's strategy that can be worked with the keyboard (reached with Tab from the dials) */
+const STRATEGY_CONTROLS = '[data-rule], [data-own="tune"], [data-own="strategy"]';
+
 export class App {
   paused = true;
   speedIdx = 0;
@@ -142,6 +145,10 @@ export class App {
   /** when the player last moved the view with the wheel or keys (ms) */
   private inputAt = 0;
   /** the interface's own state for the player's fleet (which lists are open, what is being picked) */
+  /** the dial in the ship's panel is being turned with the keyboard (so it keeps the focus when the panel is rebuilt) */
+  private dialByKey = false;
+  /** a button of the ship's strategy was just pressed with the keyboard */
+  private ruleByKey = false;
   private fleetUi: FleetUi = { destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, faces: null, facePage: 0 };
 
   constructor(root: HTMLElement, host: AppHost) {
@@ -270,7 +277,7 @@ export class App {
   // --- events ----------------------------------------------------------------
   private bind() {
     const root = this.root;
-    root.addEventListener('pointerdown', () => (this.pointerDown = true));
+    root.addEventListener('pointerdown', () => { this.pointerDown = true; this.dialByKey = false; });
     window.addEventListener('pointerup', () => (this.pointerDown = false));
     window.addEventListener('pointermove', (e) => {
       this.mouse.x = e.clientX;
@@ -312,8 +319,12 @@ export class App {
     root.addEventListener('change', (e) => {
       const el = e.target as HTMLInputElement;
       if (el.dataset?.import != null && el.files?.[0]) void this.importFile(el.files[0]).then(() => (el.value = ''));
-      // a dial let go: show what the strategy now amounts to (also while the sea is paused)
-      if (el.dataset?.ownDial) this.afterOwn();
+      // a dial let go: show what the strategy now amounts to (also while the sea is paused).
+      // Let go with the mouse, it gives the keyboard back to the game.
+      if (el.dataset?.ownDial) {
+        if (!this.dialByKey) el.blur();
+        this.afterOwn();
+      }
     });
     window.addEventListener('keydown', (e) => this.onKey(e));
     const touch = () => (this.inputAt = performance.now());
@@ -324,7 +335,14 @@ export class App {
   private onKey(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const field = e.target as HTMLElement | null;
-    if (field && (field.tagName === 'INPUT' || field.tagName === 'TEXTAREA')) {
+    // a dial keeps the keys that turn it; every other key still reaches the game (pause, speed, close the panel)
+    const dialKey = (field as HTMLInputElement | null)?.type === 'range';
+    if (dialKey) this.dialByKey = true;
+    const turns = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', 'Tab'].includes(e.key);
+    // Reached with the Tab key, a control of the player's ship answers to the keyboard like any button:
+    // Space or Enter presses it (and does not pause the sea), Tab moves on (and does not open the Almanac)
+    if (field?.closest?.(STRATEGY_CONTROLS) && [' ', 'Enter', 'Tab'].includes(e.key)) return;
+    if (field && (field.tagName === 'INPUT' || field.tagName === 'TEXTAREA') && !(dialKey && !turns)) {
       // typing a name must not pause the sea or change its speed
       if (field.hasAttribute('data-own-name')) {
         if (e.key === 'Enter') { e.preventDefault(); this.own('rename-ok', field); }
@@ -360,6 +378,10 @@ export class App {
     const hit = (attr: string) => target.closest?.(`[${attr}]`) as HTMLElement | null;
     let n: HTMLElement | null;
     if (target.closest?.('button')) this.sound.click();
+    // (a click made with the keyboard: remember it, so that a switch keeps the focus when the panel is rebuilt)
+    this.ruleByKey = e.detail === 0 && !!target.closest?.(STRATEGY_CONTROLS);
+    // (pressed with the mouse, such a control lets go of the focus, so that Space pauses the sea again)
+    if (e.detail > 0) (target.closest?.(STRATEGY_CONTROLS) as HTMLElement | null)?.blur();
     if ((n = hit('data-deed'))) { this.deed(n.dataset.deed as DeedId, n.dataset.target!); return; }
     if ((n = hit('data-pet'))) { this.petition(+n.dataset.pet!, n.dataset.choice!); return; }
     if ((n = hit('data-notify'))) { this.setNotify(n.dataset.notify as 'gazette' | 'petCards', n.dataset.on === '1'); return; }
@@ -982,9 +1004,17 @@ export class App {
     const field = this.el.inspBody.querySelector<HTMLInputElement>(NAME_FIELD);
     const typing = !!field && document.activeElement === field;
     if (!force && typing) return false;
-    // a dial being turned with the keyboard keeps the focus when the panel is rebuilt
+    // A dial being turned with the keyboard keeps the focus when the panel is rebuilt, and so does a switch
+    // flipped with the keyboard. One moved with the mouse lets go, so the keys go back to the game.
     const active = document.activeElement as HTMLElement | null;
-    const dial = active && this.el.inspBody.contains(active) ? active.dataset?.ownDial : undefined;
+    const inPanel = !!active && this.el.inspBody.contains(active);
+    const dial = inPanel && this.dialByKey ? active!.dataset?.ownDial : undefined;
+    let button: string | undefined;
+    if (inPanel && active!.matches(STRATEGY_CONTROLS) && (this.ruleByKey || active!.matches(':focus-visible'))) {
+      const d = active!.dataset;
+      button = d.rule ? `[data-rule="${d.rule}"]` : d.strat ? `[data-own="strategy"][data-strat="${d.strat}"]` : '[data-own="tune"]';
+    }
+    this.ruleByKey = false;
     const kept = field ? { attr: field.hasAttribute('data-own-name') ? 'data-own-name' : 'data-own-captain', value: field.value, typing, a: field.selectionStart, b: field.selectionEnd } : null;
     // nothing moves while the world is paused: no need to rebuild the same panel
     const stamp = `${this.w.t}|${this.sel.kind}:${this.sel.id}|${this.following}|${getLang()}|${this.w.player.favor}`;
@@ -1002,6 +1032,7 @@ export class App {
         if (kept.typing) { again.focus(); again.setSelectionRange(kept.a, kept.b); }
       }
       if (dial) body.querySelector<HTMLInputElement>(`[data-own-dial="${dial}"]`)?.focus({ preventScroll: true });
+      if (button) body.querySelector<HTMLElement>(button)?.focus({ preventScroll: true });
     }
     return true;
   }
@@ -1060,6 +1091,8 @@ export class App {
   private cinema(dt: number) {
     // (the wandering camera must not take the panel away from a name that is being typed)
     if (!this.host.settings.cinema || this.introOpen || this.almOpen || this.fleetUi.naming || this.fleetUi.renaming) return;
+    // (nor from a strategy that is being set)
+    if (this.pointerDown || (document.activeElement as HTMLElement | null)?.dataset?.ownDial) return;
     this.timers.cinema -= dt;
     if (this.timers.cinema > 0) return;
     const w = this.w;

@@ -2,9 +2,9 @@
 // temperaments as ready-made settings. Whatever the settings, a ship is never laid up for good.
 import { describe, expect, it } from 'vitest';
 import { emit } from '../src/sim/chronicle';
-import { PORT, WATERS } from '../src/sim/data';
+import { OWN_FACTION, PORT, WATERS } from '../src/sim/data';
 import {
-  DIALS, IDLE_HOURS, RULE_IDS, STRATEGIES, STRATEGY_IDS, STRATEGY_RULES, launchOwn, setDial, setRule, setStrategy,
+  DIALS, IDLE_HOURS, RULE_IDS, STRATEGIES, STRATEGY_IDS, STRATEGY_RULES, launchOwn, orderSail, setDial, setRule, setStrategy,
 } from '../src/sim/fleet';
 import { SHUN_RISK, merchantArrive, merchantPlan, tradeOutlook } from '../src/sim/merchants';
 import { deserialize, serialize } from '../src/sim/save';
@@ -99,7 +99,66 @@ describe('the strategy of the player’s ships', () => {
         expect(s.state).toBe('docked');
         expect(s.decision?.key).toBe('goal.waitStorm');
       } else expect(s.state).toBe('sailing');
+      // the Keeper's own word to sail is held to the same rule
+      dock(w, s, 'auremar');
+      expect(orderSail(w, s.id, 'wren')).toBe(true);
+      merchantPlan(w, s);
+      if (wait) {
+        expect(s.state).toBe('docked');
+        expect(s.decision?.key).toBe('goal.waitStorm');
+        expect(s.own!.order?.port).toBe('wren'); // the order stands until the storm has passed
+      } else {
+        expect(s.state).toBe('sailing');
+        expect(s.destPortId).toBe('wren');
+      }
     }
+  });
+
+  it('every dial changes how the roads are weighed, all along its range', () => {
+    const { w, s } = withShip(11); // home: Auremar
+    setStrategy(w, s.id, 'provider');
+    for (const d of DIALS) setDial(w, s.id, d, 0.5);
+    advance(w, 24 * 3); // long enough to have notes on every harbour
+    const base = serialize(w);
+    /** the same ship, the same harbour, the same dice: only the dial differs */
+    const weigh = (dial: (typeof DIALS)[number], v: number) => {
+      const c = deserialize(base)!;
+      const ship = c.ships.find((x) => x.id === s.id)!;
+      setDial(c, ship.id, dial, v);
+      dock(c, ship, 'tidewick');
+      fearAll(ship, 0.3);
+      merchantPlan(c, ship);
+      return JSON.stringify(ship.decision!.options.map((o) => [o.params.port, o.score]));
+    };
+    for (const d of DIALS) {
+      expect(weigh(d, 0.5)).toBe(weigh(d, 0.5)); // the comparison is fair: same in, same out
+      expect(weigh(d, 0)).not.toBe(weigh(d, 0.4));
+      expect(weigh(d, 0.6)).not.toBe(weigh(d, 1));
+    }
+  });
+
+  it('keeps its dials and switches when the crew puts a new captain in charge, and never turns pirate', () => {
+    const { w, s } = withShip(11);
+    setDial(w, s.id, 'bold', 1);
+    setDial(w, s.id, 'honor', 0.1); // bold and faithless: any other crew like this would turn pirate
+    setDial(w, s.id, 'greed', 0.77);
+    setRule(w, s.id, 'waitStorm', false);
+    setRule(w, s.id, 'refit', false);
+    const rules = { ...s.own!.rules };
+    const first = s.captain.name.en;
+    for (let h = 0; h < 24 * 120 && s.alive && s.captain.name.en === first; h++) {
+      s.morale = 0.02; // a crew at the end of its patience
+      advance(w, 1);
+    }
+    expect(s.alive).toBe(true);
+    expect(s.captain.name.en).not.toBe(first);
+    expect(s.kind).toBe('merchant');
+    expect(s.factionId).toBe(OWN_FACTION);
+    expect(s.captain.traits.bold).toBe(1);
+    expect(s.captain.traits.honor).toBe(0.1);
+    expect(s.captain.traits.greed).toBe(0.77);
+    expect(s.own!.rules).toEqual(rules);
+    expect(s.own!.strategy).toBe('custom');
   });
 
   it('told to shun danger, leaves the dangerous roads aside while a safer one is open', () => {
@@ -195,9 +254,13 @@ describe('the strategy of the player’s ships', () => {
         });
       }
       for (const [i, s] of mine.entries()) {
-        expect(longest[i]).toBeLessThan(24 * 9);
+        expect(longest[i]).toBeLessThan(24 * 5);
         if (s.alive) expect(s.stats.trips).toBeGreaterThan(30);
+        // whatever the dials say, it stays a merchant of the player's
+        expect(s.kind).toBe('merchant');
+        expect(s.factionId).toBe(OWN_FACTION);
       }
+      expect(w.ships.filter((x) => x.kind === 'pirate' && x.own).length).toBe(0);
       // the sea may take a ship that sails into storms, but not the whole fleet
       expect(mine.filter((s) => s.alive).length).toBeGreaterThanOrEqual(2);
     }

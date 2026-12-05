@@ -132,7 +132,9 @@ export class CameraRig {
   private key(e: KeyboardEvent, down: boolean) {
     const t = e.target as HTMLElement | null;
     const a = document.activeElement as HTMLElement | null;
-    const typing = (n: HTMLElement | null) => !!n && (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable);
+    // (a slider is not typing: it takes the arrow keys for itself, and leaves the letters to the camera)
+    const slider = (n: HTMLElement | null) => (n as HTMLInputElement | null)?.type === 'range';
+    const typing = (n: HTMLElement | null) => !!n && ((n.tagName === 'INPUT' && !(slider(n) && e.key.length === 1)) || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable);
     if (down && (typing(t) || typing(a) || e.ctrlKey || e.metaKey || e.altKey)) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (!['w', 'a', 's', 'd', 'q', 'e', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) return;

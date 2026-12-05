@@ -166,14 +166,7 @@ export function merchantPlan(w: World, s: Ship) {
     unbidden = word === 'unbidden';
   }
 
-  // sheltering with a cargo still aboard: put back to sea for the original market
-  if (m.trip && cargoUnits(s) > 0 && m.trip.to !== here.id) {
-    s.decision = { t: w.t, key: 'goal.resume', params: { port: m.trip.to }, reasons: [{ key: 'why.cargoAboard', params: { port: m.trip.to }, weight: 0.5 }], options: [] };
-    depart(w, s, m.trip.to);
-    return;
-  }
-
-  // a storm sitting on the harbour keeps sensible captains in port
+  // a storm sitting on the harbour keeps sensible captains in port (also those who only put in for shelter)
   const wx = weatherAt(w, PORT[here.id].dock);
   if (wx.storm > 0.35 && waitsOutStorms(s)) {
     s.busyUntil = w.t + range(w, 3, 6);
@@ -181,6 +174,13 @@ export function merchantPlan(w: World, s: Ship) {
       t: w.t, key: 'goal.waitStorm', params: { port: here.id },
       reasons: [{ key: 'why.stormHere', weight: -1 }], options: [],
     };
+    return;
+  }
+
+  // sheltering with a cargo still aboard: put back to sea for the original market
+  if (m.trip && cargoUnits(s) > 0 && m.trip.to !== here.id) {
+    s.decision = { t: w.t, key: 'goal.resume', params: { port: m.trip.to }, reasons: [{ key: 'why.cargoAboard', params: { port: m.trip.to }, weight: 0.5 }], options: [] };
+    depart(w, s, m.trip.to);
     return;
   }
 
@@ -217,11 +217,11 @@ export function merchantPlan(w: World, s: Ship) {
     let duty = 0;
     if (feedsHungry(s) && key === 'opt.trade') {
       for (const g of ['grain', 'fish'] as GoodId[]) {
-        if ((bundle.goods[g] ?? 0) >= 12 && believedPrice(w, s, d.id, g).p > GOOD[g].basePrice * 1.7) duty = 40 + 160 * Math.max(0, tr.honor - 0.55);
+        if ((bundle.goods[g] ?? 0) >= 12 && believedPrice(w, s, d.id, g).p > GOOD[g].basePrice * 1.7) duty = 20 + 100 * tr.honor;
       }
     }
-    // the loyal count a cargo for their home harbour as worth more than its coin
-    const homeTie = d.id === s.homePortId && key === 'opt.trade' ? 1 + 0.8 * Math.max(0, tr.honor - 0.5) : 1;
+    // the loyal count a cargo for their home harbour as worth more than its coin (nothing at 0, two fifths more at 1)
+    const homeTie = d.id === s.homePortId && key === 'opt.trade' ? 1 + 0.4 * tr.honor : 1;
     // the greedy will cross the whole Reach for a fat margin; the easily content like a quick turn close by
     const haste = Math.pow(days, 1 - 0.6 * (tr.greed - 0.5));
     // a harbour where a return cargo waits is worth more than one where it does not
@@ -246,7 +246,7 @@ export function merchantPlan(w: World, s: Ship) {
     if (homePull) reasons.push({ key: 'why.homesick', params: { port: d.id }, weight: 0.5 });
     if (grudge) reasons.push({ key: 'why.grudge', params: { port: d.id }, weight: -0.5 });
     if (duty) reasons.push({ key: 'why.duty', params: { port: d.id }, weight: 0.5 });
-    if (homeTie > 1.12) reasons.push({ key: 'why.homeTie', params: { port: d.id }, weight: 0.4 });
+    if (homeTie > 1.2) reasons.push({ key: 'why.homeTie', params: { port: d.id }, weight: 0.4 });
     if (key === 'opt.trade' && tr.greed > 0.7 && days > 2.4) reasons.push({ key: 'why.longHaul', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     else if (key === 'opt.trade' && tr.greed < 0.3 && days < 1.4) reasons.push({ key: 'why.quickTurn', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     if (s.insightUntil > w.t) reasons.push({ key: 'why.insight', weight: 0.6 });

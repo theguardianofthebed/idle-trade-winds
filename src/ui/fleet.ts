@@ -118,7 +118,7 @@ function strategyHtml(s: Ship, ui: FleetUi): string {
   out += `<div class="tunes">`;
   for (const d of DIALS) {
     const v = Math.round(tr[d] * 100);
-    out += `<div class="tune" title="${esc(t('own.dial.' + d + '.tip'))}"><span class="tune-name">${t('trait.' + d)}</span><output>${v}</output><small>${t('own.dial.' + d + '.lo')}</small><input type="range" min="0" max="100" step="5" value="${v}" data-own-dial="${d}" data-ship="${s.id}" aria-label="${esc(t('trait.' + d))}"><small>${t('own.dial.' + d + '.hi')}</small></div>`;
+    out += `<div class="tune" title="${esc(t('own.dial.' + d + '.tip'))}"><span class="tune-name">${t('trait.' + d)}</span><output>${v}</output><small>${t('own.dial.' + d + '.lo')}</small><input type="range" min="0" max="100" step="1" value="${v}" data-own-dial="${d}" data-ship="${s.id}" aria-label="${esc(t('trait.' + d))}"><small>${t('own.dial.' + d + '.hi')}</small></div>`;
   }
   out += `</div><p class="hint">${t('own.dial.cunning', { n: Math.round(tr.cunning * 100) })}</p>`;
   out += `<div class="rules">${RULE_IDS.map((r) => `<button class="rule ${o.rules[r] ? 'on' : ''}" role="switch" aria-checked="${o.rules[r]}" data-own="rule" data-rule="${r}" data-v="${o.rules[r] ? 0 : 1}" data-ship="${s.id}" title="${esc(t('own.rule.' + r + '.tip'))}"><i></i><span>${t('own.rule.' + r)}</span></button>`).join('')}</div>`;

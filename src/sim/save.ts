@@ -56,7 +56,8 @@ function upgradeFrom5(w: World) {
 }
 
 /** version 6 → 7: the player's ships gained standing rules (switches) beside their temperament.
- *  Each ship gets the switches its temperament comes with, which is how it behaved before. */
+ *  Each ship gets the switches its temperament now comes with. That is close to how it behaved before, but not
+ *  the same: a 'steady' ship now leaves dangerous roads aside, and every ship hires guards after an attack. */
 function upgradeFrom6(w: World) {
   for (const s of w.ships) {
     if (!s.own) continue;

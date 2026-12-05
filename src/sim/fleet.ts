@@ -140,26 +140,20 @@ export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnPrese
 
 // --- standing choices --------------------------------------------------------------
 
-/** a docked ship thinks again soon, so that a change of standing choices shows */
-function rethink(w: World, s: Ship) {
-  if (s.state === 'docked') s.busyUntil = Math.min(s.busyUntil, w.t + 0.3);
-}
-
 export function setStrategy(w: World, shipId: string, strategy: OwnPreset): boolean {
   const s = own(w, shipId);
   if (!s || !STRATEGIES[strategy]) return false;
   applyStrategy(s, strategy);
-  rethink(w, s);
   return true;
 }
 
-/** turn one dial of the captain's judgement (0..1, in hundredths). Any value is allowed: no setting can lay the ship up. */
+/** turn one dial of the captain's judgement (0..1, in hundredths). Any value is allowed: no setting can lay the ship up.
+ *  (A change of strategy takes hold the next time the captain chooses a road; it does not cut the harbour rest short.) */
 export function setDial(w: World, shipId: string, dial: OwnDial, value: number): boolean {
   const s = own(w, shipId);
   if (!s || !DIALS.includes(dial) || !Number.isFinite(value)) return false;
   s.captain.traits[dial] = Math.round(clamp(value, 0, 1) * 100) / 100;
   nameStrategy(s);
-  rethink(w, s);
   return true;
 }
 
@@ -169,7 +163,6 @@ export function setRule(w: World, shipId: string, rule: keyof OwnRules, on: bool
   if (!s || !RULE_IDS.includes(rule)) return false;
   s.own!.rules[rule] = !!on;
   nameStrategy(s);
-  rethink(w, s);
   return true;
 }
 
@@ -180,7 +173,8 @@ export function setAuto(w: World, shipId: string, auto: boolean): boolean {
   s.own!.auto = auto;
   s.own!.waitT = 0;
   s.own!.unbidden = 0;
-  rethink(w, s);
+  // a docked ship thinks again at once, so the change shows
+  if (s.state === 'docked') s.busyUntil = Math.min(s.busyUntil, w.t + 0.3);
   return true;
 }
 
