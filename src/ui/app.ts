@@ -10,7 +10,7 @@ import {
 } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
 import type { OwnStrategy } from '../sim/types';
-import { awaiting, fleetDockHtml, type FleetUi } from './fleet';
+import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, type FleetUi } from './fleet';
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
 import { ICON } from './icons';
@@ -784,8 +784,16 @@ export class App {
         break;
       }
       case 'captain-no': ui.naming = null; break;
-      case 'faces': ui.faces = ui.faces === shipId ? null : shipId; ui.facePage = 0; ui.naming = null; break;
-      case 'faces-more': ui.facePage = (ui.facePage + 1) % 12; break;
+      case 'faces': {
+        ui.faces = ui.faces === shipId ? null : shipId;
+        ui.naming = null;
+        // open on the page that holds the face in use
+        const s = w.ships.find((x) => x.id === shipId);
+        const now = s ? s.captain.face ?? s.captain.portraitSeed : -1;
+        ui.facePage = s ? Math.max(0, Array.from({ length: FACE_PAGES }, (_, pg) => pg).findIndex((pg) => faceChoices(s, pg).includes(now))) : 0;
+        break;
+      }
+      case 'faces-more': ui.facePage = (ui.facePage + 1) % FACE_PAGES; break;
       case 'faces-close': ui.faces = null; break;
       case 'face': setCaptainFace(w, shipId, +n.dataset.face!); break;
       case 'retire': {
@@ -955,7 +963,14 @@ export class App {
   /** returns true when it did real work this frame */
   private renderInspector(force = false): boolean {
     if (!this.sel) return false;
-    if (!force && (this.pointerDown || this.fleetUi.renaming || this.fleetUi.naming)) return false;
+    if (!force && this.pointerDown) return false;
+    // A name being typed: the panel is left alone while the cursor is in the field (rebuilding it would
+    // break a half-composed Hangul syllable), and whenever it is rebuilt the typed text is carried over.
+    const NAME_FIELD = '[data-own-name], [data-own-captain]';
+    const field = this.el.inspBody.querySelector<HTMLInputElement>(NAME_FIELD);
+    const typing = !!field && document.activeElement === field;
+    if (!force && typing) return false;
+    const kept = field ? { attr: field.hasAttribute('data-own-name') ? 'data-own-name' : 'data-own-captain', value: field.value, typing, a: field.selectionStart, b: field.selectionEnd } : null;
     // nothing moves while the world is paused: no need to rebuild the same panel
     const stamp = `${this.w.t}|${this.sel.kind}:${this.sel.id}|${this.following}|${getLang()}|${this.w.player.favor}`;
     if (!force && this.last.inspStamp === stamp) return false;
@@ -964,7 +979,14 @@ export class App {
     const top = body.scrollTop;
     const html = inspectorHtml(this.w, this.sel, this.following === this.sel.id, this.fleetUi);
     if (!html) { this.select(null); return true; }
-    if (this.set('insp', body, html)) body.scrollTop = top;
+    if (this.set('insp', body, html)) {
+      body.scrollTop = top;
+      const again = kept ? body.querySelector<HTMLInputElement>(`[${kept.attr}]`) : null;
+      if (kept && again) {
+        again.value = kept.value;
+        if (kept.typing) { again.focus(); again.setSelectionRange(kept.a, kept.b); }
+      }
+    }
     return true;
   }
 
@@ -1020,7 +1042,8 @@ export class App {
 
   /** let the camera wander to wherever something is happening */
   private cinema(dt: number) {
-    if (!this.host.settings.cinema || this.introOpen || this.almOpen) return;
+    // (the wandering camera must not take the panel away from a name that is being typed)
+    if (!this.host.settings.cinema || this.introOpen || this.almOpen || this.fleetUi.naming || this.fleetUi.renaming) return;
     this.timers.cinema -= dt;
     if (this.timers.cinema > 0) return;
     const w = this.w;
@@ -1051,6 +1074,11 @@ export class App {
   private checkFleet() {
     const w = this.w;
     if (this.fleetUi.picking && !w.ships.some((s) => s.id === this.fleetUi.picking && s.alive)) this.setPicking(null);
+    // a ship that is lost while its name, captain or portrait is being chosen takes the question with it
+    for (const k of ['renaming', 'naming', 'faces'] as const) {
+      const id = this.fleetUi[k];
+      if (id && !w.ships.some((s) => s.id === id && s.alive)) this.fleetUi[k] = null;
+    }
     for (const s of ownShips(w)) {
       const now = awaiting(s) ? 'wait' : 'ok';
       if (now === 'wait' && this.fleetSeen[s.id] === 'ok' && !this.introOpen) {

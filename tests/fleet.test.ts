@@ -149,6 +149,12 @@ describe('the player’s own ships', () => {
     expect(renameCaptain(w, s.id, 'x'.repeat(60))).toBe(true);
     expect(s.captain.name.en).toHaveLength(24);
     expect(born.en).not.toBe(s.captain.name.en);
+    // 24 characters, not 24 code units: an emoji at the cut is kept whole
+    expect(renameCaptain(w, s.id, 'x'.repeat(23) + '⛵🌊')).toBe(true);
+    expect(Array.from(s.captain.name.en)).toHaveLength(24);
+    expect(s.captain.name.en.endsWith('⛵')).toBe(true);
+    expect(renameCaptain(w, s.id, 'y'.repeat(23) + '🌊🌊')).toBe(true);
+    expect(s.captain.name.en.endsWith('🌊')).toBe(true);
     // faces: the same choices every time, all different, the first page beginning with the face they came with
     const page0 = faceChoices(s, 0);
     expect(page0).toEqual(faceChoices(s, 0));

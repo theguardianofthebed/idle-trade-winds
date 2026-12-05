@@ -27,6 +27,8 @@ export interface FleetUi {
 
 /** how many faces one page of the portrait chooser offers */
 export const FACES_PER_PAGE = 8;
+/** how many pages of faces there are ("show other faces" goes round) */
+export const FACE_PAGES = 12;
 /** the faces offered for a captain: always the same for the same ship and page; page 0 begins with the face they came with */
 export function faceChoices(s: Ship, page: number): number[] {
   const base = s.captain.portraitSeed;

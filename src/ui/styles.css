@@ -660,11 +660,12 @@ b.rel1, b.rel2 { color: var(--good); }
 .own-captain { padding: 8px 16px 0; }
 .own-captain.links { display: flex; gap: 14px; padding-top: 6px; font-size: 11.5px; }
 .own-captain.links .link { padding: 0; text-decoration: underline; text-underline-offset: 3px; }
-.portrait-btn { display: block; padding: 0; border-radius: 14px; cursor: pointer; transition: transform 0.2s var(--ease), box-shadow 0.2s; }
-.portrait-btn:hover { transform: scale(1.04); box-shadow: 0 0 0 2px var(--mine); }
+/* (no transitions here: the panel is rebuilt a couple of times a second, which would restart them under the pointer) */
+.portrait-btn { display: block; padding: 0; border-radius: 14px; cursor: pointer; }
+.portrait-btn:hover { box-shadow: 0 0 0 2px var(--mine); }
 .faces { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 6px 0 4px; justify-items: center; }
-.face { padding: 3px; border-radius: 50%; border: 2px solid transparent; line-height: 0; cursor: pointer; transition: border-color 0.2s, transform 0.2s var(--ease); }
-.face:hover { transform: scale(1.06); border-color: rgba(201, 168, 255, 0.5); }
+.face { padding: 3px; border-radius: 50%; border: 2px solid transparent; line-height: 0; cursor: pointer; }
+.face:hover { border-color: rgba(201, 168, 255, 0.5); }
 .face.on { border-color: var(--mine); }
 .ent.mine { --ent: var(--mine-hi); }
 .fleet-list .k-mine { border-color: var(--mine); }

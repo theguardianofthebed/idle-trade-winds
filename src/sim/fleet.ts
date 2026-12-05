@@ -129,7 +129,7 @@ export function setAuto(w: World, shipId: string, auto: boolean): boolean {
 }
 
 /** a name the player typed: no control characters or markup, at most 24 characters */
-const cleanName = (name: string) => name.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24);
+const cleanName = (name: string) => Array.from(name.replace(/[\u0000-\u001f<>]/g, '').trim()).slice(0, 24).join('').trim();
 
 export function renameOwn(w: World, shipId: string, name: string): boolean {
   const s = own(w, shipId);
