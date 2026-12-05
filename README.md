@@ -6,7 +6,7 @@
 
 # Idle Trade Wind — 가만히 있어도 자라는 당신의 배
 
-> 예전 이름은 Little Trade Winds 였습니다(2026-12-04 에 바뀜). 저장소와 브랜치 이름, v0.5.0 까지의 설치 파일 이름에는 예전 이름이 남아 있습니다.
+> 예전 이름은 Little Trade Winds 였습니다(2026-12-04 에 바뀜). 저장소와 브랜치 이름도 바꿨고, v0.5.0 까지의 설치 파일 이름에만 예전 이름이 남아 있습니다.
 > 새 방향은 [`docs/idle-direction.md`](docs/idle-direction.md) 에 있습니다.
 
 > 등불 해역이라는 작은 바다에서, 상단과 해적과 순찰대가 저마다의 사정으로 살아갑니다.
@@ -32,7 +32,7 @@
 
 ### Windows — 파일 하나 받아서 실행 (가장 쉬운 방법)
 
-1. 이 저장소의 **[Releases](https://github.com/theguardianofthebed/little-trade-wind/releases)** 로 갑니다(저장소 오른쪽의 "Releases").
+1. 이 저장소의 **[Releases](https://github.com/theguardianofthebed/idle-trade-wind/releases)** 로 갑니다(저장소 오른쪽의 "Releases").
 2. 맨 위 버전의 **Assets** 에서 설치 파일(`…-Setup-….exe`)을 내려받습니다. (v0.5.0 까지는 `Little-Trade-Winds-Setup-…`, 그 뒤로는 `Idle-Trade-Wind-Setup-…`)
 3. 더블클릭하면 설치되고 게임이 바로 켜집니다. 다음부터는 바탕 화면의 **Idle Trade Wind**(v0.5.0 까지는 Little Trade Winds) 로 실행합니다.
 
@@ -52,11 +52,11 @@
 터미널(Windows 는 PowerShell)을 열고 한 줄씩 실행합니다.
 
 ```bash
-git clone -b claude/idle-trade-winds https://github.com/theguardianofthebed/little-trade-wind.git
+git clone -b claude/idle-trade-winds https://github.com/theguardianofthebed/idle-trade-wind.git
 ```
 
 ```bash
-cd little-trade-wind
+cd idle-trade-wind
 ```
 
 ```bash
