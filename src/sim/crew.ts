@@ -1,7 +1,7 @@
 // Daily life aboard: wages, morale, desertion, mutiny, bankruptcy, new crews.
 import { bury, emit, forgetShip, fx } from './chronicle';
 import { FACTION, FACTIONS, PORT, WATERS, openPorts } from './data';
-import { OWN_OVERDRAFT, applyStrategy } from './fleet';
+import { OWN_OVERDRAFT, dialsOf } from './fleet';
 import { CHARTER_MAX } from './growth';
 import { seaPath } from './nav';
 import { chance, clamp, irange, range } from './rng';
@@ -103,8 +103,9 @@ export function dailyCrews(w: World) {
       if (s.morale < 0.1 && tr.honor < 0.45 && chance(w, 0.4)) {
         if (s.kind === 'merchant' && !s.own && chance(w, 0.4)) { turnPirate(w, s, 'ev.mutinyPirate'); continue; }
         const old = s.captain.name;
+        const dials = dialsOf(s.captain.traits);
         s.captain = makeCaptain(w, s.kind, FACTION[s.factionId].bias);
-        if (s.own) applyStrategy(s, s.own.strategy); // the new captain takes up the same standing orders
+        if (s.own) Object.assign(s.captain.traits, dials); // the new captain takes up the same standing orders (the switches stay with the ship)
         s.morale = 0.55;
         emit(w, { type: 'ev.mutiny', tag: 'crew', weight: 3, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId], data: { old: old.en, oldKo: old.ko } });
       } else if (s.crew > 4) {

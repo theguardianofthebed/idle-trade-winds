@@ -13,12 +13,12 @@
 // ---------------------------------------------------------------------------
 import { bury, emit, fx } from './chronicle';
 import { OWN_FACTION, PORT } from './data';
-import { sailByOrder } from './merchants';
+import { sailByOrder, waitsOutStorms } from './merchants';
 import { seaPath } from './nav';
 import { clamp, range } from './rng';
 import { setPath, weatherAt } from './sailing';
 import { cargoUnits, makeShip, netWorth } from './world';
-import type { OwnStrategy, Ship, Traits, World } from './types';
+import type { OwnDial, OwnPreset, OwnRules, Ship, Traits, World } from './types';
 
 export const OWN_MAX = 3;
 /** a ship holding or awaiting orders in harbour takes up its own trade again after this many hours */
@@ -26,11 +26,19 @@ export const AWAIT_HOURS = 72;
 /** how far into the red the purse may go to keep one of its ships from ruin */
 export const OWN_OVERDRAFT = 1500;
 
+/** a ship that has found nothing worth the voyage for this many hours sails anyway (see merchantPlan) */
+export const IDLE_HOURS = 96;
+
+/** the dials the player may turn, each 0..1 */
+export const DIALS: OwnDial[] = ['bold', 'greed', 'honor', 'wander'];
+export const RULE_IDS: (keyof OwnRules)[] = ['waitStorm', 'shunDanger', 'feedHungry', 'hireGuards', 'refit'];
+
 /**
- * The four temperaments. They set how bold, greedy, dutiful and restless the captain is;
+ * The four temperaments: ready-made settings of the dials (how bold, greedy, dutiful and restless
+ * the captain is) and of the switches below. The player may then turn any dial or flip any switch;
  * skill (cunning) is the captain's own and is not for the choosing.
  */
-export const STRATEGIES: Record<OwnStrategy, Pick<Traits, 'bold' | 'greed' | 'honor' | 'wander'>> = {
+export const STRATEGIES: Record<OwnPreset, Pick<Traits, OwnDial>> = {
   /** known roads, calm water, small sure profits */
   steady: { bold: 0.3, greed: 0.45, honor: 0.6, wander: 0.15 },
   /** the fattest margin, whatever water lies between; sails through storms, stands and fights */
@@ -40,12 +48,35 @@ export const STRATEGIES: Record<OwnStrategy, Pick<Traits, 'bold' | 'greed' | 'ho
   /** feeds hungry harbours first, stands by ships in trouble, takes a thinner margin */
   provider: { bold: 0.55, greed: 0.15, honor: 0.94, wander: 0.25 },
 };
-export const STRATEGY_IDS = Object.keys(STRATEGIES) as OwnStrategy[];
+export const STRATEGY_IDS = Object.keys(STRATEGIES) as OwnPreset[];
 
-export function applyStrategy(s: Ship, strategy: OwnStrategy) {
+/** the switches each temperament comes with */
+export const STRATEGY_RULES: Record<OwnPreset, OwnRules> = {
+  steady: { waitStorm: true, shunDanger: true, feedHungry: true, hireGuards: true, refit: true },
+  daring: { waitStorm: false, shunDanger: false, feedHungry: false, hireGuards: true, refit: true },
+  pathfinder: { waitStorm: true, shunDanger: false, feedHungry: false, hireGuards: true, refit: true },
+  provider: { waitStorm: true, shunDanger: false, feedHungry: true, hireGuards: true, refit: true },
+};
+
+/** set every dial and switch to a temperament's */
+export function applyStrategy(s: Ship, strategy: OwnPreset) {
   if (!s.own) return;
   s.own.strategy = strategy;
+  s.own.rules = { ...STRATEGY_RULES[strategy] };
   Object.assign(s.captain.traits, STRATEGIES[strategy]);
+}
+
+/** the four dials as they stand (to hand on to a new captain, or to compare with a preset) */
+export function dialsOf(tr: Traits): Pick<Traits, OwnDial> {
+  return { bold: tr.bold, greed: tr.greed, honor: tr.honor, wander: tr.wander };
+}
+
+/** which temperament the dials and switches now amount to: one of the four, or 'custom' */
+function nameStrategy(s: Ship) {
+  const o = s.own!;
+  const tr = s.captain.traits;
+  o.strategy = STRATEGY_IDS.find((id) =>
+    DIALS.every((d) => Math.abs(tr[d] - STRATEGIES[id][d]) < 0.005) && RULE_IDS.every((r) => o.rules[r] === STRATEGY_RULES[id][r])) ?? 'custom';
 }
 
 export function ownShips(w: World): Ship[] {
@@ -81,7 +112,7 @@ export function canLaunch(w: World, portId: string, pay: Pay): { ok: boolean; wh
 }
 
 /** launch one of the player's own ships at a harbour, which becomes its home */
-export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnStrategy = 'steady'): Ship | null {
+export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnPreset = 'steady'): Ship | null {
   if (!canLaunch(w, portId, pay).ok) return null;
   const cost = launchCost(w);
   if (pay === 'favor') {
@@ -97,7 +128,7 @@ export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnStrat
   s.gold = 600;
   s.morale = 0.78;
   s.busyUntil = w.t + 1.5;
-  s.own = { strategy, auto: true, order: null, waitT: 0, unbidden: 0, paid: 0 };
+  s.own = { strategy, auto: true, order: null, waitT: 0, unbidden: 0, paid: 0, rules: { ...STRATEGY_RULES[strategy] }, idleT: 0 };
   applyStrategy(s, strategy);
   w.ships.push(s);
   w.player.launched++;
@@ -109,10 +140,36 @@ export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnStrat
 
 // --- standing choices --------------------------------------------------------------
 
-export function setStrategy(w: World, shipId: string, strategy: OwnStrategy): boolean {
+/** a docked ship thinks again soon, so that a change of standing choices shows */
+function rethink(w: World, s: Ship) {
+  if (s.state === 'docked') s.busyUntil = Math.min(s.busyUntil, w.t + 0.3);
+}
+
+export function setStrategy(w: World, shipId: string, strategy: OwnPreset): boolean {
   const s = own(w, shipId);
   if (!s || !STRATEGIES[strategy]) return false;
   applyStrategy(s, strategy);
+  rethink(w, s);
+  return true;
+}
+
+/** turn one dial of the captain's judgement (0..1, in hundredths). Any value is allowed: no setting can lay the ship up. */
+export function setDial(w: World, shipId: string, dial: OwnDial, value: number): boolean {
+  const s = own(w, shipId);
+  if (!s || !DIALS.includes(dial) || !Number.isFinite(value)) return false;
+  s.captain.traits[dial] = Math.round(clamp(value, 0, 1) * 100) / 100;
+  nameStrategy(s);
+  rethink(w, s);
+  return true;
+}
+
+/** flip one of the standing rules */
+export function setRule(w: World, shipId: string, rule: keyof OwnRules, on: boolean): boolean {
+  const s = own(w, shipId);
+  if (!s || !RULE_IDS.includes(rule)) return false;
+  s.own!.rules[rule] = !!on;
+  nameStrategy(s);
+  rethink(w, s);
   return true;
 }
 
@@ -123,8 +180,7 @@ export function setAuto(w: World, shipId: string, auto: boolean): boolean {
   s.own!.auto = auto;
   s.own!.waitT = 0;
   s.own!.unbidden = 0;
-  // a docked ship thinks again at once, so the change shows
-  if (s.state === 'docked') s.busyUntil = Math.min(s.busyUntil, w.t + 0.3);
+  rethink(w, s);
   return true;
 }
 
@@ -235,8 +291,8 @@ export function ownStandingOrders(w: World, s: Ship): 'done' | 'unbidden' | 'fre
     const port = ord.port ? w.ports[ord.port] : undefined;
     if (!port || port.vacant || ord.port === here) o.order = null; // nothing left to do
     else {
-      // even the Keeper's word waits for a storm to leave the harbour mouth (the daring go anyway)
-      if (weatherAt(w, PORT[here].dock).storm > 0.35 && s.captain.traits.bold < 0.8) {
+      // even the Keeper's word waits for a storm to leave the harbour mouth (unless the ship is told to sail through storms)
+      if (weatherAt(w, PORT[here].dock).storm > 0.35 && waitsOutStorms(s)) {
         s.busyUntil = w.t + range(w, 2, 4);
         s.decision = { t: w.t, key: 'goal.waitStorm', params: { port: here }, reasons: [{ key: 'why.stormHere', weight: -1 }, { key: 'why.keeperWord', params: { port: ord.port! }, weight: 0.6 }], options: [] };
         return 'done';

@@ -37,6 +37,9 @@ export function wardenPlan(w: World, s: Ship) {
   const chosen = opts[pickI];
   chosen.chosen = true;
   opts.sort((a, b) => b.u - a.u);
+  // the water chosen is always among the choices shown, even when the dice sent the cutter somewhere unlikely
+  const shown = opts.slice(0, 5);
+  if (!shown.includes(chosen)) shown[shown.length - 1] = chosen;
   s.destWaterId = chosen.water;
   s.destPortId = null;
   s.portId = null;
@@ -49,7 +52,7 @@ export function wardenPlan(w: World, s: Ship) {
       chosen.parts.ward ? { key: 'why.wardOrder', params: { water: chosen.water }, weight: 0.8 } : { key: 'why.alarm', params: { water: chosen.water, pct: chosen.parts.alarm }, weight: 0.6 },
       ...(chosen.parts.others === 0 ? [{ key: 'why.uncovered', params: { water: chosen.water }, weight: 0.3 }] : []),
     ],
-    options: opts.slice(0, 5).map(({ key, params, score, parts, chosen }) => ({ key, params, score, parts, chosen })),
+    options: shown.map(({ key, params, score, parts, chosen }) => ({ key, params, score, parts, chosen })),
   };
 }
 

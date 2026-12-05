@@ -1,7 +1,7 @@
 // The player's own ships in the interface: the little dock on the left, the
 // orders block in a ship's panel, and the fleet lines in harbour and house panels.
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
-import { AWAIT_HOURS, OWN_MAX, STRATEGY_IDS, canEndow, canLaunch, canOrderSail, endowCost, launchCost, ownShips, purse, type Pay } from '../sim/fleet';
+import { AWAIT_HOURS, DIALS, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canEndow, canLaunch, canOrderSail, endowCost, launchCost, ownShips, purse, type Pay } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
 import type { FactionDef, Ship, World } from '../sim/types';
 import { ICON, goodIcon } from './icons';
@@ -20,6 +20,8 @@ export interface FleetUi {
   renaming: string | null;
   /** the ship whose captain is being named (asked at launch) */
   naming: string | null;
+  /** the dials and switches under the temperaments are unfolded */
+  tune: boolean;
   /** the ship whose captain's portrait is being chosen, and which page of faces is shown */
   faces: string | null;
   facePage: number;
@@ -101,13 +103,35 @@ function orderNow(w: World, s: Ship): string {
   return t(o.auto ? 'own.now.auto' : 'own.now.manualSea');
 }
 
+/**
+ * The ship's strategy: four ready-made temperaments, and under them the dials and switches they set.
+ * Turning a dial or flipping a switch makes the strategy the player's own ("custom").
+ */
+function strategyHtml(s: Ship, ui: FleetUi): string {
+  const o = s.own!;
+  const tr = s.captain.traits;
+  let out = `<h5>${t('own.strategy')}${o.strategy === 'custom' ? ` <span class="strat-own">${t('own.strat.custom')}</span>` : ''}</h5>`;
+  out += `<div class="strats">${STRATEGY_IDS.map((k) => `<button class="strat ${o.strategy === k ? 'on' : ''}" data-own="strategy" data-strat="${k}" data-ship="${s.id}" title="${esc(t('own.strat.' + k + '.tip'))}">${t('own.strat.' + k)}</button>`).join('')}</div>`;
+  out += `<p class="note">${t('own.strat.' + o.strategy + '.tip')}</p>`;
+  out += `<button class="link tune-toggle" data-own="tune" aria-expanded="${ui.tune}">${t('own.tune')}<span class="caret">${ui.tune ? ICON.up : ICON.down}</span></button>`;
+  if (!ui.tune) return out;
+  out += `<div class="tunes">`;
+  for (const d of DIALS) {
+    const v = Math.round(tr[d] * 100);
+    out += `<div class="tune" title="${esc(t('own.dial.' + d + '.tip'))}"><span class="tune-name">${t('trait.' + d)}</span><output>${v}</output><small>${t('own.dial.' + d + '.lo')}</small><input type="range" min="0" max="100" step="5" value="${v}" data-own-dial="${d}" data-ship="${s.id}" aria-label="${esc(t('trait.' + d))}"><small>${t('own.dial.' + d + '.hi')}</small></div>`;
+  }
+  out += `</div><p class="hint">${t('own.dial.cunning', { n: Math.round(tr.cunning * 100) })}</p>`;
+  out += `<div class="rules">${RULE_IDS.map((r) => `<button class="rule ${o.rules[r] ? 'on' : ''}" role="switch" aria-checked="${o.rules[r]}" data-own="rule" data-rule="${r}" data-v="${o.rules[r] ? 0 : 1}" data-ship="${s.id}" title="${esc(t('own.rule.' + r + '.tip'))}"><i></i><span>${t('own.rule.' + r)}</span></button>`).join('')}</div>`;
+  out += `<p class="hint">${t('own.tune.never', { days: Math.round(IDLE_HOURS / 24) })}</p>`;
+  return out;
+}
+
 /** the orders block at the top of one of the player's ships */
 export function ownOrdersHtml(w: World, s: Ship, ui: FleetUi): string {
   const o = s.own!;
   const docked = s.state === 'docked';
   let out = `<div class="seg own-mode"><button data-own="auto" data-v="1" data-ship="${s.id}" class="${o.auto ? 'on' : ''}" title="${esc(t('own.mode.auto.tip'))}">${t('own.mode.auto')}</button><button data-own="auto" data-v="0" data-ship="${s.id}" class="${o.auto ? '' : 'on'}" title="${esc(t('own.mode.manual.tip'))}">${t('own.mode.manual')}</button></div>`;
   out += `<p class="note">${t(o.auto ? 'own.mode.auto.tip' : 'own.mode.manual.tip')}</p>`;
-  out += `<h5>${t('own.strategy')}</h5><div class="strats">${STRATEGY_IDS.map((k) => `<button class="strat ${o.strategy === k ? 'on' : ''}" data-own="strategy" data-strat="${k}" data-ship="${s.id}" title="${esc(t('own.strat.' + k + '.tip'))}">${t('own.strat.' + k)}</button>`).join('')}</div><p class="note">${t('own.strat.' + o.strategy + '.tip')}</p>`;
   out += `<h5>${t('own.order')}</h5><p class="order-now${awaiting(s) ? ' alert' : ''}">${esc(orderNow(w, s))}${o.order ? ` <button class="link" data-own="cancel" data-ship="${s.id}">${t('own.cancel')}</button>` : ''}</p>`;
   const picking = ui.picking === s.id;
   out += `<div class="deeds"><button class="deed ${picking ? 'on' : ''}" data-own="pick" data-ship="${s.id}" title="${esc(t('own.pick.tip'))}">${ICON.target}<span class="deed-name">${t(picking ? 'own.pick.on' : 'own.pick')}</span></button><button class="deed ${ui.destOpen ? 'on' : ''}" data-own="dest" title="${esc(t('own.dest.tip'))}"><span class="deed-name">${t('own.dest')}</span><span class="caret">${ui.destOpen ? ICON.up : ICON.down}</span></button>${docked ? `<button class="deed" data-own="hold" data-ship="${s.id}" title="${esc(t('own.hold.tip'))}"><span class="deed-name">${t('own.hold')}</span></button>` : ''}</div>`;
@@ -122,6 +146,8 @@ export function ownOrdersHtml(w: World, s: Ship, ui: FleetUi): string {
     }
     out += `</tbody></table><p class="hint">${t(docked ? 'own.dest.hint' : 'own.dest.hintSea')}</p>`;
   }
+  // the standing strategy comes after the word of the moment: it is set once and left alone
+  out += strategyHtml(s, ui);
   if (ui.renaming === s.id) {
     out += `<div class="own-rename"><input type="text" maxlength="24" value="${esc(L(s.name))}" data-own-name aria-label="${esc(t('own.rename'))}"><button class="btn" data-own="rename-ok" data-ship="${s.id}">${t('own.rename.ok')}</button><button class="btn ghost" data-own="rename-no">${t('ui.cancel')}</button></div>`;
   } else {

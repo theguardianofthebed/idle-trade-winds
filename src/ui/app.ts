@@ -5,11 +5,11 @@ import { daylight, hourOf } from '../sim/chronicle';
 import { portNeeds, seasonOf } from '../sim/economy';
 import { DEEDS, answerPetition, canDeed, doDeed, type DeedId } from '../sim/player';
 import {
-  canEndow, canLaunch, canOrderSail, cancelOrder, endowFromPurse, launchOwn, orderHold, orderSail, ownShips, renameCaptain, renameOwn, retireOwn, setAuto, setCaptainFace, setStrategy,
+  canEndow, canLaunch, canOrderSail, cancelOrder, endowFromPurse, launchOwn, orderHold, orderSail, ownShips, renameCaptain, renameOwn, retireOwn, setAuto, setCaptainFace, setDial, setRule, setStrategy,
   type Pay,
 } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
-import type { OwnStrategy } from '../sim/types';
+import type { OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, type FleetUi } from './fleet';
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
@@ -142,7 +142,7 @@ export class App {
   /** when the player last moved the view with the wheel or keys (ms) */
   private inputAt = 0;
   /** the interface's own state for the player's fleet (which lists are open, what is being picked) */
-  private fleetUi: FleetUi = { destOpen: false, load: true, picking: null, renaming: null, naming: null, faces: null, facePage: 0 };
+  private fleetUi: FleetUi = { destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, faces: null, facePage: 0 };
 
   constructor(root: HTMLElement, host: AppHost) {
     this.root = root;
@@ -281,6 +281,14 @@ export class App {
     root.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement;
       if (el.dataset?.slotName != null) { this.host.saves.rename(+el.dataset.slotName, el.value); return; }
+      if (el.dataset?.ownDial) {
+        // a dial of one of the player's ships: the ship takes the new value at once, the panel is rebuilt on release
+        if (setDial(this.w, el.dataset.ship ?? '', el.dataset.ownDial as OwnDial, +el.value / 100)) {
+          const out = el.parentElement?.querySelector('output');
+          if (out) out.textContent = String(Math.round(+el.value));
+        }
+        return;
+      }
       const which = el.dataset?.vol;
       if (!which) return;
       const v = Math.min(1, Math.max(0, +el.value / 100));
@@ -304,6 +312,8 @@ export class App {
     root.addEventListener('change', (e) => {
       const el = e.target as HTMLInputElement;
       if (el.dataset?.import != null && el.files?.[0]) void this.importFile(el.files[0]).then(() => (el.value = ''));
+      // a dial let go: show what the strategy now amounts to (also while the sea is paused)
+      if (el.dataset?.ownDial) this.afterOwn();
     });
     window.addEventListener('keydown', (e) => this.onKey(e));
     const touch = () => (this.inputAt = performance.now());
@@ -757,7 +767,9 @@ export class App {
         }
         break;
       }
-      case 'strategy': setStrategy(w, shipId, n.dataset.strat as OwnStrategy); break;
+      case 'strategy': setStrategy(w, shipId, n.dataset.strat as OwnPreset); break;
+      case 'rule': setRule(w, shipId, n.dataset.rule as keyof OwnRules, n.dataset.v === '1'); break;
+      case 'tune': ui.tune = !ui.tune; break;
       case 'auto': setAuto(w, shipId, n.dataset.v === '1'); break;
       case 'sail': this.sendShip(shipId, portId); return;
       case 'hold': if (orderHold(w, shipId)) this.toast(t('own.held'), 'good'); break;
@@ -970,6 +982,9 @@ export class App {
     const field = this.el.inspBody.querySelector<HTMLInputElement>(NAME_FIELD);
     const typing = !!field && document.activeElement === field;
     if (!force && typing) return false;
+    // a dial being turned with the keyboard keeps the focus when the panel is rebuilt
+    const active = document.activeElement as HTMLElement | null;
+    const dial = active && this.el.inspBody.contains(active) ? active.dataset?.ownDial : undefined;
     const kept = field ? { attr: field.hasAttribute('data-own-name') ? 'data-own-name' : 'data-own-captain', value: field.value, typing, a: field.selectionStart, b: field.selectionEnd } : null;
     // nothing moves while the world is paused: no need to rebuild the same panel
     const stamp = `${this.w.t}|${this.sel.kind}:${this.sel.id}|${this.following}|${getLang()}|${this.w.player.favor}`;
@@ -986,6 +1001,7 @@ export class App {
         again.value = kept.value;
         if (kept.typing) { again.focus(); again.setSelectionRange(kept.a, kept.b); }
       }
+      if (dial) body.querySelector<HTMLInputElement>(`[data-own-dial="${dial}"]`)?.focus({ preventScroll: true });
     }
     return true;
   }

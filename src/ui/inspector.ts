@@ -437,7 +437,7 @@ function factionInspector(w: World, id: string): string {
   return out;
 }
 
-export function inspectorHtml(w: World, sel: Selection, following: boolean, ui: FleetUi = { destOpen: false, load: true, picking: null, renaming: null, naming: null, faces: null, facePage: 0 }): string {
+export function inspectorHtml(w: World, sel: Selection, following: boolean, ui: FleetUi = { destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, faces: null, facePage: 0 }): string {
   if (!sel) return '';
   if (sel.kind === 'ship') {
     const s = w.ships.find((x) => x.id === sel.id);

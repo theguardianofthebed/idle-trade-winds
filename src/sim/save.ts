@@ -1,6 +1,7 @@
 // Save / load: the world is plain JSON.
 import { SAVE_VERSION, makePortState } from './world';
 import { FACTION, FACTIONS, FRONTIER_PORTS, OWN_FACTION, PORT } from './data';
+import { STRATEGY_RULES } from './fleet';
 import { RANK_CAP, RANK_OF_KIND } from './growth';
 import type { World } from './types';
 
@@ -54,6 +55,18 @@ function upgradeFrom5(w: World) {
   w.version = 6;
 }
 
+/** version 6 → 7: the player's ships gained standing rules (switches) beside their temperament.
+ *  Each ship gets the switches its temperament comes with, which is how it behaved before. */
+function upgradeFrom6(w: World) {
+  for (const s of w.ships) {
+    if (!s.own) continue;
+    const preset = STRATEGY_RULES[s.own.strategy as keyof typeof STRATEGY_RULES] ?? STRATEGY_RULES.steady;
+    s.own.rules ??= { ...preset };
+    s.own.idleT ??= 0;
+  }
+  w.version = 7;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -61,6 +74,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 3) upgradeFrom3(w);
     if (w.version === 4) upgradeFrom4(w);
     if (w.version === 5) upgradeFrom5(w);
+    if (w.version === 6) upgradeFrom6(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     return w;

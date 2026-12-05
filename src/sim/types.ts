@@ -215,7 +215,25 @@ export interface WardenMemory {
 }
 
 /** how one of the player's captains weighs things: the same merchant reckoning, a different temperament */
-export type OwnStrategy = 'steady' | 'daring' | 'pathfinder' | 'provider';
+export type OwnPreset = 'steady' | 'daring' | 'pathfinder' | 'provider';
+/** a preset, or 'custom' once the player has turned a dial or flipped a switch away from every preset */
+export type OwnStrategy = OwnPreset | 'custom';
+/** the four dials of a captain's judgement the player may turn (skill, 'cunning', is the captain's own) */
+export type OwnDial = 'bold' | 'greed' | 'honor' | 'wander';
+
+/** standing rules the player switches on and off for one of their ships. None of them can lay a ship up for good. */
+export interface OwnRules {
+  /** wait in harbour while a storm sits on it (off: sail anyway) */
+  waitStorm: boolean;
+  /** leave aside roads the captain believes dangerous, as long as a safer one is open */
+  shunDanger: boolean;
+  /** give weight to harbours that are short of bread and fish */
+  feedHungry: boolean;
+  /** hire guards after being attacked */
+  hireGuards: boolean;
+  /** spend the ship's own earnings on a bigger hold (off: the surplus goes to the fleet's purse) */
+  refit: boolean;
+}
 
 /** a word from the Keeper to one of their own ships */
 export interface OwnOrder {
@@ -242,6 +260,11 @@ export interface OwnShip {
   unbidden: number;
   /** everything it has paid into the fleet's purse */
   paid: number;
+  /** the switches the player has set (see fleet.ts) */
+  rules: OwnRules;
+  /** when it began sitting in harbour because nothing seemed worth the voyage (hour); 0 = not sitting.
+   *  After a few days it sails anyway: a ship is never left idle for good, whatever the dials say. */
+  idleT: number;
 }
 
 export interface Ship {

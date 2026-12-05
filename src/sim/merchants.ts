@@ -4,7 +4,7 @@
 import { dayOf, emit, fx } from './chronicle';
 import { FACTION, GOOD, GOOD_IDS, PORT, WATER, openPorts } from './data';
 import { settleDebts } from './crew';
-import { ownStandingOrders } from './fleet';
+import { IDLE_HOURS, ownStandingOrders } from './fleet';
 import { buyCost, priceFor, sellValue, targetStock, tariffFor } from './economy';
 import { portPath, portPathWaters, seaPath, pathLength } from './nav';
 import { shiftRelation } from './relations';
@@ -16,6 +16,15 @@ import type { Decision, DecisionOption, GoodId, MerchantMemory, PortState, Reaso
 const CHUNK = 4;
 /** how far into the red a captain may buy on consignment */
 export const CREDIT = 500;
+/** a road the captain believes this likely to bring trouble counts as dangerous (for ships told to shun danger) */
+export const SHUN_RISK = 0.2;
+
+// Standing rules. Every captain follows temperament; on the player's own ships the switches the
+// player has set (OwnRules) stand in for it.
+/** stays in harbour while a storm sits on it */
+export const waitsOutStorms = (s: Ship) => (s.own ? s.own.rules.waitStorm : s.captain.traits.bold < 0.8);
+/** gives weight to harbours short of bread and fish */
+const feedsHungry = (s: Ship) => (s.own ? s.own.rules.feedHungry : s.captain.traits.honor > 0.55);
 
 /** what this captain believes a good sells for at a port */
 export function believedPrice(w: World, s: Ship, portId: string, g: GoodId): { p: number; age: number } {
@@ -166,7 +175,7 @@ export function merchantPlan(w: World, s: Ship) {
 
   // a storm sitting on the harbour keeps sensible captains in port
   const wx = weatherAt(w, PORT[here.id].dock);
-  if (wx.storm > 0.35 && tr.bold < 0.8) {
+  if (wx.storm > 0.35 && waitsOutStorms(s)) {
     s.busyUntil = w.t + range(w, 3, 6);
     s.decision = {
       t: w.t, key: 'goal.waitStorm', params: { port: here.id },
@@ -175,7 +184,8 @@ export function merchantPlan(w: World, s: Ship) {
     return;
   }
 
-  const options: (DecisionOption & { bundle?: Bundle; dest?: string; reasons: Reason[] })[] = [];
+  const options: (DecisionOption & { bundle?: Bundle; dest?: string; reasons: Reason[]; shun?: boolean })[] = [];
+  const shuns = !!s.own?.rules.shunDanger;
   const awayDays = m.ledger.length ? 0 : 0;
   const homesick = s.morale < 0.45 || (tr.honor > 0.6 && here.id !== s.homePortId && rand(w) < 0.15);
   const noiseScale = 0.06 + 0.22 * tr.wander + 0.1 * (1 - tr.cunning);
@@ -205,14 +215,18 @@ export function merchantPlan(w: World, s: Ship) {
     const grudge = standing < -25 ? -40 : 0;
     // the honourable feel a duty toward hungry harbours
     let duty = 0;
-    if (tr.honor > 0.55 && key === 'opt.trade') {
+    if (feedsHungry(s) && key === 'opt.trade') {
       for (const g of ['grain', 'fish'] as GoodId[]) {
-        if ((bundle.goods[g] ?? 0) >= 12 && believedPrice(w, s, d.id, g).p > GOOD[g].basePrice * 1.7) duty = 18 + 50 * (tr.honor - 0.55);
+        if ((bundle.goods[g] ?? 0) >= 12 && believedPrice(w, s, d.id, g).p > GOOD[g].basePrice * 1.7) duty = 40 + 160 * Math.max(0, tr.honor - 0.55);
       }
     }
+    // the loyal count a cargo for their home harbour as worth more than its coin
+    const homeTie = d.id === s.homePortId && key === 'opt.trade' ? 1 + 0.8 * Math.max(0, tr.honor - 0.5) : 1;
+    // the greedy will cross the whole Reach for a fat margin; the easily content like a quick turn close by
+    const haste = Math.pow(days, 1 - 0.6 * (tr.greed - 0.5));
     // a harbour where a return cargo waits is worth more than one where it does not
     const onward = key === 'opt.trade' ? prospect(w, s, d.id) * 0.2 : 0;
-    const raw = (profit * habit + onward - riskCost) / days + novelty + homePull + grudge + duty;
+    const raw = (profit * habit * homeTie + onward - riskCost) / haste + novelty + homePull + grudge + duty;
     const score = raw + gauss(w) * noiseScale * (Math.abs(raw) + 12);
 
     if (key === 'opt.trade' && bundle.top) {
@@ -232,25 +246,46 @@ export function merchantPlan(w: World, s: Ship) {
     if (homePull) reasons.push({ key: 'why.homesick', params: { port: d.id }, weight: 0.5 });
     if (grudge) reasons.push({ key: 'why.grudge', params: { port: d.id }, weight: -0.5 });
     if (duty) reasons.push({ key: 'why.duty', params: { port: d.id }, weight: 0.5 });
+    if (homeTie > 1.12) reasons.push({ key: 'why.homeTie', params: { port: d.id }, weight: 0.4 });
+    if (key === 'opt.trade' && tr.greed > 0.7 && days > 2.4) reasons.push({ key: 'why.longHaul', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
+    else if (key === 'opt.trade' && tr.greed < 0.3 && days < 1.4) reasons.push({ key: 'why.quickTurn', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     if (s.insightUntil > w.t) reasons.push({ key: 'why.insight', weight: 0.6 });
 
     options.push({
       key, params: { port: d.id, good: bundle.top ?? '', qty: bundle.qty }, score, chosen: false,
       parts: { profit: Math.round(profit), risk: -Math.round(riskCost), habit: Math.round(habit * 100) / 100, days: Math.round(days * 10) / 10, danger: Math.round(risk.p * 100) },
-      bundle, dest: d.id, reasons,
+      bundle, dest: d.id, reasons, shun: shuns && risk.p > SHUN_RISK,
     });
   }
+  // a ship told to shun danger leaves the dangerous roads aside, as long as some safer road is open
+  let shunned = 0;
+  if (shuns && options.some((o) => !o.shun)) {
+    for (const o of options) if (o.shun) { o.score -= 100000; shunned++; }
+  }
+  const noSafeRoad = shuns && !shunned && options.length > 0;
   // staying put is always possible
   const waitScore = 3 + (s.morale < 0.4 ? 12 : 0) + (s.hull < 50 ? 10 : 0);
   options.push({ key: 'opt.wait', params: { port: here.id }, score: waitScore, chosen: false, parts: { profit: 0, risk: 0, habit: 1, days: 0.3, danger: 0 }, reasons: [{ key: 'why.nothingWorth', weight: -0.4 }] });
 
   options.sort((a, b) => b.score - a.score);
-  const best = options[0];
+  let best = options[0];
+  // One of the player's ships is never left idle for good, however its dials are set: after a few
+  // days of finding nothing worth the voyage it takes the best road there is.
+  let restless = false;
+  if (s.own && best.key === 'opt.wait') {
+    if (!s.own.idleT) s.own.idleT = w.t;
+    const road = options.find((o) => o.dest);
+    if (road && w.t - s.own.idleT >= IDLE_HOURS) { best = road; restless = true; }
+  }
   best.chosen = true;
-  const shown: DecisionOption[] = options.slice(0, 5).map(({ key, params, score, parts, chosen }) => ({ key, params, score: Math.round(score * 10) / 10, parts, chosen }));
+  // the roads left aside are not offered among the choices weighed
+  const shown: DecisionOption[] = options.filter((o) => o.score > -50000 || o === best).slice(0, 5).map(({ key, params, score, parts, chosen }) => ({ key, params, score: Math.round(score * 10) / 10, parts, chosen }));
 
   // a ship told to await orders that has waited long enough says so
   if (unbidden) best.reasons.unshift({ key: 'why.noOrders', weight: 0.3 });
+  if (restless) best.reasons.unshift({ key: 'why.idleLong', params: { days: Math.round(IDLE_HOURS / 24) }, weight: 0.3 });
+  if (shunned && best.dest) best.reasons.push({ key: 'why.shunned', params: { n: shunned }, weight: 0.3 });
+  if (noSafeRoad && best.dest && best.shun) best.reasons.push({ key: 'why.noSafeRoad', weight: -0.3 });
 
   if (best.key === 'opt.wait') {
     s.busyUntil = w.t + range(w, 5, 10);
@@ -276,7 +311,7 @@ export function merchantPlan(w: World, s: Ship) {
     t: w.t,
     key: best.key === 'opt.trade' ? 'goal.trade' : 'goal.ballast',
     params: { port: dest, from: here.id, good: top ?? '', qty: cargoUnits(s), expected: Math.round(expected) },
-    reasons: best.reasons.slice(0, 5),
+    reasons: best.reasons.slice(0, 6),
     options: shown,
   };
   depart(w, s, dest);
@@ -344,7 +379,7 @@ export function tradeOutlook(w: World, s: Ship): Outlook[] {
 
 export function depart(w: World, s: Ship, dest: string) {
   const from = s.portId;
-  if (s.own && s.own.waitT) s.own.waitT = 0;
+  if (s.own) s.own.waitT = s.own.idleT = 0;
   s.state = 'sailing';
   s.portId = null;
   s.destPortId = dest;
@@ -522,7 +557,8 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   if (s.stats.attacked > 0 && m.ledger[0] && s.gold > 320 && s.arms < 1.1) {
     // adaptation: a crew that was hit recently spends on guards, the cautious ones first
     const hitRecently = s.log.slice(-6).some((id) => { const e = w.chronicle.find((x) => x.id === id); return !!e && e.tag === 'piracy' && w.t - e.t < 24 * 6; });
-    if (hitRecently && rand(w) < 0.25 + 0.6 * (1 - tr.bold)) {
+    // (the player's ships do as their standing rule says)
+    if (hitRecently && (s.own ? s.own.rules.hireGuards : rand(w) < 0.25 + 0.6 * (1 - tr.bold))) {
       s.arms = Math.min(1.15, s.arms + 0.14);
       s.gold -= 95;
       emit(w, { type: 'ev.hireGuards', tag: 'crew', weight: 1, ships: [s.id], portId, pos: def.dock, data: {} });
@@ -542,7 +578,8 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     w.factions[s.factionId].treasury += gift;
     if (s.own) s.own.paid += gift;
   }
-  if (s.gold > 1700 && s.capacity < 150 && rand(w) < 0.35) {
+  // (a ship of the player's told not to enlarge itself keeps the coin, and the surplus goes to the fleet's purse)
+  if (s.gold > 1700 && s.capacity < 150 && (!s.own || s.own.rules.refit) && rand(w) < 0.35) {
     s.capacity += 12;
     s.maxCrew += 1;
     s.gold -= 700;
