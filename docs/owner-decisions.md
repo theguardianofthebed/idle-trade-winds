@@ -3,7 +3,7 @@
 소유자가 정한 것을 날짜순으로 적습니다. **밤샘 개발 에이전트와 Claude 채팅 프로젝트가 함께 보는 기준**입니다.
 
 - 소유자의 말 그대로는 [`PROJECT_BRIEF.md`](PROJECT_BRIEF.md) 에 있습니다. 여기는 "그래서 무엇이 정해졌나"만 짧게 적습니다.
-- Claude 채팅에서 정한 것은 소유자가 [소유자 우편함 Issue](https://github.com/theguardianofthebed/idle-trade-wind/issues/19) 에 붙여 넣고, 밤샘 에이전트가 이 파일로 옮겨 적습니다.
+- Claude 채팅에서 정한 것은 소유자가 [소유자 우편함 Issue](https://github.com/theguardianofthebed/idle-trade-winds/issues/19) 에 붙여 넣고, 밤샘 에이전트가 이 파일로 옮겨 적습니다.
 - **돈이 드는 것, 공개 배포, 서버를 여는 것은 이 파일에 "승인"으로 적힌 것만** 할 수 있습니다.
 
 ## 지금 유효한 결정
@@ -11,7 +11,7 @@
 | 날짜 | 결정 | 출처 |
 |---|---|---|
 | 2026-12-04 | 이름은 **Idle Trade Wind**. "가만히 있어도 자라는 당신의 배". | Part E |
-| 2026-12-05 | 저장소 이름은 **`theguardianofthebed/idle-trade-wind`** (예전: `little-trade-wind`). | 소유자가 직접 바꿈 |
+| 2026-12-05 | 저장소 이름은 **`theguardianofthebed/idle-trade-winds`** (예전: `little-trade-wind`). | 소유자가 직접 바꿈 |
 | 2026-12-04 | 작업 브랜치 이름은 **`claude/idle-trade-winds`** (예전: `claude/little-trade-winds`). | 대화 |
 | 2026-12-04 | **릴리스는 소유자가 확인하고 승인할 때만.** | Part E |
 | 2026-12-04 | 운영·개발·기획은 에이전트에게 거의 맡긴다. 돈이 드는 것은 소유자 승인과 협업으로. 사람이 받아야 하는 인증 정보는 소유자가 가져온다. | Part E |

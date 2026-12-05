@@ -7,9 +7,9 @@ _마지막 갱신: 2026-12-04 (세션 4 끝 — 방향 전환 기록: Idle Trade
 > 밤마다 도는 개발 세션의 순서는 [`docs/agent/NIGHTLY.md`](docs/agent/NIGHTLY.md) 에 있습니다. **아래 "다음에 할 일"의 맨 위가 지금 할 일입니다.**
 > 아직 코드는 바뀌지 않았습니다 — 이번에는 기록과 준비만 했습니다.
 
-- **작업 브랜치:** `claude/idle-trade-winds`. (2026-12-04 에 `claude/little-trade-winds` 에서 이름을 바꿈. 예전 이름의 브랜치가 아직 남아 있으면 내용은 같은 시점에서 멈춘 것이니 쓰지 마세요.) `main` 은 없습니다(소유자 지시: main 병합 금지). 공개 배포도 하지 않았습니다.
+- **작업 브랜치:** `claude/idle-trade-winds`. (2026-12-04 에 `claude/little-trade-winds` 에서 이름을 바꿈. 예전 이름의 브랜치는 지워졌습니다.) `main` 은 없습니다(소유자 지시: main 병합 금지). 공개 배포도 하지 않았습니다.
   - 예약 실행 세션은 시스템이 정해 준 임시 브랜치(`claude/fervent-ramanujan-…` 같은 이름)에도 같은 커밋을 올립니다. 내용은 작업 브랜치와 같으니 무시하거나 지워도 됩니다.
-- **Windows 실행 파일:** 저장소의 [Releases](https://github.com/theguardianofthebed/idle-trade-wind/releases) 에 있습니다(비공개 저장소라 권한이 있는 사람만 받을 수 있음). **최신은 v0.5.0** (2026-12-04, 빌드 성공·파일 3개 올라감 확인).
+- **Windows 실행 파일:** 저장소의 [Releases](https://github.com/theguardianofthebed/idle-trade-winds/releases) 에 있습니다(비공개 저장소라 권한이 있는 사람만 받을 수 있음). **최신은 v0.5.0** (2026-12-04, 빌드 성공·파일 3개 올라감 확인).
   - v0.1.0 = 세션 1 끝의 게임 · v0.2.0 = 음악·효과음·렉 줄이기 · v0.3.0 = 커 가는 항구(등급·공방·선단) · v0.4.0 = 빈 섬의 새 정착지 · **v0.5.0 = 나의 배(최대 3척), 저장 칸 3개, 확 끌려가는 배 고침**
   - 지금까지 Windows 빌드를 6번 돌렸습니다(세션 2에서 3번, 세션 3에서 2번, 세션 4에서 1번 — 그중 한 번은 테스트 하나가 느린 빌드 서버에서 5초 제한을 넘겨 실패해서 제한을 늘리고 다시 돌림. 무료 사용량 약 65분 차감, 월 2,000분 중). 돈이 드는 것은 쓰지 않았습니다.
   **릴리스는 이제 소유자가 승인할 때만 만듭니다.** 버전을 올려 푸시해도 빌드는 저절로 돌지 않습니다(절차: `docs/agent/NIGHTLY.md` 의 "릴리스". Windows 빌드 1회 ≈ 무료 사용량 12분).
@@ -17,7 +17,7 @@ _마지막 갱신: 2026-12-04 (세션 4 끝 — 방향 전환 기록: Idle Trade
 - **기획 원문:** [`docs/PROJECT_BRIEF.md`](docs/PROJECT_BRIEF.md)
 - **작업 규칙:** [`AGENTS.md`](AGENTS.md)
 - **할 일 목록:** GitHub Issues (아래 "다음에 할 일"과 같은 내용)
-- **소유자의 결정·요청·승인이 오는 곳:** [소유자 우편함 Issue 19](https://github.com/theguardianofthebed/idle-trade-wind/issues/19) — 세션을 시작하면 가장 먼저 읽습니다.
+- **소유자의 결정·요청·승인이 오는 곳:** [소유자 우편함 Issue 19](https://github.com/theguardianofthebed/idle-trade-winds/issues/19) — 세션을 시작하면 가장 먼저 읽습니다.
 - **밤샘 보고:** `docs/reports/날짜.md` · **소유자의 Claude 채팅 프로젝트 준비:** `docs/claude-project/README.md`
 
 ## 실행 방법

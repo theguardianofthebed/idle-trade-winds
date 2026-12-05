@@ -32,7 +32,7 @@
 
 ### Windows — 파일 하나 받아서 실행 (가장 쉬운 방법)
 
-1. 이 저장소의 **[Releases](https://github.com/theguardianofthebed/idle-trade-wind/releases)** 로 갑니다(저장소 오른쪽의 "Releases").
+1. 이 저장소의 **[Releases](https://github.com/theguardianofthebed/idle-trade-winds/releases)** 로 갑니다(저장소 오른쪽의 "Releases").
 2. 맨 위 버전의 **Assets** 에서 설치 파일(`…-Setup-….exe`)을 내려받습니다. (v0.5.0 까지는 `Little-Trade-Winds-Setup-…`, 그 뒤로는 `Idle-Trade-Wind-Setup-…`)
 3. 더블클릭하면 설치되고 게임이 바로 켜집니다. 다음부터는 바탕 화면의 **Idle Trade Wind**(v0.5.0 까지는 Little Trade Winds) 로 실행합니다.
 
@@ -52,11 +52,11 @@
 터미널(Windows 는 PowerShell)을 열고 한 줄씩 실행합니다.
 
 ```bash
-git clone -b claude/idle-trade-winds https://github.com/theguardianofthebed/idle-trade-wind.git
+git clone -b claude/idle-trade-winds https://github.com/theguardianofthebed/idle-trade-winds.git
 ```
 
 ```bash
-cd idle-trade-wind
+cd idle-trade-winds
 ```
 
 ```bash

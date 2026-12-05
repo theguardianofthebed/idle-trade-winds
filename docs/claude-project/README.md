@@ -14,14 +14,14 @@
 ```
 
 - 채팅 프로젝트는 저장소를 **읽기만** 합니다. 저장소를 고치는 것은 밤샘 에이전트뿐입니다.
-- 채팅에서 정한 것은 소유자가 [소유자 우편함 Issue 19](https://github.com/theguardianofthebed/idle-trade-wind/issues/19) 에 댓글로 붙여 넣습니다. 다음 밤에 에이전트가 읽고 `docs/owner-decisions.md` 에 옮겨 적습니다.
+- 채팅에서 정한 것은 소유자가 [소유자 우편함 Issue 19](https://github.com/theguardianofthebed/idle-trade-winds/issues/19) 에 댓글로 붙여 넣습니다. 다음 밤에 에이전트가 읽고 `docs/owner-decisions.md` 에 옮겨 적습니다.
 
 ## 만드는 순서
 
 1. Claude 에서 새 프로젝트를 만듭니다. 이름은 예: **Idle Trade Wind — 기획과 운영**.
 2. **지침:** [`instructions.md`](instructions.md) 의 상자 안 글을 프로젝트의 지침 칸에 붙여 넣습니다.
 3. **자료:** 프로젝트 자료에 이 저장소를 연결합니다.
-   - 저장소가 비공개라서 웹 검색으로는 읽을 수 없습니다. 프로젝트 자료에서 GitHub 를 연결하고 저장소 `theguardianofthebed/idle-trade-wind` 를 고릅니다.
+   - 저장소가 비공개라서 웹 검색으로는 읽을 수 없습니다. 프로젝트 자료에서 GitHub 를 연결하고 저장소 `theguardianofthebed/idle-trade-winds` 를 고릅니다.
    - **브랜치는 `claude/idle-trade-winds`** 를 고릅니다(`main` 은 없습니다).
    - 고를 파일: `STATUS.md`, `AGENTS.md`, `README.md`, 그리고 **`docs/` 폴더 전체**. 코드(`src/`)는 넣지 않아도 됩니다. 세계의 규칙은 `docs/simulation-notes.md` 에 글로 적혀 있습니다.
    - GitHub 연결이 보이지 않으면 위 파일들을 내려받아 직접 올려도 됩니다. 이 경우 밤샘 보고가 쌓일 때마다 다시 올려야 합니다.
@@ -50,7 +50,7 @@
 ## 대화가 끝나면
 
 1. "정리해 줘"라고 말합니다. Claude 가 **개발 에이전트에게 전할 메모**를 써 줍니다.
-2. 그 메모를 [소유자 우편함 Issue 19](https://github.com/theguardianofthebed/idle-trade-wind/issues/19) 에 댓글로 붙여 넣습니다.
+2. 그 메모를 [소유자 우편함 Issue 19](https://github.com/theguardianofthebed/idle-trade-winds/issues/19) 에 댓글로 붙여 넣습니다.
 3. 다음 날 아침 `docs/reports/` 의 새 보고와 우편함의 답글에서 반영된 것을 확인합니다.
 
 돈을 쓰기로 한 것, 공개 배포, 서버를 여는 것은 메모에 **무엇에, 한 달 한도, 누가 결제하는지**가 적혀 있어야 에이전트가 움직입니다. 카드번호나 비밀번호는 메모에도, Issue 에도 적지 마세요.

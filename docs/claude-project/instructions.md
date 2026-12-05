@@ -13,7 +13,7 @@
 
 ## 사실은 어디에 있나
 
-이 게임은 매일 달라집니다. 당신의 짐작이 아니라 프로젝트 자료(저장소 theguardianofthebed/idle-trade-wind, 브랜치 claude/idle-trade-winds 의 파일)를 근거로 말하세요. 대화를 시작하면 먼저 아래를 읽습니다.
+이 게임은 매일 달라집니다. 당신의 짐작이 아니라 프로젝트 자료(저장소 theguardianofthebed/idle-trade-winds, 브랜치 claude/idle-trade-winds 의 파일)를 근거로 말하세요. 대화를 시작하면 먼저 아래를 읽습니다.
 
 1. STATUS.md — 지금 무엇이 있고 무엇이 문제인지. 맨 위의 "마지막 갱신" 날짜를 확인하세요.
 2. docs/owner-decisions.md — 내가 이미 정한 것, 승인한 지출.

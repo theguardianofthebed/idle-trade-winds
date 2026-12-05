@@ -1,11 +1,11 @@
 # 밤샘 개발 에이전트에게 줄 글
 
 매일 오전 2시에 도는 Claude Code 예약 작업의 프롬프트로 아래 글을 그대로 붙여 넣으세요.
-저장소는 `theguardianofthebed/idle-trade-wind`, 브랜치는 `claude/idle-trade-winds` 로 지정합니다.
+저장소는 `theguardianofthebed/idle-trade-winds`, 브랜치는 `claude/idle-trade-winds` 로 지정합니다.
 (예약할 때는 매번 **새 세션**으로 시작하게 하는 것이 좋습니다. 필요한 기억은 모두 저장소에 있습니다.)
 
 ```text
-Idle Trade Wind(저장소 theguardianofthebed/idle-trade-wind, 브랜치 claude/idle-trade-winds)의 밤샘 개발 차례입니다.
+Idle Trade Wind(저장소 theguardianofthebed/idle-trade-winds, 브랜치 claude/idle-trade-winds)의 밤샘 개발 차례입니다.
 
 당신은 이 게임의 기획·개발·밸런싱을 총괄하는 오케스트레이터입니다. 소유자는 방향이나 아이디어를 따로 주지 않습니다. 저장소의 기록만 보고 스스로 판단해서 이 게임을 발전시키고 안정시키세요. 필요한 일은 서브에이전트에게 나눠 맡기되, 고르고 합치고 확인하는 것은 당신이 합니다.
 
