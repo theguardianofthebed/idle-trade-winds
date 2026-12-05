@@ -337,6 +337,10 @@ b.rel1, b.rel2 { color: var(--good); }
 .petition p { font-size: 12.5px; color: var(--cream); }
 .pet-btns { display: flex; gap: 6px; margin-top: 10px; }
 .pet-btns .btn { flex: 1; padding: 6px 10px; font-size: 12px; }
+/* petition cards switched off: a small lantern with a count, which opens them */
+.pet-chip { align-self: flex-end; display: flex; align-items: center; gap: 6px; padding: 6px 12px 6px 9px; border-radius: 999px; font-size: 12px; color: var(--gold); cursor: pointer; }
+.pet-chip svg { width: 16px; height: 16px; }
+.pet-chip:hover, .pet-chip.on { color: var(--gold-hi); border-color: rgba(255, 226, 166, 0.5); }
 .gazette { position: absolute; top: 84px; right: 14px; width: 350px; padding: 14px 6px 10px; opacity: 0; transform: translateY(-14px) scale(0.98); pointer-events: none !important; transition: opacity 0.6s, transform 0.6s var(--ease), right 0.5s var(--ease); background: linear-gradient(180deg, rgba(44, 36, 24, 0.94), rgba(22, 20, 18, 0.94)); }
 .gazette.open { opacity: 1; transform: none; pointer-events: auto !important; }
 .gazette header { display: flex; align-items: center; gap: 10px; padding: 0 12px 8px; }
@@ -348,6 +352,10 @@ b.rel1, b.rel2 { color: var(--good); }
 .gazette .log-day { display: none; }
 .link { color: var(--gold); padding: 6px 12px 0; font-size: 12px; }
 .link:hover { color: var(--gold-hi); }
+.gz-foot { display: flex; align-items: baseline; justify-content: space-between; }
+.link.quiet { color: var(--muted); font-size: 11.5px; }
+.link.quiet:hover { color: var(--cream); }
+.menu-row .hint { display: block; margin-top: 2px; font-size: 11px; line-height: 1.35; color: var(--muted); }
 
 /* --- almanac -------------------------------------------------------------------- */
 .almanac { position: absolute; top: 84px; left: 14px; right: 14px; bottom: 14px; display: flex; flex-direction: column; opacity: 0; transform: translateY(18px) scale(0.985); pointer-events: none !important; transition: opacity 0.35s, transform 0.45s var(--ease), right 0.5s var(--ease); background: linear-gradient(180deg, rgba(16, 28, 46, 0.985), rgba(9, 17, 30, 0.99)); z-index: 5; }

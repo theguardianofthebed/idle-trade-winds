@@ -42,6 +42,8 @@ function loadSettings(): Settings {
     seenIntro: false,
     guide: 0,
     guideOff: false,
+    gazette: true,
+    petCards: true,
     sound: true,
     musicVol: 0.7,
     sfxVol: 0.7,

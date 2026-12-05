@@ -18,6 +18,7 @@ import { L, bindWorld, clock, ent, esc, eventHtml, fmt, getLang, setLang, t, tx,
 import { dangerLevel, findEvent, inspectorHtml, portStatusChips } from './inspector';
 import { Sound, type Sky } from './audio';
 import { parseSeed, type SlotMeta } from '../saves';
+import { syncPetitions } from './petitions';
 
 /** the part of the 3D renderer the interface talks to */
 export interface RendererLike {
@@ -47,6 +48,10 @@ export interface Settings {
   /** the first-voyage guide: which steps are done (bits, in GUIDE_STEPS order) and whether it is put away */
   guide: number;
   guideOff: boolean;
+  /** the Dawn Ledger pops up each morning */
+  gazette: boolean;
+  /** petitions arrive as open cards (off: only a small lantern with a count) */
+  petCards: boolean;
   sound: boolean;
   /** 0..1 */
   musicVol: number;
@@ -130,6 +135,8 @@ export class App {
   private hoverSel: Selection = null;
   private cinemaSeen = 0;
   private gazetteHover = false;
+  /** petition cards are switched off, but the player has opened the lantern to read them */
+  private petsPeek = false;
   private sound = new Sound();
   private listenOpen = false;
   /** when the player last moved the view with the wheel or keys (ms) */
@@ -219,6 +226,8 @@ export class App {
         <div class="menu-row"><span>${t('ui.sound')}</span><div class="seg"><button data-act="sound-on" class="${s.sound ? 'on' : ''}">${t('ui.on')}</button><button data-act="sound-off" class="${s.sound ? '' : 'on'}">${t('ui.off')}</button></div></div>
         <div class="menu-row vol ${s.sound ? '' : 'dim'}"><span>${t('ui.music')}</span><input type="range" min="0" max="100" step="5" value="${Math.round(s.musicVol * 100)}" data-vol="music" aria-label="${t('ui.music')}"><output>${Math.round(s.musicVol * 100)}</output></div>
         <div class="menu-row vol ${s.sound ? '' : 'dim'}"><span>${t('ui.sfx')}</span><input type="range" min="0" max="100" step="5" value="${Math.round(s.sfxVol * 100)}" data-vol="sfx" aria-label="${t('ui.sfx')}"><output>${Math.round(s.sfxVol * 100)}</output></div>
+        <h3>${t('notify.title')}</h3>
+        ${(['gazette', 'petCards'] as const).map((k) => `<div class="menu-row"><span>${t('notify.' + k)}<small class="hint">${t('notify.' + k + '.hint')}</small></span><div class="seg"><button data-notify="${k}" data-on="1" class="${s[k] ? 'on' : ''}">${t('ui.on')}</button><button data-notify="${k}" data-on="0" class="${s[k] ? '' : 'on'}">${t('ui.off')}</button></div></div>`).join('')}
         <h3>${t('save.title')}</h3>
         <p class="muted">${t('save.hint')}</p>
         <ul class="slots"></ul>
@@ -340,6 +349,7 @@ export class App {
     if (target.closest?.('button')) this.sound.click();
     if ((n = hit('data-deed'))) { this.deed(n.dataset.deed as DeedId, n.dataset.target!); return; }
     if ((n = hit('data-pet'))) { this.petition(+n.dataset.pet!, n.dataset.choice!); return; }
+    if ((n = hit('data-notify'))) { this.setNotify(n.dataset.notify as 'gazette' | 'petCards', n.dataset.on === '1'); return; }
     if ((n = hit('data-filter'))) { this.setFilter(n.closest('[data-scope]')?.getAttribute('data-scope') === 'alm' ? this.almFilter : this.feedFilter, n.dataset.filter!); return; }
     if ((n = hit('data-tab'))) { this.almTab = n.dataset.tab as AlmTab; this.el.almBody.scrollTop = 0; this.renderAlmanac(true); return; }
     if ((n = hit('data-speed'))) { this.setSpeed(+n.dataset.speed!); return; }
@@ -377,6 +387,8 @@ export class App {
       case 'tgl-cinema': this.toggleSetting('cinema'); break;
       case 'tgl-mine': this.toggleSetting('mine'); break;
       case 'gazette-close': this.timers.gazette = 0; this.el.gazette.classList.remove('open'); break;
+      case 'gazette-off': this.setNotify('gazette', false); this.toast(t('gazette.off.done'), ''); break;
+      case 'pets-peek': this.petsPeek = !this.petsPeek; this.renderPetitions(); break;
       case 'banner': if (this.bannerEv) this.focusEvent(this.bannerEv.id); break;
       case 'saves': if (!this.menuOpen) this.toggleMenu(); this.el.slots.scrollIntoView({ block: 'center' }); break;
       case 'export': this.exportFile(); break;
@@ -516,6 +528,14 @@ export class App {
     }
     this.applyOverlays();
     this.host.saveSettings();
+  }
+  /** switch one kind of notice on or off (the menu's "Notices", or "stop showing this" on the Dawn Ledger itself) */
+  private setNotify(k: 'gazette' | 'petCards', on: boolean) {
+    this.host.settings[k] = on;
+    this.host.saveSettings();
+    this.el.menu.querySelectorAll<HTMLElement>(`[data-notify="${k}"]`).forEach((b) => b.classList.toggle('on', (b.dataset.on === '1') === on));
+    if (k === 'gazette' && !on) { this.timers.gazette = 0; this.el.gazette.classList.remove('open'); }
+    if (k === 'petCards') { this.petsPeek = false; this.renderPetitions(); }
   }
   private applyOverlays() {
     const s = this.host.settings;
@@ -887,7 +907,9 @@ export class App {
       if (e.id <= this.lastEvId) break;
       // the great events, and anything of note that happens to the player's own ships
       if (e.weight >= 3 || (e.weight >= 2 && e.tag !== 'player' && e.factions?.includes(OWN_FACTION) && e.type !== 'ev.tradeBig')) this.bannerQueue.unshift(e);
-      if (e.weight >= 2 && !this.introOpen && SPEEDS[this.speedIdx] < 24) this.sound.chime(e.tag as Parameters<Sound['chime']>[0], e.weight);
+      // with the cards switched off a petition arrives silently: the lantern is notice enough
+      const quiet = e.type === 'ev.petition' && !this.host.settings.petCards;
+      if (e.weight >= 2 && !quiet && !this.introOpen && SPEEDS[this.speedIdx] < 24) this.sound.chime(e.tag as Parameters<Sound['chime']>[0], e.weight);
     }
     if (w.chronicle.length) this.lastEvId = w.chronicle[w.chronicle.length - 1].id;
     if (this.bannerQueue.length > 3) this.bannerQueue.splice(0, this.bannerQueue.length - 3);
@@ -941,19 +963,10 @@ export class App {
   }
 
   private renderPetitions() {
-    const w = this.w;
-    const html = w.petitions.map((p) => {
-      const params: Record<string, string | number> = { ...p.data };
-      if (getLang() === 'ko' && params.stormKo) params.storm = params.stormKo;
-      if (p.portId) params.port = p.portId;
-      if (p.shipId) params.ship = p.shipId;
-      if (p.waterId) params.water = p.waterId;
-      if (p.good) params.good = p.good;
-      const left = Math.max(1, Math.round(p.expiresT - w.t));
-      return `<div class="petition panel"><header>${ICON.lantern}<b>${t('pet.title')}</b><small>${t('pet.expires', { n: left })}</small></header><p>${tx(p.type, params)}</p><div class="pet-btns">${p.choices.map((c) => `<button class="btn ${c.key === 'decline' ? 'ghost' : 'primary'}" data-pet="${p.id}" data-choice="${c.key}" ${c.cost > w.player.favor ? 'disabled' : ''}>${t('pet.choice.' + c.key)}${c.cost ? `<span class="deed-cost">${ICON.spark}${c.cost}</span>` : ''}</button>`).join('')}</div></div>`;
-    }).join('');
+    // a card must not vanish or shift under a finger that is already pressing
     if (this.pointerDown) return;
-    this.set('pets', this.el.petitions, html);
+    if (!this.w.petitions.length) this.petsPeek = false;
+    syncPetitions(this.el.petitions, this.w, this.host.settings.petCards ? 'cards' : this.petsPeek ? 'both' : 'chip');
   }
 
   private renderBadges() {
@@ -976,6 +989,7 @@ export class App {
   }
 
   private dawn() {
+    if (!this.host.settings.gazette) return;
     const html = gazetteHtml(this.w);
     if (!html) return;
     this.el.gazette.innerHTML = html;

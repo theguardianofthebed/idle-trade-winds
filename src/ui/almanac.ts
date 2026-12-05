@@ -423,7 +423,7 @@ export function gazetteHtml(w: World): string {
   return `<header><span class="gz-ico">${ICON.book}</span><div><h3>${t('gazette.title')}</h3><small>${t('gazette.sub', { n: d.day + 1 })}</small></div><button class="x" data-act="gazette-close" title="${t('ui.close')}">${ICON.close}</button></header>
   <p class="gz-line">${daySummaryLine(d) || t('alm.quietDay')}</p>
   ${heads.length ? `<ul class="log">${heads.map((e) => headlineRow(e, false)).join('')}</ul>` : `<p class="muted">${t('alm.quietDay')}</p>`}
-  <button class="link" data-act="almanac">${t('gazette.open')} →</button>`;
+  <div class="gz-foot"><button class="link" data-act="almanac">${t('gazette.open')} →</button><button class="link quiet" data-act="gazette-off">${t('gazette.off')}</button></div>`;
 }
 
 export { biMeter };

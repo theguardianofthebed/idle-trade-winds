@@ -13,7 +13,7 @@ let world: World | null = null;
 export const getLang = () => lang;
 export function setLang(l: Lang) {
   lang = l;
-  document.documentElement.lang = l;
+  if (typeof document !== 'undefined') document.documentElement.lang = l; // (tests run without a page)
 }
 export function bindWorld(w: World) {
   world = w;

@@ -506,6 +506,8 @@ export const en: Record<string, string> = {
   'pet.choice.ward': 'Call the Wardens',
   'pet.choice.decline': 'Let it be',
   'pet.expires': 'fades in {n}h',
+  'pet.expires.days': 'fades in {n}d',
+  'pet.chip': 'Petitions: {n}',
   'pet.title': 'A petition',
 
   // --- deeds
@@ -640,6 +642,13 @@ export const en: Record<string, string> = {
   'gazette.title': 'The Dawn Ledger',
   'gazette.sub': 'Day {n} in review',
   'gazette.open': 'Open the Almanac',
+  'gazette.off': 'Stop showing this',
+  'gazette.off.done': 'The Dawn Ledger will no longer pop up. Turn it back on under “Notices” in the menu.',
+  'notify.title': 'Notices',
+  'notify.gazette': 'The Dawn Ledger',
+  'notify.gazette.hint': 'A summary of yesterday, each morning. It stays in the Almanac when this is off.',
+  'notify.petCards': 'Petition cards',
+  'notify.petCards.hint': 'When off, a small lantern replaces the cards and their chime. Click it to read them.',
   'goal.order': 'Making for {port} on the Keeper’s word',
   'goal.holdOrder': 'Holding at {port} as ordered — {hours} h left',
   'goal.awaitOrders': 'Awaiting orders at {port} — sails by its own judgement in {hours} h',
