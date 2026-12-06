@@ -33,12 +33,21 @@
 ### Windows — 파일 하나 받아서 실행 (가장 쉬운 방법)
 
 1. 이 저장소의 **[Releases](https://github.com/theguardianofthebed/idle-trade-winds/releases)** 로 갑니다(저장소 오른쪽의 "Releases").
-2. 맨 위 버전의 **Assets** 에서 설치 파일(`…-Setup-….exe`)을 내려받습니다. (v0.5.0 까지는 `Little-Trade-Winds-Setup-…`, 그 뒤로는 `Idle-Trade-Wind-Setup-…`)
+2. 번호가 붙은 가장 새 버전(예: `v0.5.1`. "테스트 빌드"라고 적힌 것은 아래 참고)의 **Assets** 에서 설치 파일(`…-Setup-….exe`)을 내려받습니다. (v0.5.0 까지는 `Little-Trade-Winds-Setup-…`, 그 뒤로는 `Idle-Trade-Wind-Setup-…`)
 3. 더블클릭하면 설치되고 게임이 바로 켜집니다. 다음부터는 바탕 화면의 **Idle Trade Wind**(v0.5.0 까지는 Little Trade Winds) 로 실행합니다.
 
 - **"Windows 의 PC 보호" 창이 뜨면** `추가 정보` → `실행` 을 누릅니다. 유료 코드 서명을 하지 않아서 뜨는 경고입니다.
 - 설치하고 싶지 않으면 `…-portable.exe`(파일 하나로 실행, 시작이 조금 느림)나 `…-win-x64.zip`(압축을 풀어 실행)을 받으세요.
 - Node.js, Git, 터미널은 필요 없습니다. 저장소가 비공개라 GitHub 에 로그인한 상태여야 내려받을 수 있습니다.
+
+### Windows — 밤사이 만든 것을 바로 돌려 보기 (테스트 빌드)
+
+정식 버전을 기다리지 않고 가장 최근에 만든 것을 해 보려면 **[테스트 빌드](https://github.com/theguardianofthebed/idle-trade-winds/releases/tag/test-build)** 에서
+`Idle-Trade-Wind-test-build.exe` 하나만 받아 더블클릭하면 됩니다(설치 없음. 켤 때 5~15초쯤 걸립니다).
+
+- 이 자리는 개발 세션이 일을 마친 밤마다 새것으로 바뀝니다. 만들 수 없었던 밤에는 지난 것이 그대로 있습니다.
+- **저장은 따로 씁니다.** 처음 켤 때 설치된 게임의 세계를 복사해 오고, 그 뒤로는 설치된 게임의 세계를 건드리지 않습니다. 창 제목에 "test build" 라고 나옵니다.
+- 테스트 빌드의 세계를 처음부터 다시 받아 오고 싶으면 `%APPDATA%\Idle Trade Wind (test build)` 폴더를 지우고 다시 켜세요.
 
 ### 소스에서 직접 실행 (개발용)
 
