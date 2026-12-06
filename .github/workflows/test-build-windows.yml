@@ -49,8 +49,10 @@ jobs:
         shell: bash
         run: |
           echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-          echo "day=$(TZ=Asia/Seoul date +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
-          echo "when=$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')" >> "$GITHUB_OUTPUT"
+          # 한국 시간으로 적습니다(Windows 러너의 date 는 TZ 를 따르지 않아 node 로 계산)
+          when=$(node -e "console.log(new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' '))")
+          echo "day=${when:0:10}" >> "$GITHUB_OUTPUT"
+          echo "when=$when" >> "$GITHUB_OUTPUT"
           echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Build one portable file (its own save folder, marked as a test build)
         shell: bash
