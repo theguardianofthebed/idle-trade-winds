@@ -68,6 +68,17 @@ function upgradeFrom6(w: World) {
   w.version = 7;
 }
 
+/** version 7 → 8: the player's ships are built to a design (yard.ts). Those already afloat are plain traders,
+ *  which is what they were: the same hold, speed and timbers as before. */
+function upgradeFrom7(w: World) {
+  for (const s of w.ships) {
+    if (!s.own) continue;
+    s.own.design ??= 'trader';
+    s.own.packed ??= 0;
+  }
+  w.version = 8;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -76,6 +87,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 4) upgradeFrom4(w);
     if (w.version === 5) upgradeFrom5(w);
     if (w.version === 6) upgradeFrom6(w);
+    if (w.version === 7) upgradeFrom7(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     return w;

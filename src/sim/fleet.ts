@@ -2,12 +2,13 @@
 // The player's own ships: "The Keeper's Own".
 //
 // At most three. Each is an ordinary merchant crew that reckons exactly as
-// every other captain does (merchants.ts); what the player chooses is its
-// temperament (the strategy) and, when they wish, where it goes next.
+// every other captain does (merchants.ts); what the player chooses is the
+// hull (yard.ts), its temperament (the strategy) and, when they wish, where
+// it goes next.
 //
 // Two promises kept here:
-//  - they do not tip the sea: same hulls, same prices, same pirates, same
-//    wages as anyone else, and never more than three of them;
+//  - they do not tip the sea: hulls within the range other crews sail, the same
+//    prices, pirates and wages as anyone else, and never more than three of them;
 //  - they are never left idle for good: a ship told to hold, or to await
 //    orders, takes up its own trade again after a few days.
 // ---------------------------------------------------------------------------
@@ -18,7 +19,8 @@ import { seaPath } from './nav';
 import { clamp, range } from './rng';
 import { setPath, weatherAt } from './sailing';
 import { cargoUnits, makeShip, netWorth } from './world';
-import type { OwnDial, OwnPreset, OwnRules, Ship, Traits, World } from './types';
+import { DESIGNS, yardHull } from './yard';
+import type { DesignId, OwnDial, OwnPreset, OwnRules, Ship, Traits, World } from './types';
 
 export const OWN_MAX = 3;
 /** a ship holding or awaiting orders in harbour takes up its own trade again after this many hours */
@@ -92,43 +94,51 @@ function own(w: World, id: string): Ship | undefined {
 
 // --- launching ---------------------------------------------------------------------
 
-/** what the next ship costs: Favour, or gold from the purse the earlier ships have filled */
-export function launchCost(w: World): { favor: number; gold: number } {
+/**
+ * What the next ship costs. A ship is built for gold from the purse the earlier ships have filled, and the
+ * price depends on the design. Favour launches the plain trader only (that is how the first ship comes to be,
+ * when the purse is still empty).
+ */
+export function launchCost(w: World, design: DesignId = 'trader'): { favor: number; gold: number } {
   const n = Math.min(OWN_MAX - 1, ownShips(w).length);
-  return { favor: [30, 50, 70][n], gold: [1200, 2400, 4000][n] };
+  return { favor: [30, 50, 70][n], gold: Math.round(([1200, 2400, 4000][n] * (DESIGNS[design]?.price ?? 1)) / 10) * 10 };
 }
 
 export type Pay = 'favor' | 'gold';
 
-export function canLaunch(w: World, portId: string, pay: Pay): { ok: boolean; why?: string } {
+export function canLaunch(w: World, portId: string, pay: Pay, design: DesignId = 'trader'): { ok: boolean; why?: string } {
   const def = PORT[portId];
   const port = w.ports[portId];
   if (!def || !port || def.hidden || port.vacant || def.kind === 'haven') return { ok: false, why: 'own.badPort' };
+  if (!DESIGNS[design]) return { ok: false, why: 'own.badPort' };
   if (ownShips(w).length >= OWN_MAX) return { ok: false, why: 'own.full' };
-  const cost = launchCost(w);
+  const cost = launchCost(w, design);
+  if (pay === 'favor' && design !== 'trader') return { ok: false, why: 'own.favorPlain' };
   if (pay === 'favor' && w.player.favor < cost.favor) return { ok: false, why: 'deed.noFavor' };
   if (pay === 'gold' && purse(w) < cost.gold) return { ok: false, why: 'own.noGold' };
   return { ok: true };
 }
 
-/** launch one of the player's own ships at a harbour, which becomes its home */
-export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnPreset = 'steady'): Ship | null {
-  if (!canLaunch(w, portId, pay).ok) return null;
-  const cost = launchCost(w);
+/** launch one of the player's own ships at a harbour, which becomes its home: the hull that harbour's yard has on the slip */
+export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnPreset = 'steady', design: DesignId = 'trader'): Ship | null {
+  if (!canLaunch(w, portId, pay, design).ok) return null;
+  const cost = launchCost(w, design);
+  const hull = yardHull(w, portId, design); // (before the launch is counted: this is the hull the player was shown)
   if (pay === 'favor') {
     w.player.favor -= cost.favor;
     w.player.spent += cost.favor;
   } else w.factions[OWN_FACTION].treasury -= cost.gold;
   const s = makeShip(w, OWN_FACTION, portId);
-  // a sound middling trader, the same every time: the player's ships are not a roll of the dice
-  s.capacity = 84;
-  s.baseSpeed = 13.3;
-  s.crew = s.maxCrew = 10;
+  // the hull is the yard's, not a roll of the world's dice; the rest is the same for every ship of the player's
+  s.capacity = hull.capacity;
+  s.baseSpeed = hull.baseSpeed;
+  s.sturdy = hull.sturdy;
+  s.crew = s.maxCrew = hull.crew;
   s.arms = 0.65;
   s.gold = 600;
   s.morale = 0.78;
   s.busyUntil = w.t + 1.5;
-  s.own = { strategy, auto: true, order: null, waitT: 0, unbidden: 0, paid: 0, rules: { ...STRATEGY_RULES[strategy] }, idleT: 0 };
+  s.own = { strategy, auto: true, order: null, waitT: 0, unbidden: 0, paid: 0, rules: { ...STRATEGY_RULES[strategy] }, idleT: 0, design, packed: 0 };
   applyStrategy(s, strategy);
   w.ships.push(s);
   w.player.launched++;

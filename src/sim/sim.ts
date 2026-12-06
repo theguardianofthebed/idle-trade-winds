@@ -18,6 +18,7 @@ import { weatherAt } from './sailing';
 import { stepWarden } from './wardens';
 import { tickWeather } from './weather';
 import { emptyDay, netWorth } from './world';
+import { batter } from './yard';
 import type { World } from './types';
 
 export { TICK };
@@ -48,8 +49,7 @@ function stormToll(w: World, dt: number) {
     const wx = weatherAt(w, s.pos);
     if (wx.storm > 0.3) {
       if (chance(w, dt * 0.5 * wx.storm)) {
-        const hit = (2 + 7 * wx.storm) * (1.25 - s.captain.traits.cunning * 0.5) * (s.blessedUntil > w.t ? 0.4 : 1);
-        s.hull -= hit;
+        const hit = batter(s, (2 + 7 * wx.storm) * (1.25 - s.captain.traits.cunning * 0.5) * (s.blessedUntil > w.t ? 0.4 : 1));
         s.stormHurt += hit;
         s.morale = clamp(s.morale - 0.012, 0, 1);
         if (s.merchant) {

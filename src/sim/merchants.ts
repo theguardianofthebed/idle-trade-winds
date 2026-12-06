@@ -11,6 +11,7 @@ import { shiftRelation } from './relations';
 import { clamp, dist, gauss, lerp, rand, range } from './rng';
 import { followPath, setPath, weatherAt } from './sailing';
 import { cargoUnits } from './world';
+import { PACKED_ENOUGH, holdLimit, notePacked } from './yard';
 import type { Decision, DecisionOption, GoodId, MerchantMemory, PortState, Reason, Ship, World } from './types';
 
 const CHUNK = 4;
@@ -380,6 +381,7 @@ export function tradeOutlook(w: World, s: Ship): Outlook[] {
 export function depart(w: World, s: Ship, dest: string) {
   const from = s.portId;
   if (s.own) s.own.waitT = s.own.idleT = 0;
+  notePacked(s, cargoUnits(s));
   s.state = 'sailing';
   s.portId = null;
   s.destPortId = dest;
@@ -579,11 +581,14 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     if (s.own) s.own.paid += gift;
   }
   // (a ship of the player's told not to enlarge itself keeps the coin, and the surplus goes to the fleet's purse)
-  if (s.gold > 1700 && s.capacity < 150 && (!s.own || s.own.rules.refit) && rand(w) < 0.35) {
+  // (and each of the player's hulls can only be widened so far: a runner never becomes a hauler)
+  // (and widens it only when the hold has been sailing full: an empty hold only costs upkeep)
+  if (s.gold > 1700 && s.capacity < holdLimit(s) && (!s.own || (s.own.rules.refit && s.own.packed >= PACKED_ENOUGH)) && rand(w) < 0.35) {
     s.capacity += 12;
     s.maxCrew += 1;
     s.gold -= 700;
-    emit(w, { type: 'ev.refit', tag: 'crew', weight: 1, ships: [s.id], portId, pos: def.dock, data: { cap: s.capacity } });
+    // (the player is not told the figures of their own hulls: see yard.ts)
+    emit(w, { type: s.own ? 'ev.own.refit' : 'ev.refit', tag: 'crew', weight: 1, ships: [s.id], portId, pos: def.dock, data: { cap: s.capacity } });
   }
   const homeRest = portId === s.homePortId ? 0.1 : 0.04;
   const feast = port.festivalUntil > w.t ? 0.12 : 0;

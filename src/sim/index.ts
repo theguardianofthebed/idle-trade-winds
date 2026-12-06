@@ -16,5 +16,7 @@ export {
   renameOwn, canOrderSail, orderSail, orderHold, cancelOrder, retireOwn, endowCost, canEndow, endowFromPurse,
 } from './fleet';
 export type { Pay } from './fleet';
+export { DESIGNS, DESIGN_IDS, yardHull, buildBars, buildVerdict } from './yard';
+export type { Hull, BuildStat } from './yard';
 export { tradeOutlook } from './merchants';
 export type { Outlook } from './merchants';

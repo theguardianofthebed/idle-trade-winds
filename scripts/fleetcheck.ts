@@ -4,10 +4,10 @@
 // to the ready-made temperaments, and with the dials and switches pushed to their extremes —
 // and prints how the ships did and how the rest of the sea compares.
 import { MARKET_PORTS } from '../src/sim/data';
-import { DIALS, RULE_IDS, launchOwn, ownShips, purse, setAuto, setDial, setRule } from '../src/sim/fleet';
+import { DIALS, RULE_IDS, launchCost, launchOwn, ownShips, purse, setAuto, setDial, setRule } from '../src/sim/fleet';
 import { advance } from '../src/sim/sim';
 import { createWorld, netWorth } from '../src/sim/world';
-import type { OwnPreset, World } from '../src/sim/types';
+import type { DesignId, OwnPreset, World } from '../src/sim/types';
 
 const days = Number(process.argv[2] ?? 400);
 const seed = Number(process.argv[3] ?? 20261203);
@@ -35,10 +35,13 @@ console.log(`seed ${seed}, ${days} days`);
 console.log('untouched  ', JSON.stringify(summary(base)));
 
 /** a fleet to try: three temperaments, or every dial at one value and every switch one way */
-type Fleet = { name: string; presets?: OwnPreset[]; dial?: number; rules?: boolean; mixed?: boolean };
+type Fleet = { name: string; presets?: OwnPreset[]; dial?: number; rules?: boolean; mixed?: boolean; designs?: DesignId[] };
 const FLEETS: Fleet[] = [
   { name: 'steady+daring+pathfinder', presets: ['steady', 'daring', 'pathfinder'] },
   { name: 'provider+provider+daring', presets: ['provider', 'provider', 'daring'] },
+  { name: 'built at the yard: hauler+runner+stout (steady)', designs: ['hauler', 'runner', 'stout'] },
+  { name: 'built at the yard: three runners (daring)', designs: ['runner', 'runner', 'runner'], presets: ['daring', 'daring', 'daring'] },
+  { name: 'built at the yard: three haulers (provider)', designs: ['hauler', 'hauler', 'hauler'], presets: ['provider', 'provider', 'provider'] },
   { name: 'all dials 0, all switches on', dial: 0, rules: true },
   { name: 'all dials 0, all switches off', dial: 0, rules: false },
   { name: 'all dials 100, all switches on', dial: 1, rules: true },
@@ -53,7 +56,10 @@ for (const set of FLEETS) {
   const homes = ['auremar', 'tidewick', 'corran'];
   const mine = homes.map((home, i) => {
     w.player.favor = 100;
-    const s = launchOwn(w, home, 'favor', set.presets?.[i] ?? 'steady')!;
+    const design = set.designs?.[i];
+    // a hull from the yard is paid for with exactly the gold it costs (the purse starts empty either way)
+    if (design) w.factions.keeper.treasury += launchCost(w, design).gold;
+    const s = design ? launchOwn(w, home, 'gold', set.presets?.[i] ?? 'steady', design)! : launchOwn(w, home, 'favor', set.presets?.[i] ?? 'steady')!;
     if (set.dial !== undefined) {
       for (const d of DIALS) setDial(w, s.id, d, set.dial);
       for (const r of RULE_IDS) setRule(w, s.id, r, !!set.rules);
@@ -79,7 +85,7 @@ for (const set of FLEETS) {
   console.log(`with ${set.name}${manual ? ' (awaiting orders)' : ''}`, JSON.stringify(summary(w)));
   for (const s of mine) {
     const g = w.graveyard.find((x) => x.id === s.id);
-    console.log(`   ${s.own!.strategy.padEnd(10)} ${s.alive ? 'afloat' : 'LOST: ' + (g?.fate ?? '?') + ' day ' + ((g?.day ?? 0) + 1)} trips ${s.stats.trips} profit ${Math.round(s.stats.profit)} gold ${Math.round(s.gold)} debt ${Math.round(s.debt)} paid ${Math.round(s.own!.paid)} attacked ${s.stats.attacked} cap ${s.capacity}`);
+    console.log(`   ${s.own!.design.padEnd(7)} ${s.own!.strategy.padEnd(10)} ${s.alive ? 'afloat' : 'LOST: ' + (g?.fate ?? '?') + ' day ' + ((g?.day ?? 0) + 1)} trips ${s.stats.trips} profit ${Math.round(s.stats.profit)} gold ${Math.round(s.gold)} debt ${Math.round(s.debt)} paid ${Math.round(s.own!.paid)} attacked ${s.stats.attacked} cap ${s.capacity}`);
   }
   console.log(`   purse ${Math.round(purse(w))}, afloat ${ownShips(w).length}, longest stay in harbour ${idleMax.toFixed(1)} days`);
 }

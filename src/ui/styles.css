@@ -653,6 +653,22 @@ b.rel1, b.rel2 { color: var(--good); }
 .rule.on { color: var(--cream); }
 .rule.on i { background: var(--mine); }
 .rule.on i::after { transform: translateX(12px); background: #1d1030; }
+/* the shipyard: hulls shown as three bars and a line of words, never as figures */
+.yard { display: grid; gap: 7px; padding: 6px 0 8px; }
+.hull-card { padding: 8px 10px 9px; border-radius: 11px; border: 1px solid var(--line-soft); background: rgba(255, 255, 255, 0.035); }
+.hull-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.hull-head b { color: var(--mine-hi); font-size: 13px; }
+.hull-head small { color: var(--muted); font-size: 11px; }
+.hull-card .deeds { margin-top: 7px; }
+.build-sum { margin: 3px 0 6px; font-size: 12px; font-style: italic; color: #d9cdee; }
+.build { display: grid; gap: 4px; }
+.build-row { display: grid; grid-template-columns: 4.6em 1fr; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); }
+.build-bar { position: relative; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.build-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #8a68c4, var(--mine)); transition: width 0.4s var(--ease); }
+/* a faint mark at the middle: where the plain trader stands */
+.build-bar::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.45); }
+.blk h5 + .build-sum { margin-top: 0; }
+.build + .hint { margin: 6px 0 2px; }
 .order-now { font-size: 12.5px; color: var(--cream); padding: 2px 0 8px; }
 .order-now.alert { color: var(--amber); }
 .order-now .link, .own-foot .link { padding: 0 0 0 6px; text-decoration: underline; text-underline-offset: 3px; }

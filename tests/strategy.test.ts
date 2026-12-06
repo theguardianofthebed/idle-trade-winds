@@ -271,6 +271,7 @@ describe('the strategy of the player’s ships', () => {
       const { w, s } = withShip(11);
       setRule(w, s.id, 'hireGuards', on);
       setRule(w, s.id, 'refit', on);
+      s.own!.packed = 0.5; // the hold has been sailing full of late (see tests/yard.test.ts for the ship whose hold has not)
       const arms0 = s.arms;
       const cap0 = s.capacity;
       for (let i = 0; i < 12; i++) {

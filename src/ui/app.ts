@@ -9,8 +9,8 @@ import {
   type Pay,
 } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
-import type { OwnDial, OwnPreset, OwnRules } from '../sim/types';
-import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, type FleetUi } from './fleet';
+import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
+import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, newFleetUi, type FleetUi } from './fleet';
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
 import { ICON } from './icons';
@@ -149,7 +149,7 @@ export class App {
   private dialByKey = false;
   /** a button of the ship's strategy was just pressed with the keyboard */
   private ruleByKey = false;
-  private fleetUi: FleetUi = { destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, faces: null, facePage: 0 };
+  private fleetUi: FleetUi = newFleetUi();
 
   constructor(root: HTMLElement, host: AppHost) {
     this.root = root;
@@ -753,6 +753,11 @@ export class App {
     this.renderInspector(true);
     this.renderAlmanac(true);
   }
+  /** scroll the harbour panel so that the shipyard's button and its hulls are in view */
+  private showYard() {
+    const btn = this.el.inspBody.querySelector<HTMLElement>('[data-own="yard"]');
+    if (btn) this.el.inspBody.scrollTop += btn.getBoundingClientRect().top - this.el.inspBody.getBoundingClientRect().top - 44;
+  }
   private renderDock() {
     this.set('dock', this.el.dock, fleetDockHtml(this.w, this.sel?.kind === 'ship' ? this.sel.id : null));
   }
@@ -766,16 +771,21 @@ export class App {
       case 'guide': {
         // show where a ship can be launched: the harbour panel has the button
         const cur = this.sel?.kind === 'port' && canLaunch(w, this.sel.id, 'favor').why !== 'own.badPort' ? this.sel.id : 'auremar';
+        ui.yard = true; // the shipyard is what the player came for
         this.select({ kind: 'port', id: cur }, true);
+        this.renderInspector(true);
+        this.showYard();
         this.toast(t('own.launch.guide'), '');
         return;
       }
       case 'launch': {
         const pay = (n.dataset.pay as Pay) ?? 'favor';
-        const can = canLaunch(w, portId, pay);
+        const design = (n.dataset.design as DesignId) ?? 'trader';
+        const can = canLaunch(w, portId, pay, design);
         if (!can.ok) { this.toast(t(can.why ?? 'own.badPort'), 'bad'); return; }
-        const s = launchOwn(w, portId, pay);
+        const s = launchOwn(w, portId, pay, 'steady', design);
         if (s) {
+          ui.yard = false;
           this.toast(t('own.launched.toast', { ship: L(s.name) }), 'good');
           this.sound.chime('player', 3);
           if (!this.host.settings.mine) this.toggleSetting('mine');
@@ -788,6 +798,13 @@ export class App {
           return;
         }
         break;
+      }
+      case 'yard': {
+        ui.yard = !ui.yard;
+        this.afterOwn();
+        // the hulls open below the button: bring them into the panel's view
+        if (ui.yard) this.showYard();
+        return;
       }
       case 'strategy': setStrategy(w, shipId, n.dataset.strat as OwnPreset); break;
       case 'rule': setRule(w, shipId, n.dataset.rule as keyof OwnRules, n.dataset.v === '1'); break;

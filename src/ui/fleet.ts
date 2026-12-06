@@ -3,7 +3,8 @@
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
 import { AWAIT_HOURS, DIALS, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canEndow, canLaunch, canOrderSail, endowCost, launchCost, ownShips, purse, type Pay } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
-import type { FactionDef, Ship, World } from '../sim/types';
+import { BUILD_STATS, DESIGN_IDS, buildBars, buildVerdict, yardHull } from '../sim/yard';
+import type { DesignId, FactionDef, Ship, World } from '../sim/types';
 import { ICON, goodIcon } from './icons';
 import { L, esc, fmt, portName, t } from './i18n';
 import { portraitSvg } from './portrait';
@@ -25,6 +26,29 @@ export interface FleetUi {
   /** the ship whose captain's portrait is being chosen, and which page of faces is shown */
   faces: string | null;
   facePage: number;
+  /** the shipyard in a harbour's panel is unfolded */
+  yard: boolean;
+}
+
+/** a fresh state for the fleet's part of the interface */
+export const newFleetUi = (): FleetUi => ({ destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, faces: null, facePage: 0, yard: false });
+
+/**
+ * A hull as the player is allowed to see it: three bars and a line of words, never the figures.
+ * (The bars compare it with the plain trader, which sits in the middle of each.)
+ */
+export function buildHtml(h: { capacity: number; baseSpeed: number; sturdy?: number }): string {
+  const bars = buildBars(h);
+  const rows = BUILD_STATS.map((k) => {
+    const word = t('own.build.lv.' + Math.min(4, Math.floor(bars[k] * 5)));
+    return `<div class="build-row" title="${esc(t('own.build.' + k + '.tip'))}"><span>${t('own.build.' + k)}</span><div class="build-bar" role="img" aria-label="${esc(t('own.build.' + k))}: ${esc(word)}"><i style="width:${Math.round(bars[k] * 100)}%"></i></div></div>`;
+  }).join('');
+  return `<p class="build-sum">${t(buildVerdict(bars))}</p><div class="build">${rows}</div>`;
+}
+
+/** in the panel of one of the player's ships: what kind of ship it is */
+export function ownBuildHtml(s: Ship): string {
+  return `<h5>${t('own.build')} <span class="strat-own">${t('own.design.' + s.own!.design)}</span></h5>${buildHtml(s)}<p class="hint">${t('own.build.hint')}</p>`;
 }
 
 /** how many faces one page of the portrait chooser offers */
@@ -86,7 +110,7 @@ export function fleetDockHtml(w: World, selId: string | null): string {
   }
   if (mine.length < OWN_MAX) {
     const can = w.player.favor >= cost.favor || purse(w) >= cost.gold;
-    out += `<button class="fd-add${can ? '' : ' dim'}" data-own="guide" title="${esc(t('own.launch.tip'))}"><b>+</b><span>${t(mine.length ? 'own.dock.more' : 'own.dock.first')}</span><small>${ICON.spark}${cost.favor}</small></button>`;
+    out += `<button class="fd-add${can ? '' : ' dim'}" data-own="guide" title="${esc(t('own.launch.tip', { max: OWN_MAX }))}"><b>+</b><span>${t(mine.length ? 'own.dock.more' : 'own.dock.first')}</span><small>${ICON.spark}${cost.favor}</small></button>`;
   }
   return out;
 }
@@ -156,15 +180,27 @@ export function ownOrdersHtml(w: World, s: Ship, ui: FleetUi): string {
   return out;
 }
 
-function launchBtn(w: World, portId: string, pay: Pay): string {
-  const can = canLaunch(w, portId, pay);
-  const cost = launchCost(w);
-  const tip = t('own.launch.tip') + (can.ok ? '' : ' — ' + t(can.why!));
-  return `<button class="deed" data-own="launch" data-port="${portId}" data-pay="${pay}" ${can.ok ? '' : 'disabled'} title="${esc(tip)}"><span class="deed-name">${t(pay === 'favor' ? 'own.launch' : 'own.launch.gold')}</span><span class="deed-cost">${pay === 'favor' ? ICON.spark + cost.favor : ICON.coin + fmt(cost.gold)}</span></button>`;
+function launchBtn(w: World, portId: string, pay: Pay, design: DesignId): string {
+  const can = canLaunch(w, portId, pay, design);
+  const cost = launchCost(w, design);
+  const tip = t('own.launch.tip', { max: OWN_MAX }) + (can.ok ? '' : ' — ' + t(can.why!));
+  return `<button class="deed" data-own="launch" data-port="${portId}" data-pay="${pay}" data-design="${design}" ${can.ok ? '' : 'disabled'} title="${esc(tip)}"><span class="deed-name">${t(pay === 'favor' ? 'own.launch.favor' : 'own.launch.gold')}</span><span class="deed-cost">${pay === 'favor' ? ICON.spark + cost.favor : ICON.coin + fmt(cost.gold)}</span></button>`;
+}
+
+/** the shipyard of a harbour: the four hulls it would build now, each as bars and a line of words */
+function yardHtml(w: World, portId: string): string {
+  let out = `<div class="yard">`;
+  for (const d of DESIGN_IDS) {
+    const hull = yardHull(w, portId, d);
+    // the first ship comes of Favour (the purse is still empty), and Favour launches the plain trader only
+    const pays = `${launchBtn(w, portId, 'gold', d)}${d === 'trader' ? launchBtn(w, portId, 'favor', d) : ''}`;
+    out += `<div class="hull-card"><div class="hull-head"><b>${t('own.design.' + d)}</b><small>${t('own.design.' + d + '.tip')}</small></div>${buildHtml(hull)}<div class="deeds">${pays}</div></div>`;
+  }
+  return out + `</div><p class="hint">${t(w.player.launched > 0 ? 'own.yard.hint' : 'own.yard.first')}</p>`;
 }
 
 /** what the player's fleet can do at this harbour (empty when nothing applies) */
-export function portFleetHtml(w: World, portId: string): string {
+export function portFleetHtml(w: World, portId: string, ui: FleetUi): string {
   const def = PORT[portId];
   const port = w.ports[portId];
   if (!def || !port || def.hidden || port.vacant) return '';
@@ -180,8 +216,9 @@ export function portFleetHtml(w: World, portId: string): string {
     }).join('')}</div>`;
   }
   if (mine.length < OWN_MAX && def.kind !== 'haven') {
-    out += `<div class="deeds">${launchBtn(w, portId, 'favor')}${w.player.launched > 0 ? launchBtn(w, portId, 'gold') : ''}</div>`;
-    if (!mine.length) out += `<p class="hint">${t('own.launch.hint')}</p>`;
+    out += `<div class="deeds"><button class="deed ${ui.yard ? 'on' : ''}" data-own="yard" aria-expanded="${ui.yard}" title="${esc(t('own.launch.tip', { max: OWN_MAX }))}">${ICON.ship}<span class="deed-name">${t('own.launch')}</span><span class="caret">${ui.yard ? ICON.up : ICON.down}</span></button></div>`;
+    if (ui.yard) out += yardHtml(w, portId);
+    else if (!mine.length) out += `<p class="hint">${t('own.launch.hint')}</p>`;
   }
   if (w.player.launched > 0) {
     const can = canEndow(w, portId);
@@ -197,7 +234,7 @@ export function keeperHtml(w: World): string {
   const p = purse(w);
   let out = `<div class="stats"><div class="stat"><span>${t('own.purse')}</span><b class="${p < 0 ? 'neg' : ''}">${fmt(Math.round(p))}</b></div><div class="stat"><span>${t('own.ships')}</span><b>${mine.length}<small>/${OWN_MAX}</small></b></div><div class="stat"><span>${t('own.launched')}</span><b>${w.player.launched}</b></div></div>`;
   out += mine.length
-    ? `<ul class="here fleet-list">${mine.map((s) => `<li class="k-mine${awaiting(s) ? ' alert' : ''}"><a class="ent ent-ship mine" data-sel="ship:${s.id}">${esc(L(s.name))}</a><small>${esc(t('own.strat.' + s.own!.strategy))} · ${esc(shipLine(s))} · ${t('own.paid', { gold: fmt(Math.round(s.own!.paid)) })}</small></li>`).join('')}</ul>`
+    ? `<ul class="here fleet-list">${mine.map((s) => `<li class="k-mine${awaiting(s) ? ' alert' : ''}"><a class="ent ent-ship mine" data-sel="ship:${s.id}">${esc(L(s.name))}</a><small>${esc(t('own.design.' + s.own!.design))} · ${esc(t('own.strat.' + s.own!.strategy))} · ${esc(shipLine(s))} · ${t('own.paid', { gold: fmt(Math.round(s.own!.paid)) })}</small></li>`).join('')}</ul>`
     : `<p class="muted">${t('own.none')}</p>`;
   out += `<p class="hint">${t('own.about')}</p>`;
   if (mine.length < OWN_MAX) out += `<p class="hint">${t('own.next', { favor: cost.favor, gold: fmt(cost.gold) })}</p>`;

@@ -8,6 +8,7 @@ import { relation, shiftRelation } from './relations';
 import { chance, clamp, dist, gauss, range } from './rng';
 import { fighting, setPath } from './sailing';
 import { cargoUnits } from './world';
+import { batter } from './yard';
 import type { GoodId, Ship, World } from './types';
 
 export function cargoValue(s: Ship): number {
@@ -156,7 +157,7 @@ export function resolveRaid(w: World, pirate: Ship, victim: Ship) {
       victim.gold -= goldTaken;
       pirate.gold += goldTaken;
       const loot = got.value + goldTaken;
-      victim.hull -= range(w, 22, 48) * (1.2 - vt.cunning * 0.4);
+      batter(victim, range(w, 22, 48) * (1.2 - vt.cunning * 0.4));
       victim.crew = Math.max(2, victim.crew - Math.round(range(w, 1, 3)));
       victim.morale = clamp(victim.morale - 0.24, 0, 1);
       pirate.hull -= range(w, 4, 16) * clamp(ratio, 0.4, 1.4);
@@ -177,7 +178,7 @@ export function resolveRaid(w: World, pirate: Ship, victim: Ship) {
       pirate.hull -= range(w, 18, 40);
       pirate.crew = Math.max(4, pirate.crew - Math.round(range(w, 1, 4)));
       pirate.morale = clamp(pirate.morale - 0.2, 0, 1);
-      victim.hull -= range(w, 5, 18);
+      batter(victim, range(w, 5, 18));
       victim.morale = clamp(victim.morale + 0.12, 0, 1);
       pirate.stats.raidsLost++;
       pirate.pirate!.raids.unshift({ day, water: waterId, victim: victim.id, loot: 0, outcome: 'lost' });

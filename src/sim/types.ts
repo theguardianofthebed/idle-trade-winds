@@ -221,6 +221,9 @@ export type OwnStrategy = OwnPreset | 'custom';
 /** the four dials of a captain's judgement the player may turn (skill, 'cunning', is the captain's own) */
 export type OwnDial = 'bold' | 'greed' | 'honor' | 'wander';
 
+/** the designs a shipyard builds for the player (see yard.ts): each is good at one thing and poor at another */
+export type DesignId = 'trader' | 'hauler' | 'runner' | 'stout';
+
 /** standing rules the player switches on and off for one of their ships. None of them can lay a ship up for good. */
 export interface OwnRules {
   /** wait in harbour while a storm sits on it (off: sail anyway) */
@@ -265,6 +268,10 @@ export interface OwnShip {
   /** when it began sitting in harbour because nothing seemed worth the voyage (hour); 0 = not sitting.
    *  After a few days it sails anyway: a ship is never left idle for good, whatever the dials say. */
   idleT: number;
+  /** the design it was built to (see yard.ts). The ship's own hold, speed and sturdiness differ a little from the design's. */
+  design: DesignId;
+  /** 0..1: how often of late the hold was full when the ship put to sea. The captain widens the hold only when it is. */
+  packed: number;
 }
 
 export interface Ship {
@@ -284,6 +291,8 @@ export interface Ship {
   baseSpeed: number;
 
   hull: number; // 0..100
+  /** how well the timbers take a blow: damage to the hull is divided by this. Absent = 1 (every ship but the player's). */
+  sturdy?: number;
   crew: number;
   maxCrew: number;
   /** fighting strength per crew member (arms, guards, training) */

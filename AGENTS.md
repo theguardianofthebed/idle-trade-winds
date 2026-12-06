@@ -43,7 +43,7 @@ src/ui/audio/ 음악과 효과음(전부 코드로 합성). score.ts = 악보, m
 src/main.ts   세계 만들기/불러오기, 게임 루프.
 src/saves.ts  저장 칸 3개(본문은 IndexedDB, 목록과 '닫힐 때 쓰는 사본'은 localStorage). 저장소를 주입받아 테스트 가능.
 electron/     데스크톱 창(dist/ 를 띄우기만 함).
-scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서, longrun.ts = 장기 실행, fleetcheck.ts = 플레이어 배가 균형을 흔드는지, dialcheck.ts = 전략 다이얼·규칙이 실제로 무엇을 바꾸는지).
+scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서, longrun.ts = 장기 실행, fleetcheck.ts = 플레이어 배가 균형을 흔드는지, dialcheck.ts = 전략 다이얼·규칙이 실제로 무엇을 바꾸는지, yardcheck.ts = 조선소의 배 설계 넷 중 하나만 유리하지 않은지).
 tests/        vitest 테스트.
 docs/         기획 원문과 설계 문서.
 docs/agent/   밤샘 개발 세션 안내(NIGHTLY.md)와 예약 작업에 붙일 글(nightly-prompt.md).
@@ -57,6 +57,7 @@ docs/reports/ 밤샘 보고(날짜별). docs/claude-project/ 는 소유자의 Cl
 - **sim 은 문장을 만들지 않는다.** 사건·판단은 글귀 열쇠(`ev.trade`, `goal.hunt`, `why.cheapHere` …)와
   숫자·id 만 남기고, 문장은 `src/ui/i18n.ts` 가 한국어/영어로 만든다.
   새 열쇠를 쓰면 `lang/ko.ts` 와 `lang/en.ts` **양쪽에** 같은 열쇠와 같은 `{자리}` 로 추가한다(테스트가 검사한다).
+- **내 배의 성능 숫자는 유저에게 보여 주지 않는다**(소유자 지시). 화물칸·빠르기·튼튼함은 막대와 한 줄 글로만(`src/sim/yard.ts` 의 `buildBars`·`buildVerdict`, `src/ui/fleet.ts` 의 `buildHtml`). 새 화면을 만들 때 내 배의 `capacity`·`baseSpeed`·`sturdy` 를 숫자로 찍지 마세요(테스트가 검사).
 - **모든 판단은 설명을 남긴다.** 에이전트가 계획을 바꿀 때 `Decision { key, params, reasons[], options[] }` 를
   채운다. 인스펙터의 "왜 그런가 / 함께 저울질한 선택지"가 이것을 그대로 보여 준다.
 - `stepWorld(w, dt)` 는 dt 가 달라져도 결과의 성격이 같아야 한다(확률은 시간당 비율 × dt).
@@ -76,6 +77,7 @@ npm run audio-check  # 소리를 스피커 없이 측정(최대 음량, 깨짐).
 npx tsx scripts/longrun.ts 1500 5   # 1,500일 장기 점검(씨앗 5): 세계가 굳거나 죽는지
 npx tsx scripts/fleetcheck.ts 400 5 # 내 배 3척(기질 조합, 다이얼·규칙 극단)을 넣어도 세계가 그대로인지
 npx tsx scripts/dialcheck.ts 250 5 7 11  # 전략 다이얼·규칙 하나하나가 항해 수·이익·습격을 얼마나 바꾸는지
+npx tsx scripts/yardcheck.ts 250 5 7 11  # 조선소의 배 설계 넷(표준·화물선·쾌속선·참나무선)이 얼마나 벌고 잃는지 — 하나만 유리하면 안 됨
 npm run dist         # 설치 파일 만들기(release/ 폴더)
 ```
 
