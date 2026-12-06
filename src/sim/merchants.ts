@@ -11,7 +11,7 @@ import { shiftRelation } from './relations';
 import { clamp, dist, gauss, lerp, rand, range } from './rng';
 import { followPath, setPath, weatherAt } from './sailing';
 import { cargoUnits } from './world';
-import { PACKED_ENOUGH, holdLimit, notePacked } from './yard';
+import { PACKED_ENOUGH, WIDEN, canWiden, notePacked } from './yard';
 import type { Decision, DecisionOption, GoodId, MerchantMemory, PortState, Reason, Ship, World } from './types';
 
 const CHUNK = 4;
@@ -583,8 +583,8 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   // (a ship of the player's told not to enlarge itself keeps the coin, and the surplus goes to the fleet's purse)
   // (and each of the player's hulls can only be widened so far: a runner never becomes a hauler)
   // (and widens it only when the hold has been sailing full: an empty hold only costs upkeep)
-  if (s.gold > 1700 && s.capacity < holdLimit(s) && (!s.own || (s.own.rules.refit && s.own.packed >= PACKED_ENOUGH)) && rand(w) < 0.35) {
-    s.capacity += 12;
+  if (s.gold > 1700 && canWiden(s) && (!s.own || (s.own.rules.refit && s.own.packed >= PACKED_ENOUGH)) && rand(w) < 0.35) {
+    s.capacity += WIDEN;
     s.maxCrew += 1;
     s.gold -= 700;
     // (the player is not told the figures of their own hulls: see yard.ts)

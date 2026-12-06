@@ -1,7 +1,7 @@
 // The player's own ships in the interface: the little dock on the left, the
 // orders block in a ship's panel, and the fleet lines in harbour and house panels.
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
-import { AWAIT_HOURS, DIALS, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canEndow, canLaunch, canOrderSail, endowCost, launchCost, ownShips, purse, type Pay } from '../sim/fleet';
+import { AWAIT_HOURS, DIALS, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canEndow, canLaunch, canOrderSail, cheapestHull, endowCost, launchCost, ownShips, purse, type Pay } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
 import { BUILD_STATS, DESIGN_IDS, buildBars, buildVerdict, yardHull } from '../sim/yard';
 import type { DesignId, FactionDef, Ship, World } from '../sim/types';
@@ -109,7 +109,7 @@ export function fleetDockHtml(w: World, selId: string | null): string {
     out += `<button class="fd-ship${alert ? ' alert' : ''}${hurt ? ' hurt' : ''}${selId === s.id ? ' sel' : ''}" data-sel="ship:${s.id}" title="${esc(t('own.strat.' + s.own!.strategy))} · ${esc(t(s.own!.auto ? 'own.mode.auto' : 'own.mode.manual'))}"><i class="fd-dot st-${s.state === 'docked' ? 'docked' : s.state === 'fleeing' ? 'fleeing' : 'sailing'}"></i><span class="fd-name">${esc(L(s.name))}</span><small>${esc(shipLine(s))}</small></button>`;
   }
   if (mine.length < OWN_MAX) {
-    const can = w.player.favor >= cost.favor || purse(w) >= cost.gold;
+    const can = w.player.favor >= cost.favor || purse(w) >= cheapestHull(w);
     out += `<button class="fd-add${can ? '' : ' dim'}" data-own="guide" title="${esc(t('own.launch.tip', { max: OWN_MAX }))}"><b>+</b><span>${t(mine.length ? 'own.dock.more' : 'own.dock.first')}</span><small>${ICON.spark}${cost.favor}</small></button>`;
   }
   return out;
@@ -237,6 +237,6 @@ export function keeperHtml(w: World): string {
     ? `<ul class="here fleet-list">${mine.map((s) => `<li class="k-mine${awaiting(s) ? ' alert' : ''}"><a class="ent ent-ship mine" data-sel="ship:${s.id}">${esc(L(s.name))}</a><small>${esc(t('own.design.' + s.own!.design))} · ${esc(t('own.strat.' + s.own!.strategy))} · ${esc(shipLine(s))} · ${t('own.paid', { gold: fmt(Math.round(s.own!.paid)) })}</small></li>`).join('')}</ul>`
     : `<p class="muted">${t('own.none')}</p>`;
   out += `<p class="hint">${t('own.about')}</p>`;
-  if (mine.length < OWN_MAX) out += `<p class="hint">${t('own.next', { favor: cost.favor, gold: fmt(cost.gold) })}</p>`;
+  if (mine.length < OWN_MAX) out += `<p class="hint">${t('own.next', { favor: cost.favor, gold: fmt(cheapestHull(w)) })}</p>`;
   return out;
 }

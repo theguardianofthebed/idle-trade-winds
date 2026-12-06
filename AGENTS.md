@@ -57,7 +57,7 @@ docs/reports/ 밤샘 보고(날짜별). docs/claude-project/ 는 소유자의 Cl
 - **sim 은 문장을 만들지 않는다.** 사건·판단은 글귀 열쇠(`ev.trade`, `goal.hunt`, `why.cheapHere` …)와
   숫자·id 만 남기고, 문장은 `src/ui/i18n.ts` 가 한국어/영어로 만든다.
   새 열쇠를 쓰면 `lang/ko.ts` 와 `lang/en.ts` **양쪽에** 같은 열쇠와 같은 `{자리}` 로 추가한다(테스트가 검사한다).
-- **내 배의 성능 숫자는 유저에게 보여 주지 않는다**(소유자 지시). 화물칸·빠르기·튼튼함은 막대와 한 줄 글로만(`src/sim/yard.ts` 의 `buildBars`·`buildVerdict`, `src/ui/fleet.ts` 의 `buildHtml`). 새 화면을 만들 때 내 배의 `capacity`·`baseSpeed`·`sturdy` 를 숫자로 찍지 마세요(테스트가 검사).
+- **내 배의 성능 숫자는 유저에게 보여 주지 않는다**(소유자 지시). 화물칸·빠르기·튼튼함은 막대와 한 줄 글로만(`src/sim/yard.ts` 의 `buildBars`·`buildVerdict`, `src/ui/fleet.ts` 의 `buildHtml`). 새 화면을 만들 때 내 배의 `capacity`·`baseSpeed`·`sturdy` 를 숫자로 찍지 마세요(조선소와 내 배 패널은 테스트가 검사. 새 화면은 테스트를 더하세요).
 - **모든 판단은 설명을 남긴다.** 에이전트가 계획을 바꿀 때 `Decision { key, params, reasons[], options[] }` 를
   채운다. 인스펙터의 "왜 그런가 / 함께 저울질한 선택지"가 이것을 그대로 보여 준다.
 - `stepWorld(w, dt)` 는 dt 가 달라져도 결과의 성격이 같아야 한다(확률은 시간당 비율 × dt).

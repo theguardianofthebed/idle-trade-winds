@@ -111,9 +111,10 @@ function cargoHtml(s: Ship): string {
   let chips = '';
   for (const g of GOOD_IDS) if (s.cargo[g]) chips += `<span class="cargo-chip">${goodIcon(g)}<b>${Math.round(s.cargo[g]!)}</b> ${esc(L(GOOD[g].name))}</span>`;
   let seg = '';
-  for (const g of GOOD_IDS) if (s.cargo[g]) seg += `<i style="width:${(s.cargo[g]! / s.capacity) * 100}%;background:${GOOD[g].color}"></i>`;
-  // (the player is not told how much their own hulls hold, only how full they are)
-  return `<div class="hold"><div class="hold-bar">${seg}</div><span class="hold-n">${s.own ? Math.round((units / s.capacity) * 100) + '%' : `${Math.round(units)} / ${s.capacity}`}</span></div><div class="cargo">${chips || `<span class="muted">${t('insp.empty')}</span>`}</div>`;
+  // (one of the player's own hulls: the bar is drawn to the nearest hundredth and no total is printed, so the page does not give the hold away)
+  for (const g of GOOD_IDS) if (s.cargo[g]) seg += `<i style="width:${s.own ? Math.round((s.cargo[g]! / s.capacity) * 100) : (s.cargo[g]! / s.capacity) * 100}%;background:${GOOD[g].color}"></i>`;
+  // (the player is not told how much their own hulls hold: the bar shows how full, and no figure beside it)
+  return `<div class="hold"><div class="hold-bar">${seg}</div>${s.own ? '' : `<span class="hold-n">${Math.round(units)} / ${s.capacity}</span>`}</div><div class="cargo">${chips || `<span class="muted">${t('insp.empty')}</span>`}</div>`;
 }
 
 function shipWhere(w: World, s: Ship): string {

@@ -41,7 +41,8 @@ export const DESIGNS: Record<DesignId, Design> = {
 };
 export const DESIGN_IDS = Object.keys(DESIGNS) as DesignId[];
 
-/** how far one hull may differ from its design: hold and sturdiness by up to this fraction, speed by half of it */
+/** how far one hull may differ from its design: hold and sturdiness by up to this fraction, speed by a third of it
+ *  (so that a runner is always the faster ship, and a plain trader never a slow one) */
 export const YARD_SPREAD = 0.09;
 
 /** a hull on the slip: what would be launched if the player paid for it now */
@@ -66,8 +67,9 @@ export function yardHull(w: World, portId: string, design: DesignId): Hull {
   const d = DESIGNS[design];
   return {
     design,
-    capacity: Math.round(d.hold * (1 + YARD_SPREAD * grain(w, portId, design, 0))),
-    baseSpeed: Math.round(d.speed * (1 + YARD_SPREAD * 0.5 * grain(w, portId, design, 1)) * 100) / 100,
+    // (whole chunks of cargo: a hold of 85 carries no more than one of 84, and the bars should not pretend otherwise)
+    capacity: Math.round((d.hold * (1 + YARD_SPREAD * grain(w, portId, design, 0))) / 4) * 4,
+    baseSpeed: Math.round(d.speed * (1 + (YARD_SPREAD / 3) * grain(w, portId, design, 1)) * 100) / 100,
     sturdy: Math.round(d.sturdy * (1 + YARD_SPREAD * grain(w, portId, design, 2)) * 100) / 100,
     crew: d.crew,
   };
@@ -93,7 +95,7 @@ export function buildBars(h: { capacity: number; baseSpeed: number; sturdy?: num
  */
 export function buildVerdict(bars: Record<BuildStat, number>): string {
   const sorted = [...BUILD_STATS].sort((a, b) => bars[b] - bars[a]);
-  const hi = bars[sorted[0]] > 0.58 ? sorted[0] : null;
+  const hi = bars[sorted[0]] > 0.56 ? sorted[0] : null;
   const lo = bars[sorted[2]] < 0.42 ? sorted[2] : null;
   if (hi && lo) return `own.build.sum.${hi}.${lo}`;
   if (hi) return `own.build.sum.hi.${hi}`;
@@ -107,9 +109,21 @@ export const VERDICT_KEYS: string[] = [
   ...BUILD_STATS.flatMap((a) => [`own.build.sum.hi.${a}`, `own.build.sum.lo.${a}`, ...BUILD_STATS.filter((b) => b !== a).map((b) => `own.build.sum.${a}.${b}`)]),
 ];
 
+/** is this a design the yards build? (a name from a save or from the page is not trusted: 'constructor' is not a ship) */
+export const isDesign = (id: unknown): id is DesignId => typeof id === 'string' && Object.hasOwn(DESIGNS, id);
+
 /** how far this ship's captain may widen the hold from the ship's earnings (other crews: 150, as ever) */
 export function holdLimit(s: Ship): number {
-  return s.own ? DESIGNS[s.own.design]?.grow ?? 150 : 150;
+  return s.own && isDesign(s.own.design) ? DESIGNS[s.own.design].grow : 150;
+}
+
+/** how much one widening adds to the hold */
+export const WIDEN = 12;
+
+/** may the hold be widened once more? One of the player's hulls never passes its design's limit.
+ *  (Other crews: while under 150, as ever — their last widening may carry them a little past it.) */
+export function canWiden(s: Ship): boolean {
+  return s.own ? s.capacity + WIDEN <= holdLimit(s) : s.capacity < 150;
 }
 
 /** a hold counts as "sailed full" when no more than this much room was left */

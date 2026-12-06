@@ -612,6 +612,8 @@ export class App {
     if (!sameSel(sel, this.sel)) {
       // a different panel: nothing half-typed or half-picked carries over
       this.fleetUi.renaming = this.fleetUi.naming = this.fleetUi.faces = null;
+      // the shipyard folds away when the panel leaves the harbours (it stays open from one harbour to the next: looking round the yards)
+      if (!sel || sel.kind !== 'port') this.fleetUi.yard = false;
       if (this.fleetUi.picking && !(sel && sel.kind === 'ship' && sel.id === this.fleetUi.picking)) this.setPicking(null);
     }
     this.sel = sel;

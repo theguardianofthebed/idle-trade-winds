@@ -7,8 +7,9 @@
 // it goes next.
 //
 // Two promises kept here:
-//  - they do not tip the sea: hulls within the range other crews sail, the same
-//    prices, pirates and wages as anyone else, and never more than three of them;
+//  - they do not tip the sea: hulls of much the same size as other crews sail (a
+//    little faster or sturdier at most), the same prices, pirates and wages as
+//    anyone else, and never more than three of them;
 //  - they are never left idle for good: a ship told to hold, or to await
 //    orders, takes up its own trade again after a few days.
 // ---------------------------------------------------------------------------
@@ -19,7 +20,7 @@ import { seaPath } from './nav';
 import { clamp, range } from './rng';
 import { setPath, weatherAt } from './sailing';
 import { cargoUnits, makeShip, netWorth } from './world';
-import { DESIGNS, yardHull } from './yard';
+import { DESIGNS, DESIGN_IDS, isDesign, yardHull } from './yard';
 import type { DesignId, OwnDial, OwnPreset, OwnRules, Ship, Traits, World } from './types';
 
 export const OWN_MAX = 3;
@@ -101,7 +102,12 @@ function own(w: World, id: string): Ship | undefined {
  */
 export function launchCost(w: World, design: DesignId = 'trader'): { favor: number; gold: number } {
   const n = Math.min(OWN_MAX - 1, ownShips(w).length);
-  return { favor: [30, 50, 70][n], gold: Math.round(([1200, 2400, 4000][n] * (DESIGNS[design]?.price ?? 1)) / 10) * 10 };
+  return { favor: [30, 50, 70][n], gold: Math.round(([1200, 2400, 4000][n] * (isDesign(design) ? DESIGNS[design].price : 1)) / 10) * 10 };
+}
+
+/** the least gold that builds a ship now (the cheapest design) */
+export function cheapestHull(w: World): number {
+  return Math.min(...DESIGN_IDS.map((d) => launchCost(w, d).gold));
 }
 
 export type Pay = 'favor' | 'gold';
@@ -110,7 +116,7 @@ export function canLaunch(w: World, portId: string, pay: Pay, design: DesignId =
   const def = PORT[portId];
   const port = w.ports[portId];
   if (!def || !port || def.hidden || port.vacant || def.kind === 'haven') return { ok: false, why: 'own.badPort' };
-  if (!DESIGNS[design]) return { ok: false, why: 'own.badPort' };
+  if (!isDesign(design)) return { ok: false, why: 'own.badDesign' };
   if (ownShips(w).length >= OWN_MAX) return { ok: false, why: 'own.full' };
   const cost = launchCost(w, design);
   if (pay === 'favor' && design !== 'trader') return { ok: false, why: 'own.favorPlain' };

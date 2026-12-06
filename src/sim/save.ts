@@ -2,6 +2,7 @@
 import { SAVE_VERSION, makePortState } from './world';
 import { FACTION, FACTIONS, FRONTIER_PORTS, OWN_FACTION, PORT } from './data';
 import { STRATEGY_RULES } from './fleet';
+import { isDesign } from './yard';
 import { RANK_CAP, RANK_OF_KIND } from './growth';
 import type { World } from './types';
 
@@ -73,7 +74,7 @@ function upgradeFrom6(w: World) {
 function upgradeFrom7(w: World) {
   for (const s of w.ships) {
     if (!s.own) continue;
-    s.own.design ??= 'trader';
+    if (!isDesign(s.own.design)) s.own.design = 'trader';
     s.own.packed ??= 0;
   }
   w.version = 8;
