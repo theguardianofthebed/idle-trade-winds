@@ -22,6 +22,7 @@
 - 작업 브랜치는 `claude/idle-trade-winds`. **main 에 병합하지 않는다.** 공개 배포도 하지 않는다.
   - 허락된 예외(2026-12-03): 이 저장소(비공개)의 GitHub Release 에 **Windows 실행 파일을 올려 내려받게 하는 것**. 돈이 드는 방법은 안 된다.
   - **릴리스는 소유자가 확인하고 승인할 때만 만든다**(2026-12-04). 절차는 `docs/agent/NIGHTLY.md` 의 "릴리스".
+  - **테스트 빌드는 승인 없이, 일을 마친 밤마다 만든다**(2026-12-06 소유자 지시). 정식 릴리스를 내지 않아도 소유자가 Windows 에서 바로 돌려 볼 수 있게, 설치 없이 켜는 파일 하나를 Releases 의 `test-build` 자리에 올려 둔다. **만들 수 없으면(일이 중간에 끊겼다, 테스트가 깨졌다, 빌드가 실패했다) 억지로 하지 않는다.** 절차는 `docs/agent/NIGHTLY.md` 의 "테스트 빌드".
 - **돈이 드는 것은 소유자의 승인이 있어야 한다.** 유료 API·유료 서비스·외부 DB·운영 서버·도메인·광고 계정은 `docs/owner-decisions.md` 에 승인으로 적힌 것만 쓴다(지금은 없음). 카드번호·비밀번호·API 키를 저장소나 Issue 에 적지 않는다.
 - **멀티플레이(서버·계정·광고)는 기획서가 승인되기 전에는 구현하지 않는다.** 그때까지 모든 기능은 로컬에서 혼자 돌아가야 하고, 소유자를 유일한 유저로 보고 만든다. 배속 기능은 "꺼 두어도 흐르는 세계"가 될 때까지 유지한다.
 - 유저는 해적선을 만들 수 없다. 유저의 배는 세계에 약간의 변동성만 주어야 하고, 유저가 몇 명이든 세계는 안정적이어야 한다.
@@ -87,6 +88,17 @@ npm run dist         # 설치 파일 만들기(release/ 폴더)
 `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`.
 `http://127.0.0.1:5173/?nogl` 로 열면 3D 없이 인터페이스만 빠르게 확인할 수 있습니다.
 콘솔에서 `__ltw.world`, `__ltw.app` 으로 상태를 들여다볼 수 있습니다.
+
+## Windows 테스트 빌드 — 일을 마친 밤마다(승인 필요 없음)
+
+소유자가 정식 릴리스를 기다리지 않고 바로 돌려 볼 수 있게 하는 장치입니다(2026-12-06 소유자 지시).
+`.github/workflows/test-build-windows.yml` 이 작업 브랜치로 **설치 없이 켜는 파일 하나**(`Idle-Trade-Wind-test-build.exe`)를 만들어
+Releases 의 **`test-build` 한 자리**(시험판 표시)에 올리고, 다음번에는 그 자리를 새것으로 바꿉니다. 버전 번호·릴리스 노트·승인이 필요 없습니다.
+
+- 돌리기: `gh api -X POST repos/theguardianofthebed/idle-trade-winds/actions/workflows/test-build-windows.yml/dispatches -f ref=claude/idle-trade-winds`
+- 받는 곳(늘 같음): <https://github.com/theguardianofthebed/idle-trade-winds/releases/tag/test-build>
+- 테스트 빌드는 저장 폴더를 따로 씁니다(`Idle Trade Wind (test build)`. 처음 켤 때 설치된 게임의 세계를 복사). 새 게임이 저장을 새 형식으로 고쳐 쓰면 설치된 옛 게임이 그 세계를 읽지 못하고 버리기 때문입니다 — `electron/main.cjs` 의 `testBuildSaves`. **이 분리를 없애지 마세요.**
+- 언제 만들고 언제 건너뛰는지는 `docs/agent/NIGHTLY.md` 의 "테스트 빌드".
 
 ## Windows 릴리스 올리기 — 소유자가 승인할 때만
 

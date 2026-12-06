@@ -1,0 +1,91 @@
+# 테스트 빌드 — 정식 릴리스 없이, 소유자가 Windows 에서 바로 돌려 볼 수 있는 "최신 개발판" 파일 하나.
+#
+# 소유자 지시(2026-12-06): "Official Release 낼 필요 없이 내가 Windows 에서 쉽게 돌려볼 수 있도록 준비해 둘 것.
+# 빌드를 만들 수 없는 경우(개발이 중간에 끊겼다 등)에는 억지로 하지 않아도 된다."
+#
+# 무엇을 하나요?
+#   - 작업 브랜치의 지금 상태로 **설치가 필요 없는 실행 파일 하나**(portable .exe)를 만듭니다.
+#   - 저장소 Releases 의 **"test-build" 한 자리**에 올립니다(시험판 표시, 매번 같은 자리를 새것으로 바꿈).
+#     받는 곳은 늘 같습니다:
+#       https://github.com/theguardianofthebed/idle-trade-winds/releases/tag/test-build
+#   - 버전 번호를 올리지 않고, 릴리스 노트도 승인도 필요 없습니다. 정식 릴리스(release-windows.yml)와는 별개입니다.
+#   - 테스트 빌드는 **저장 폴더를 따로** 씁니다("Idle Trade Wind (test build)"). 처음 켤 때 설치된 게임의 세계를 복사해 오고,
+#     그 뒤로는 설치된 게임의 세계를 건드리지 않습니다(electron/main.cjs 의 testBuildSaves).
+#
+# 언제 도나요?
+#   - 밤샘 에이전트가 그날 일을 끝까지 마치고 테스트가 통과했을 때 직접 돌립니다(docs/agent/NIGHTLY.md "테스트 빌드").
+#   - 소유자가 Actions 탭 → "Test build (Windows)" → "Run workflow" → 브랜치 claude/idle-trade-winds 를 눌렀을 때.
+#   푸시만으로는 돌지 않습니다.
+#
+# 비용: 돈은 들지 않습니다. Windows 러너는 무료 사용량이 2배로 계산됩니다(1회 실제 4~6분 → 8~12분 차감, 월 2,000분 중).
+# 파일은 Releases 에 올리므로 Actions 저장 공간(무료 500MB)을 쓰지 않습니다.
+name: Test build (Windows)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: test-build-windows
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # 깨진 것을 소유자에게 건네지 않습니다: 테스트가 실패하면 여기서 멈추고, 지난번 테스트 빌드가 그대로 남습니다.
+      - run: npm test
+      - name: Stamp
+        id: stamp
+        shell: bash
+        run: |
+          echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "day=$(TZ=Asia/Seoul date +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+          echo "when=$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')" >> "$GITHUB_OUTPUT"
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Build one portable file (its own save folder, marked as a test build)
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm run dist -- --win portable --x64 --publish never \
+            -c.extraMetadata.ltwChannel=test \
+            "-c.extraMetadata.ltwBuild=${{ steps.stamp.outputs.day }}_${{ steps.stamp.outputs.sha }}"
+          ls -la release
+          cp release/Idle-Trade-Wind-*-portable.exe release/Idle-Trade-Wind-test-build.exe
+      - name: Put it in the one "test-build" place under Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          report=$(ls docs/reports/20*.md 2>/dev/null | sort | tail -1)
+          {
+            echo "**최신 개발판(테스트 빌드)** 입니다. 정식 릴리스가 아니라, 밤사이 만든 것을 바로 돌려 보시라고 올려 두는 파일입니다."
+            echo
+            echo "- 만든 때: ${{ steps.stamp.outputs.when }} (한국 시간) · 기준 버전 ${{ steps.stamp.outputs.version }} · 커밋 \`${{ steps.stamp.outputs.sha }}\`"
+            echo "- 받을 파일: **Idle-Trade-Wind-test-build.exe** — 설치 없이 더블클릭하면 켜집니다(켤 때마다 압축을 풀어 5~15초쯤 걸립니다)."
+            echo "- \"Windows 의 PC 보호\" 창이 뜨면 **추가 정보 → 실행** 을 누르세요."
+            echo "- **저장은 따로 씁니다.** 처음 켤 때 설치된 게임의 세계를 복사해 오고, 그 뒤로는 설치된 게임의 세계를 건드리지 않습니다. 창 제목에 \"test build\" 라고 나옵니다."
+            echo "- 이 자리는 새 테스트 빌드가 만들어질 때마다 새것으로 바뀝니다."
+            if [ -n "$report" ]; then
+              echo "- 무엇이 달라졌는지: [\`$report\`](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/$report)"
+            fi
+          } > notes.md
+          # 지난 테스트 빌드를 치우고 같은 자리에 새로 올립니다(없으면 그냥 넘어감)
+          gh release delete test-build --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release create test-build release/Idle-Trade-Wind-test-build.exe \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "테스트 빌드 (최신 개발판) — ${{ steps.stamp.outputs.day }}" \
+            --notes-file notes.md \
+            --prerelease \
+            --latest=false

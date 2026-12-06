@@ -21,7 +21,43 @@ function keepOldSaves() {
     }
   } catch { /* a fresh start is the worst that can happen */ }
 }
-keepOldSaves();
+
+// A test build (made each night from the working branch, see .github/workflows/test-build-windows.yml)
+// keeps its saved worlds in a folder of its own. A newer game rewrites a world in its newer form, which
+// the installed, older game could no longer read and would throw away; kept apart, trying tomorrow's game
+// can never cost the player the world they have grown. On its first run the test build starts from a
+// copy of the installed game's worlds.
+function channel() {
+  if (process.env.LTW_CHANNEL) return process.env.LTW_CHANNEL;
+  try { return require('../package.json').ltwChannel || ''; } catch { return ''; }
+}
+function buildStamp() {
+  try { return require('../package.json').ltwBuild || ''; } catch { return ''; }
+}
+const TEST_BUILD = channel() === 'test';
+function testBuildSaves() {
+  if (process.argv.some((a) => a.startsWith('--user-data-dir'))) return;
+  const appData = app.getPath('appData');
+  const mine = path.join(appData, 'Idle Trade Wind (test build)');
+  try {
+    if (!fs.existsSync(mine)) {
+      fs.mkdirSync(mine, { recursive: true });
+      for (const name of ['Idle Trade Wind', 'Little Trade Winds', 'little-trade-winds']) {
+        const from = path.join(appData, name);
+        if (!fs.existsSync(path.join(from, 'Local Storage'))) continue;
+        // only the saved worlds and settings: the page's own storage
+        for (const part of ['Local Storage', 'IndexedDB']) {
+          if (fs.existsSync(path.join(from, part))) fs.cpSync(path.join(from, part), path.join(mine, part), { recursive: true });
+        }
+        break;
+      }
+    }
+  } catch { /* a copy that failed only means the test build begins with a new world */ }
+  try { fs.mkdirSync(mine, { recursive: true }); } catch { /* setPath below will say so */ }
+  app.setPath('userData', mine);
+}
+if (TEST_BUILD) testBuildSaves();
+else keepOldSaves();
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -60,6 +96,12 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.once('ready-to-show', () => win.show());
+  if (TEST_BUILD) {
+    // say so in the title bar, so the two games are never mistaken for one another
+    const title = `Idle Trade Wind — test build${buildStamp() ? ' ' + buildStamp() : ''}`;
+    win.on('page-title-updated', (event) => { event.preventDefault(); win.setTitle(title); });
+    win.setTitle(title);
+  }
 
   if (DEV_URL) win.loadURL(DEV_URL);
   else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));

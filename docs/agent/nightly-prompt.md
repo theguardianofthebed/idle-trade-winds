@@ -15,7 +15,8 @@ Idle Trade Wind(저장소 theguardianofthebed/idle-trade-winds, 브랜치 claude
 지킬 것:
 - 작업은 claude/idle-trade-winds 브랜치에서만. main 병합과 공개 배포는 하지 않습니다.
 - 돈이 드는 것(서버, 유료 서비스, 도메인, 광고 계정)은 docs/owner-decisions.md 에 승인으로 적힌 것만 씁니다. 지금은 없습니다.
-- 릴리스(Windows 빌드)는 소유자가 승인했을 때만 만듭니다.
+- 정식 릴리스(버전을 붙인 Windows 빌드)는 소유자가 승인했을 때만 만듭니다.
+- 그날 일을 끝까지 마쳤으면 테스트 빌드(docs/agent/NIGHTLY.md 의 "테스트 빌드")를 만들어 소유자가 Windows 에서 바로 돌려 볼 수 있게 합니다. 만들 수 없는 밤에는 억지로 하지 않습니다.
 - 멀티플레이(서버·계정·광고)는 기획서가 승인되기 전에는 구현하지 않습니다.
 - docs/idle-direction.md 의 "열린 질문"은 스스로 정하지 말고 보고에 물어 두세요. 답을 기다리느라 멈추지 말고, 답이 없어도 할 수 있는 일을 하세요.
 - 소유자에게 보이는 글(보고, Issue, 릴리스 노트)은 한국어로, 쉬운 말로 씁니다.
