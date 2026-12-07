@@ -69,7 +69,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          report=$(ls docs/reports/20*.md 2>/dev/null | sort | tail -1)
+          # the newest report: on a day with several sittings the files are 2026-12-07.md, 2026-12-07-2.md, 2026-12-07-3.md
+          # (sorted without the ".md", so that the plain date comes before its later sittings)
+          report=$(ls docs/reports/20*.md 2>/dev/null | sed 's/\.md$//' | LC_ALL=C sort | tail -1)
+          if [ -n "$report" ]; then report="$report.md"; fi
           {
             echo "**최신 개발판(테스트 빌드)** 입니다. 정식 릴리스가 아니라, 밤사이 만든 것을 바로 돌려 보시라고 올려 두는 파일입니다."
             echo
