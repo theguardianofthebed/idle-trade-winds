@@ -32,10 +32,12 @@ export interface Design {
 export const DESIGNS: Record<DesignId, Design> = {
   /** the ship every crew knows: nothing it is bad at */
   trader: { hold: 84, speed: 13.3, sturdy: 1, crew: 10, price: 1, grow: 108 },
-  /** a wide hold on light timbers, and cheap to build. (As this sea stands a wide hold earns little more: see the notes.) */
+  /** a wide hold on light timbers, and cheap to build */
   hauler: { hold: 112, speed: 13.3, sturdy: 0.85, crew: 10, price: 0.9, grow: 124 },
-  /** fast, and dear: a tall rig wants more hands, and the fat cargoes do not fit */
-  runner: { hold: 44, speed: 14.2, sturdy: 0.85, crew: 12, price: 1.3, grow: 56 },
+  /** fast, and dear: a tall rig wants more hands, and the fat cargoes do not fit.
+   *  (hold 44 → 52 and speed 14.2 → 14.8 on 2026-12-07: once captains reckoned their cargoes soberly a hold began to
+   *  earn its keep, and the old runner earned least of the four while costing most) */
+  runner: { hold: 52, speed: 14.8, sturdy: 0.85, crew: 12, price: 1.3, grow: 68 },
   /** heavy timbers that shrug off storms and boarders, and are slow for it */
   stout: { hold: 76, speed: 12.6, sturdy: 1.5, crew: 10, price: 1.15, grow: 100 },
 };

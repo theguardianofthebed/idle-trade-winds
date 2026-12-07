@@ -173,6 +173,15 @@ export function tickPort(w: World, port: PortState, dtDays: number) {
   refreshPrices(port);
 }
 
+/**
+ * How fast a town with empty larders turns restless: above `from` of hunger, `climb` per day for each full point of it.
+ * (0.28 until 2026-12-07. Since captains stopped sailing empty the larders are refilled sooner, and at the old
+ * pace no town was ever hungry long enough to rise — the sea had lost its troubles. At 0.5 a town with one
+ * empty larder is in uproar within a week instead of a fortnight, and over the years unrest is about as common
+ * as it was: two to five risings in 400 days, fewer in a world's first hundred days.)
+ */
+export const HUNGER = { from: 0.3, climb: 0.5 };
+
 const push = (arr: number[], v: number, cap: number) => {
   arr.push(Math.round(v * 100) / 100);
   if (arr.length > cap) arr.shift();
@@ -214,8 +223,8 @@ export function dailyPort(w: World, port: PortState) {
 
   // unrest climbs when bellies are empty, sinks when fed
   const hunger = 1 - staples;
-  // one empty larder (hunger 0.5) is enough to set a town muttering within a fortnight
-  const dUnrest = hunger > 0.3 ? (hunger - 0.3) * 0.28 : -0.035;
+  // one empty larder (hunger 0.5) is enough to set a town muttering within a week
+  const dUnrest = hunger > HUNGER.from ? (hunger - HUNGER.from) * HUNGER.climb : -0.035;
   port.unrest = clamp(port.unrest + dUnrest - festive * 0.2, 0, 1);
 
   // people drift toward prosperous, fed towns

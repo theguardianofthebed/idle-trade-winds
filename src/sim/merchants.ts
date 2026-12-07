@@ -27,6 +27,29 @@ export const waitsOutStorms = (s: Ship) => (s.own ? s.own.rules.waitStorm : s.ca
 /** gives weight to harbours short of bread and fish */
 const feedsHungry = (s: Ship) => (s.own ? s.own.rules.feedHungry : s.captain.traits.honor > 0.55);
 
+/**
+ * How a captain reckons what a cargo will fetch (the check scripts may try other figures: scripts/cargocheck.ts).
+ *
+ * Until 2026-12-07 captains used a hopeful rule of thumb for how fast a price falls as the hold is emptied onto
+ * the quay, and big cargoes earned half of what was expected. Following the harbour's real price curve alone
+ * errs the other way (the town goes on eating while the ship is at sea, and old news understates a dear market):
+ * cargoes then earn a fifth to a third more than expected and the thin far markets are left unserved. Half and half is what
+ * the ledgers bear out — cargoes of every size earn about what their captains expect (cargocheck).
+ */
+export const CARGO = {
+  /** 0 = the old hopeful rule of thumb, 1 = the harbour's real price curve */
+  exact: 0.5,
+  /** where the price sits at its ceiling the shelves may be barer than the price tells: the share of that band taken to be empty.
+   *  (Only for news of the day, or a captain shown the true prices: older news is already believed below the ceiling.) */
+  bare: 0.5,
+  /** how much of a harbour's promise (what could be bought there and sold on) counts when sailing there empty … */
+  ballast: 0.3,
+  /** … and as a return cargo waiting at the far end of a trade */
+  onward: 0.2,
+  /** a crate is only loaded if it earns this share of its cost */
+  margin: 0.05,
+};
+
 /** what this captain believes a good sells for at a port */
 export function believedPrice(w: World, s: Ship, portId: string, g: GoodId): { p: number; age: number } {
   if (s.insightUntil > w.t) return { p: w.ports[portId].price[g], age: 0 };
@@ -47,7 +70,6 @@ interface Bundle {
   top?: GoodId;
 }
 
-/** greedily fill the hold with whatever earns the best margin at `dest` */
 /** cargo already on its way to a port, as far as harbour talk reveals it */
 function incomingTo(w: World, s: Ship, dest: string): Partial<Record<GoodId, number>> {
   const out: Partial<Record<GoodId, number>> = {};
@@ -59,6 +81,16 @@ function incomingTo(w: World, s: Ship, dest: string): Partial<Record<GoodId, num
   return out;
 }
 
+/** the stock a harbour must hold for a good to stand at the price the captain believes (the price curve read backwards) */
+function shelf(dest: string, g: GoodId, believed: number): number {
+  const mult = believed / GOOD[g].basePrice;
+  const t = targetStock(dest, g);
+  // at the ceiling the price says only "less than this much": the shelves may be barer still
+  if (mult >= 2.75) return t * Math.pow(2.8, -1 / 0.7) * (1 - CARGO.bare);
+  return t * Math.pow(Math.max(mult, 0.42), -1 / 0.7);
+}
+
+/** greedily fill the hold with whatever earns the best margin at `dest` */
 function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: boolean): Bundle {
   const destPort = w.ports[dest];
   const tariff = tariffFor(destPort, s.factionId);
@@ -68,7 +100,11 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
   let room = s.capacity - cargoUnits(s);
   let purse = s.gold + CREDIT; // houses and harbours advance goods to a known captain
   const believed: Partial<Record<GoodId, number>> = {};
-  for (const g of GOOD_IDS) believed[g] = believedPrice(w, s, dest, g).p;
+  const onShelf: Partial<Record<GoodId, number>> = {};
+  for (const g of GOOD_IDS) {
+    believed[g] = believedPrice(w, s, dest, g).p;
+    onShelf[g] = shelf(dest, g, believed[g]!);
+  }
   const incoming = incomingTo(w, s, dest);
   let bestGain = 0;
   while (room >= CHUNK && purse > 0) {
@@ -83,9 +119,11 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
       if (cost > purse) continue;
       const already = (out.goods[g] ?? 0) + (incoming[g] ?? 0);
       const depress = 1 - Math.min(0.5, (0.75 * (already + CHUNK / 2)) / targetStock(dest, g));
-      const rev = believed[g]! * depress * 0.93 * (1 - tariff) * CHUNK;
+      let fetch = believed[g]! * depress;
+      if (CARGO.exact > 0) fetch = lerp(fetch, priceFor(dest, g, onShelf[g]! + already + CHUNK / 2), CARGO.exact);
+      const rev = fetch * 0.93 * (1 - tariff) * CHUNK;
       const margin = rev - cost;
-      if (margin > pickMargin && margin > cost * 0.1) {
+      if (margin > pickMargin && margin > cost * CARGO.margin) {
         pick = g;
         pickMargin = margin;
         pickCost = cost;
@@ -134,17 +172,45 @@ function routeRisk(s: Ship, from: string, to: string): { p: number; worst: strin
   return { p: 1 - Math.exp(-1.5 * exposure * (len / 600)), worst, worstD: s.merchant!.danger[worst] ?? 0 };
 }
 
-/** how promising is it to arrive empty at `port`? (best spread we know of from there) */
+/**
+ * How promising is it to arrive empty at `port`? What could be bought there and sold on, at the best harbour for it.
+ * (Until 2026-12-07 this was "a full hold at the best price heard of", which sent empty ships in flocks after a
+ * few crates' worth of dear ore while laden trades were left on the quay.)
+ */
 function prospect(w: World, s: Ship, portId: string): number {
   let best = 0;
-  for (const g of GOOD_IDS) {
-    const here = believedPrice(w, s, portId, g).p;
-    for (const o of openPorts(w)) {
-      if (o.id === portId) continue;
+  // (A rough reckoning on purpose, made for every harbour at every call: no tariff, no cargo already on its way, the
+  // plain price curve, and a hold too small for all of it takes a like share of every good rather than the best first.)
+  // A market only takes so much before its price has fallen to what the goods cost,
+  // and a warehouse only gives so much before its price has risen. Per harbour to sell at: every good worth
+  // carrying, as much of it as that market takes, the margin thinning to nothing along the way; a hold's worth at most.
+  const purse = s.gold + CREDIT;
+  const buy: number[] = [];
+  const room: number[] = [];
+  GOOD_IDS.forEach((g, i) => {
+    buy[i] = believedPrice(w, s, portId, g).p * 1.05;
+    // what the warehouse here gives before the good is no longer cheap (half of what the price says is on the shelf)
+    room[i] = 0.5 * shelf(portId, g, buy[i] / 1.05);
+  });
+  for (const o of openPorts(w)) {
+    if (o.id === portId) continue;
+    let gain = 0;
+    let load = 0;
+    let spend = 0;
+    GOOD_IDS.forEach((g, i) => {
       const there = believedPrice(w, s, o.id, g).p;
-      const m = (there * 0.9 - here * 1.05) * Math.min(s.capacity, (s.gold + CREDIT) / Math.max(1, here));
-      if (m > best) best = m;
-    }
+      const margin = there * 0.9 - buy[i];
+      if (margin <= buy[i] * 0.1) return;
+      // the shelf there fills from where it stands to where the price only just pays for the goods
+      const takes = shelf(o.id, g, buy[i] / 0.9) - shelf(o.id, g, there);
+      const q = Math.min(takes, room[i]);
+      if (q < CHUNK) return;
+      gain += q * margin * 0.5;
+      load += q;
+      spend += q * buy[i];
+    });
+    const fit = Math.min(1, s.capacity / Math.max(1, load), purse / Math.max(1, spend));
+    if (gain * fit > best) best = gain * fit;
   }
   return best;
 }
@@ -207,7 +273,7 @@ export function merchantPlan(w: World, s: Ship) {
     if (bundle.qty < CHUNK * 2 || profit < 12) {
       // nothing worth carrying: consider going there in ballast for what we could buy
       key = 'opt.ballast';
-      profit = prospect(w, s, d.id) * 0.3;
+      profit = prospect(w, s, d.id) * CARGO.ballast;
     }
     const fear = (1.45 - tr.bold) * (1 - 0.35 * tr.greed);
     const riskCost = risk.p * (bundle.cost * 0.55 + 70) * fear;
@@ -226,7 +292,7 @@ export function merchantPlan(w: World, s: Ship) {
     // the greedy will cross the whole Reach for a fat margin; the easily content like a quick turn close by
     const haste = Math.pow(days, 1 - 0.6 * (tr.greed - 0.5));
     // a harbour where a return cargo waits is worth more than one where it does not
-    const onward = key === 'opt.trade' ? prospect(w, s, d.id) * 0.2 : 0;
+    const onward = key === 'opt.trade' ? prospect(w, s, d.id) * CARGO.onward : 0;
     const raw = (profit * habit * homeTie + onward - riskCost) / haste + novelty + homePull + grudge + duty;
     const score = raw + gauss(w) * noiseScale * (Math.abs(raw) + 12);
 
@@ -526,7 +592,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
       emit(w, {
         type: bad ? 'ev.tradeLoss' : big ? 'ev.tradeBig' : 'ev.trade',
         tag: 'trade', weight: big || bad ? 2 : 1, ships: [s.id], portId, pos: def.dock, factions: [s.factionId],
-        data: { from: trip.from, good: topGood ?? '', qty: units, profit: Math.round(profit), expected: Math.round(trip.expected), days: Math.round(daysTaken * 10) / 10 },
+        data: { from: trip.from, good: topGood ?? '', qty: units, load: GOOD_IDS.reduce((a, g) => a + (trip.goods[g] ?? 0), 0), profit: Math.round(profit), expected: Math.round(trip.expected), days: Math.round(daysTaken * 10) / 10 },
       });
       if (revenue > 0) fx(w, { kind: 'coins', pos: def.dock, portId, shipId: s.id, power: clamp(profit / 400, 0.2, 1.5) });
       if (trip.expected > 90 && profit < trip.expected * 0.25 && portId === trip.to && !trip.incident) {
