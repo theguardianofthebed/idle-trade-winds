@@ -1,7 +1,7 @@
 // The player's own ships in the interface: the little dock on the left, the
 // orders block in a ship's panel, and the fleet lines in harbour and house panels.
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
-import { AWAIT_HOURS, DIALS, HULL_PRICE, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canEndow, canLaunch, canOrderSail, cheapestHull, endowCost, launchCost, ownShips, purse, type Pay } from '../sim/fleet';
+import { AWAIT_HOURS, DIALS, HULL_PRICE, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canEndow, canLaunch, canOrderSail, cheapestHull, endowCost, inTheRed, launchCost, ownShips, purse, type Pay } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
 import { BUILD_STATS, DESIGN_IDS, buildBars, buildVerdict, yardHull } from '../sim/yard';
 import type { DesignId, FactionDef, Ship, World } from '../sim/types';
@@ -105,7 +105,7 @@ export function fleetDockHtml(w: World, selId: string | null): string {
   }
   for (const s of mine) {
     const alert = awaiting(s);
-    const hurt = s.hull < 45 || !!s.pursuerId || s.gold < -200;
+    const hurt = s.hull < 45 || !!s.pursuerId || inTheRed(w, s);
     out += `<button class="fd-ship${alert ? ' alert' : ''}${hurt ? ' hurt' : ''}${selId === s.id ? ' sel' : ''}" data-sel="ship:${s.id}" title="${esc(t('own.strat.' + s.own!.strategy))} · ${esc(t(s.own!.auto ? 'own.mode.auto' : 'own.mode.manual'))}"><i class="fd-dot st-${s.state === 'docked' ? 'docked' : s.state === 'fleeing' ? 'fleeing' : 'sailing'}"></i><span class="fd-name">${esc(L(s.name))}</span><small>${esc(shipLine(s))}</small></button>`;
   }
   if (mine.length < OWN_MAX) {
@@ -157,7 +157,8 @@ export function ownOrdersHtml(w: World, s: Ship, ui: FleetUi): string {
   const docked = s.state === 'docked';
   let out = `<div class="seg own-mode"><button data-own="auto" data-v="1" data-ship="${s.id}" class="${o.auto ? 'on' : ''}" title="${esc(t('own.mode.auto.tip'))}">${t('own.mode.auto')}</button><button data-own="auto" data-v="0" data-ship="${s.id}" class="${o.auto ? '' : 'on'}" title="${esc(t('own.mode.manual.tip'))}">${t('own.mode.manual')}</button></div>`;
   out += `<p class="note">${t(o.auto ? 'own.mode.auto.tip' : 'own.mode.manual.tip')}</p>`;
-  if (s.gold < 0) out += `<p class="note own-red">${t('own.red')}</p>`;
+  // (only when the ship is short in earnest: a cargo bought on credit is everyday trade)
+  if (inTheRed(w, s)) out += `<p class="note own-red">${t('own.red')}</p>`;
   out += `<h5>${t('own.order')}</h5><p class="order-now${awaiting(s) ? ' alert' : ''}">${esc(orderNow(w, s))}${o.order ? ` <button class="link" data-own="cancel" data-ship="${s.id}">${t('own.cancel')}</button>` : ''}</p>`;
   const picking = ui.picking === s.id;
   out += `<div class="deeds"><button class="deed ${picking ? 'on' : ''}" data-own="pick" data-ship="${s.id}" title="${esc(t('own.pick.tip'))}">${ICON.target}<span class="deed-name">${t(picking ? 'own.pick.on' : 'own.pick')}</span></button><button class="deed ${ui.destOpen ? 'on' : ''}" data-own="dest" title="${esc(t('own.dest.tip'))}"><span class="deed-name">${t('own.dest')}</span><span class="caret">${ui.destOpen ? ICON.up : ICON.down}</span></button>${docked ? `<button class="deed" data-own="hold" data-ship="${s.id}" title="${esc(t('own.hold.tip'))}"><span class="deed-name">${t('own.hold')}</span></button>` : ''}</div>`;

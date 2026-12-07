@@ -553,7 +553,7 @@ export const FACTIONS: FactionDef[] = [
     crews: 3,
   },
   {
-    // the player's own ships (at most three). It starts with none: see fleet.ts.
+    // the player's own ships (at most five). It starts with none: see fleet.ts.
     id: 'keeper',
     name: { en: 'The Keeper’s Own', ko: '바람지기 선단' },
     motto: { en: 'Where the little winds lead.', ko: '작은 바람이 이끄는 곳으로.' },

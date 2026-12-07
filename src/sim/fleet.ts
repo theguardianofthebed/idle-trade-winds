@@ -14,7 +14,7 @@
 //    orders, takes up its own trade again after a few days.
 // ---------------------------------------------------------------------------
 import { bury, emit, fx } from './chronicle';
-import { OWN_FACTION, PORT } from './data';
+import { OWN_FACTION, PORT, openPorts } from './data';
 import { sailByOrder, waitsOutStorms } from './merchants';
 import { seaPath } from './nav';
 import { clamp, range } from './rng';
@@ -36,6 +36,9 @@ export const OWN_MAX = 5;
 export const HULL_PRICE = { first: 1200, step: 5 };
 /** Favour launches a ship only when none is afloat (the first one, or a new start after every ship is lost) */
 export const FIRST_FAVOR = 30;
+/** the coin every new ship of the player's is given to begin trading with. It is not the player's to take back:
+ *  a ship paid off returns only what it holds beyond this (or Favour could be turned into gold, ship after ship). */
+export const OWN_FLOAT = 600;
 /** a ship holding or awaiting orders in harbour takes up its own trade again after this many hours */
 export const AWAIT_HOURS = 72;
 /** how far into the red the purse may go to keep one of its ships from ruin */
@@ -92,6 +95,12 @@ function nameStrategy(s: Ship) {
   const tr = s.captain.traits;
   o.strategy = STRATEGY_IDS.find((id) =>
     DIALS.every((d) => Math.abs(tr[d] - STRATEGIES[id][d]) < 0.005) && RULE_IDS.every((r) => o.rules[r] === STRATEGY_RULES[id][r])) ?? 'custom';
+}
+
+/** is this ship short of money in earnest? Captains buy cargo on credit every other week, and that is not it:
+ *  a ship is in the red when its coin and its cargo together would not clear what it owes the chandlers. */
+export function inTheRed(w: World, s: Ship): boolean {
+  return netWorth(w, s) + s.debt < 0;
 }
 
 export function ownShips(w: World): Ship[] {
@@ -155,7 +164,7 @@ export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnPrese
   s.sturdy = hull.sturdy;
   s.crew = s.maxCrew = hull.crew;
   s.arms = 0.65;
-  s.gold = 600;
+  s.gold = OWN_FLOAT;
   s.morale = 0.78;
   s.busyUntil = w.t + 1.5;
   s.own = { strategy, auto: true, order: null, waitT: 0, unbidden: 0, paid: 0, rules: { ...STRATEGY_RULES[strategy] }, idleT: 0, design, packed: 0 };
@@ -356,8 +365,9 @@ export function ownStandingOrders(w: World, s: Ship): 'done' | 'unbidden' | 'fre
 export function retireOwn(w: World, shipId: string): boolean {
   const s = own(w, shipId);
   if (!s || s.state !== 'docked') return false;
-  // what the ship holds (coin, and its cargo at a fair price) plus a little for the hull
-  const back = Math.max(0, Math.round(netWorth(w, s))) + 300;
+  // what the ship holds (coin, and its cargo at a fair price) beyond the float it was launched with. Nothing for the
+  // hull: a ship launched and paid off at once must leave the purse no fuller than it was.
+  const back = Math.max(0, Math.round(netWorth(w, s)) - OWN_FLOAT);
   w.factions[OWN_FACTION].treasury += back;
   s.alive = false;
   s.state = 'sunk';
@@ -371,14 +381,22 @@ export function retireOwn(w: World, shipId: string): boolean {
  * The end of a ruined ship of the player's (crew.ts: deep in debt, and the purse cannot cover it). It is not sold
  * off and it never turns pirate: the captain and crew go ashore in the harbour where the ship lies and become
  * townsfolk there, and the ship is gone. Ruin is only reckoned in harbour with the hold empty, so the harbour the
- * ship lies in is the nearest one; the town gains the few hands that stepped ashore, and nothing else changes.
+ * ship lies in is the nearest one (if that is the free anchorage, the nearest town instead); the town gains the
+ * few hands that stepped ashore, and nothing else changes.
  */
 export function settleAshore(w: World, s: Ship) {
-  const portId = s.portId ?? s.homePortId;
+  let portId = s.portId ?? s.homePortId;
+  // (not among the pirates of a free anchorage, nor on a shore nobody lives on: the crew makes for the nearest town)
+  const town = (id: string) => !!PORT[id] && !PORT[id].hidden && PORT[id].kind !== 'haven' && !!w.ports[id] && !w.ports[id].vacant;
+  if (!town(portId)) {
+    const d2 = (id: string) => (PORT[id].dock.x - s.pos.x) ** 2 + (PORT[id].dock.y - s.pos.y) ** 2;
+    portId = openPorts(w).filter((p) => town(p.id)).sort((a, b) => d2(a.id) - d2(b.id))[0]?.id ?? s.homePortId;
+  }
   const port = w.ports[portId];
   if (port && !port.vacant) port.pop += s.crew / 100; // (a harbour's people are counted in hundreds)
+  // (a quiet end: told as news of the player's fleet — a banner and the soft cue — not as a deed of the player's)
   emit(w, {
-    type: 'ev.own.settle', tag: 'player', weight: 3, ships: [s.id], portId, factions: [OWN_FACTION], pos: { ...s.pos },
+    type: 'ev.own.settle', tag: 'crew', weight: 2, ships: [s.id], portId, factions: [OWN_FACTION], pos: { ...s.pos },
     data: { captain: s.captain.name.en, captainKo: s.captain.name.ko, crew: s.crew, days: Math.max(1, Math.round((w.t - s.bornT) / 24)) },
   });
   s.alive = false;

@@ -29,7 +29,9 @@ export function settleDebts(w: World, s: Ship): boolean {
   const need = Math.max(450, Math.round(150 - s.gold));
   // (the harbour lenders trust the Keeper's name: the player's purse may run a little into the red to save a ship)
   const canCover = s.own ? fac.treasury - need >= -OWN_OVERDRAFT : fac.treasury > need + 300;
-  if (canCover && s.debt + need <= 2600) {
+  // (a house stops lending to a captain who already owes it 2,600; the player's purse is the player's own money
+  //  and saves its ships for as long as it can pay — a ship of theirs is lost to debt only when the purse is empty)
+  if (canCover && (s.own || s.debt + need <= 2600)) {
     fac.treasury -= need;
     s.gold += need;
     s.debt += need;
