@@ -137,7 +137,9 @@ export function eventHtml(ev: ChronicleEvent): string {
   if (ev.portId) p.port = ev.portId;
   if (ev.waterId) p.water = ev.waterId;
   // a small loss reads better as its own sentence than as "a profit of -25"
-  const key = ev.type === 'ev.trade' && typeof p.profit === 'number' && p.profit < 0 ? 'ev.tradeFlat' : ev.type;
+  // …and a standing that has faded to nothing has no step left to name
+  const key = ev.type === 'ev.trade' && typeof p.profit === 'number' && p.profit < 0 ? 'ev.tradeFlat'
+    : ev.type === 'ev.own.patronFade' && !p.step ? 'ev.own.patronFade.gone' : ev.type;
   let s = DICT[lang][key] ?? DICT.en[key] ?? key;
   if (typeof p.profit === 'number' && p.profit < 0) p.profit = Math.abs(p.profit);
   if (lang === 'ko') {
@@ -156,6 +158,8 @@ export function eventHtml(ev: ChronicleEvent): string {
     if (ENT_PARAMS[k] && typeof v === 'string') return ent(ENT_PARAMS[k], v);
     // a harbour's rank is stored as a number and spoken as a word
     if (k === 'rank' && typeof v === 'number') return esc(DICT[lang]['rank.' + v] ?? DICT.en['rank.' + v] ?? String(v));
+    // …and so is a step of patronage
+    if (k === 'step' && typeof v === 'number') return esc(DICT[lang]['patron.step.' + v] ?? DICT.en['patron.step.' + v] ?? String(v));
     if (typeof v === 'number') return fmt(v);
     return esc(String(v));
   });

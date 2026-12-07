@@ -7,8 +7,14 @@
 //
 //   FIRST=1200 STEP=5 try other prices without editing fleet.ts     DESIGN=runner build that design (default trader)
 //   STRATEGY=daring   every ship of that temperament (default steady)
+//   SPONSOR=3 STEP=3  the player is also a patron: keeps that step (default 3, the first seat) at the so-many harbours
+//                     its ships have called at most, paying the gifts out of the same purse before any hull
+//   FROM=3            … but only once the fleet has so many ships (default 1: a patron from the first ship on, which
+//                     starves the yard — one ship does not earn what three harbours' first seats cost)
 import { MARKET_PORTS } from '../src/sim/data';
-import { HULL_PRICE, OWN_MAX, canLaunch, launchCost, launchOwn, ownShips, purse } from '../src/sim/fleet';
+import { HULL_PRICE, OWN_MAX, canLaunch, launchCost, launchOwn, ownShips, purse, sponsor } from '../src/sim/fleet';
+import { patronGain, patronGiven, patronStep } from '../src/sim/patron';
+import { OWN_FACTION, PORT } from '../src/sim/data';
 import { advance } from '../src/sim/sim';
 import { createWorld } from '../src/sim/world';
 import type { DesignId, OwnPreset, Ship, World } from '../src/sim/types';
@@ -21,6 +27,9 @@ const days = Number(process.argv[2] ?? 1500);
 const seeds = process.argv.slice(3).map(Number).filter((n) => Number.isFinite(n));
 if (!seeds.length) seeds.push(5, 7, 11);
 const HOMES = ['auremar', 'tidewick', 'corran', 'saffron', 'mistral'];
+const sponsored = Number(process.env.SPONSOR ?? 0);
+const keepStep = Number(process.env.STEP ?? 3);
+const patronFrom = Number(process.env.FROM ?? 1);
 
 function sea(w: World) {
   const last = w.stats.days.slice(-100);
@@ -44,7 +53,13 @@ function run(seed: number) {
   const all = new Map<string, Ship>();
   const fates: Record<string, number> = {};
   const moved: Record<string, number> = {};
+  const calls: Record<string, number> = {};
+  const lay: Record<string, string | null> = {};
   for (let h = 5 * 24; h < days * 24; h += 6) {
+    if (sponsored && h % 24 === 0 && ownShips(w).length >= patronFrom) {
+      const busiest = Object.entries(calls).filter(([id]) => PORT[id].kind !== 'haven').sort((a, b) => b[1] - a[1]).slice(0, sponsored);
+      for (const [id] of busiest) for (let n = 0; n < 8 && patronStep(w.ports[id], OWN_FACTION) < keepStep; n++) if (!sponsor(w, id)) break;
+    }
     const n = ownShips(w).length;
     if (n < OWN_MAX) {
       const home = HOMES[w.player.launched % HOMES.length];
@@ -63,6 +78,9 @@ function run(seed: number) {
         continue;
       }
       if (s.state !== 'docked') moved[s.id] = w.t;
+      const at = s.state === 'docked' ? s.portId : null;
+      if (at && lay[s.id] !== at) calls[at] = (calls[at] ?? 0) + 1;
+      lay[s.id] = at;
       idleMax = Math.max(idleMax, (w.t - (moved[s.id] ?? s.bornT)) / 24);
     }
   }
@@ -77,6 +95,10 @@ for (const seed of seeds) {
   console.log(
     `seed ${String(seed).padEnd(4)} day of ship 2:${at(2)}  3:${at(3)}  4:${at(4)}  5:${at(5)} | a ship pays ${r.perShipDay.toFixed(0)}/day | afloat ${ownShips(r.w).length}, launched ${r.w.player.launched}, lost ${r.lost} ${JSON.stringify(r.fates)} | purse ${Math.round(purse(r.w))}, next hull ${launchCost(r.w, design).gold} | longest stay in harbour ${r.idleMax.toFixed(1)} d`,
   );
+  if (sponsored) {
+    const ports = Object.values(r.w.ports).filter((p) => patronGiven(p, OWN_FACTION) > 0);
+    console.log(`          patron of ${ports.map((p) => p.id).join(', ')}: gave ${Math.round(ports.reduce((a, p) => a + patronGiven(p, OWN_FACTION), 0))}, the harbours' books say it came to ${Math.round(ports.reduce((a, p) => a + patronGain(p, OWN_FACTION), 0))}`);
+  }
   if (process.env.BASE) {
     const base = createWorld(seed);
     advance(base, 24 * days);

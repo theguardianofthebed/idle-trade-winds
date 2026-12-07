@@ -80,6 +80,13 @@ function upgradeFrom7(w: World) {
   w.version = 8;
 }
 
+/** version 8 → 9: harbours remember their patrons (patron.ts). No harbour of an old world has one yet.
+ *  (What the purse spent on harbour works under the old rule stays spent: the works it raised are still there.) */
+function upgradeFrom8(w: World) {
+  for (const p of Object.values(w.ports)) p.patron ??= {};
+  w.version = 9;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -89,6 +96,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 5) upgradeFrom5(w);
     if (w.version === 6) upgradeFrom6(w);
     if (w.version === 7) upgradeFrom7(w);
+    if (w.version === 8) upgradeFrom8(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     return w;

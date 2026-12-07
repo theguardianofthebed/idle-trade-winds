@@ -13,9 +13,10 @@ export { portPath, seaPath, isLand } from './nav';
 export { cargoValue } from './combat';
 export {
   OWN_MAX, AWAIT_HOURS, OWN_OVERDRAFT, STRATEGIES, STRATEGY_IDS, ownShips, purse, launchCost, canLaunch, launchOwn, setStrategy, setAuto,
-  renameOwn, canOrderSail, orderSail, orderHold, cancelOrder, retireOwn, endowCost, canEndow, endowFromPurse,
+  renameOwn, canOrderSail, orderSail, orderHold, cancelOrder, retireOwn, sponsorCost, canSponsor, sponsor, setPledge,
 } from './fleet';
 export type { Pay } from './fleet';
+export { PATRON, PATRON_STEPS, giftSize, patronPoints, patronGifts, patronStep, patronEdge, patronGiven, patronGain, patronPledge, daysToFade } from './patron';
 export { DESIGNS, DESIGN_IDS, yardHull, buildBars, buildVerdict } from './yard';
 export type { Hull, BuildStat } from './yard';
 export { tradeOutlook } from './merchants';

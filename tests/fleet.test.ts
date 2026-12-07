@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MARKET_PORTS, OWN_FACTION, PORT } from '../src/sim/data';
 import {
-  AWAIT_HOURS, FIRST_FAVOR, HULL_PRICE, OWN_FLOAT, OWN_MAX, OWN_OVERDRAFT, STRATEGIES, STRATEGY_IDS, canLaunch, cancelOrder, endowCost, endowFromPurse, launchCost, launchOwn, orderHold, orderSail,
+  AWAIT_HOURS, FIRST_FAVOR, HULL_PRICE, OWN_FLOAT, OWN_MAX, OWN_OVERDRAFT, STRATEGIES, STRATEGY_IDS, canLaunch, cancelOrder, launchCost, launchOwn, orderHold, orderSail,
   ownShips, purse, renameCaptain, renameOwn, retireOwn, setAuto, setCaptainFace, setDial, setStrategy,
 } from '../src/sim/fleet';
 import { dailyCrews } from '../src/sim/crew';
@@ -300,17 +300,12 @@ describe('the player’s own ships', () => {
     expect(s.stats.trips - trips0).toBeGreaterThan(20);
   });
 
-  it('can be renamed and paid off; the purse can raise a harbour', () => {
+  it('can be renamed and paid off', () => {
     const { w, s } = withShip();
     expect(renameOwn(w, s.id, '  <b>Morning Star</b>  ')).toBe(true);
     expect(s.name.en).toBe('bMorning Star/b');
     expect(renameOwn(w, s.id, '   ')).toBe(false);
     w.factions[OWN_FACTION].treasury = 9000;
-    const works = w.ports.wren.works;
-    const cost = endowCost(w, 'wren');
-    expect(endowFromPurse(w, 'wren')).toBe(true);
-    expect(w.ports.wren.works).toBeCloseTo(Math.min(5, works + 0.5));
-    expect(purse(w)).toBe(9000 - cost);
     const before = purse(w);
     s.gold += 400; // (what it has earned beyond the float it was launched with comes back; the float and the hull do not)
     expect(retireOwn(w, s.id)).toBe(true);

@@ -5,10 +5,11 @@ import { daylight, hourOf } from '../sim/chronicle';
 import { portNeeds, seasonOf } from '../sim/economy';
 import { DEEDS, answerPetition, canDeed, doDeed, type DeedId } from '../sim/player';
 import {
-  canEndow, canLaunch, canOrderSail, cancelOrder, endowFromPurse, launchOwn, orderHold, orderSail, ownShips, renameCaptain, renameOwn, retireOwn, setAuto, setCaptainFace, setDial, setRule, setStrategy,
+  canLaunch, canOrderSail, canSponsor, cancelOrder, launchOwn, orderHold, orderSail, ownShips, renameCaptain, renameOwn, retireOwn, setAuto, setCaptainFace, setDial, setPledge, setRule, setStrategy, sponsor,
   type Pay,
 } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
+import { patronStep } from '../sim/patron';
 import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, newFleetUi, type FleetUi } from './fleet';
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
@@ -855,10 +856,17 @@ export class App {
         if (retireOwn(w, shipId)) { this.toast(t('own.retired.toast', { ship: L(s.name) }), ''); this.select(null); }
         break;
       }
-      case 'endow': {
-        const can = canEndow(w, portId);
+      case 'pledge': setPledge(w, portId, n.dataset.v === '1'); break;
+      case 'sponsor': {
+        const can = canSponsor(w, portId);
         if (!can.ok) { this.toast(t(can.why ?? 'own.badPort'), 'bad'); return; }
-        if (endowFromPurse(w, portId)) this.toast(t('own.endowed.toast', { port: L(PORT[portId].name) }), 'good');
+        const before = patronStep(w.ports[portId], OWN_FACTION);
+        if (sponsor(w, portId)) {
+          // a gift that lifts the fleet a step is greeted more warmly than one that only keeps its place
+          const step = patronStep(w.ports[portId], OWN_FACTION);
+          const port = L(PORT[portId].name);
+          this.toast(step > before ? t('own.patron.toast', { port, step: t('patron.step.' + step) }) : t('own.sponsored.toast', { port }), 'good');
+        }
         break;
       }
     }

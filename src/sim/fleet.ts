@@ -17,11 +17,12 @@ import { bury, emit, fx } from './chronicle';
 import { OWN_FACTION, PORT, openPorts } from './data';
 import { sailByOrder, waitsOutStorms } from './merchants';
 import { seaPath } from './nav';
+import { PATRON, fadePatronage, giftSize, patronGifts, patronStep } from './patron';
 import { clamp, range } from './rng';
 import { setPath, weatherAt } from './sailing';
 import { cargoUnits, makeShip, netWorth } from './world';
 import { DESIGNS, DESIGN_IDS, isDesign, yardHull } from './yard';
-import type { DesignId, OwnDial, OwnPreset, OwnRules, Ship, Traits, World } from './types';
+import type { DesignId, OwnDial, OwnPreset, OwnRules, PortState, Ship, Traits, World } from './types';
 
 export const OWN_MAX = 5;
 /**
@@ -405,30 +406,83 @@ export function settleAshore(w: World, s: Ship) {
   bury(w, s, 'settled');
 }
 
-/** what the purse pays to raise a harbour's works by half a step: the grander the harbour, the dearer */
-export function endowCost(w: World, portId: string): number {
-  return 2000 + 1500 * Math.floor(w.ports[portId]?.works ?? 0);
+/** the gold of one gift from the purse to this harbour (the grander the harbour, the larger the gift it expects) */
+export function sponsorCost(w: World, portId: string): number {
+  const port = w.ports[portId];
+  return port ? giftSize(port) : 0;
 }
 
-export function canEndow(w: World, portId: string): { ok: boolean; why?: string } {
+export function canSponsor(w: World, portId: string): { ok: boolean; why?: string } {
   const def = PORT[portId];
   const port = w.ports[portId];
-  if (!def || !port || def.hidden || port.vacant) return { ok: false, why: 'own.badPort' };
-  if (port.works >= 5) return { ok: false, why: 'deed.maxed' };
-  if (purse(w) < endowCost(w, portId)) return { ok: false, why: 'own.noGold' };
+  // (not the pirates' free anchorage: the Keeper's gold does not go to them)
+  if (!def || !port || def.hidden || port.vacant || def.kind === 'haven') return { ok: false, why: 'own.badPort' };
+  // (a harbour remembers only so much: a gift that would not all be remembered is not taken)
+  if (patronGifts(port, OWN_FACTION) > PATRON.cap - 1) return { ok: false, why: 'own.patronFull' };
+  if (purse(w) < giftSize(port)) return { ok: false, why: 'own.noGold' };
   return { ok: true };
 }
 
-/** spend the purse on a harbour's works: what the ships earn goes back into the towns */
-export function endowFromPurse(w: World, portId: string): boolean {
-  if (!canEndow(w, portId).ok) return false;
+/**
+ * Give a harbour a gift from the purse. The gold goes into the harbour's chest, for the town to spend as it sees
+ * fit; a harbour whose works are behind what a town of its size wants has them raised a little at once. In return
+ * the fleet's standing with the harbour grows, and with it what its ships are granted there (patron.ts).
+ */
+export function sponsor(w: World, portId: string): boolean {
+  if (!canSponsor(w, portId).ok) return false;
   const port = w.ports[portId];
-  const cost = endowCost(w, portId);
-  w.factions[OWN_FACTION].treasury -= cost;
-  port.works = Math.min(5, port.works + 0.5);
-  port.prosperity = clamp(port.prosperity + 0.04, 0, 1);
-  port.standing[OWN_FACTION] = clamp((port.standing[OWN_FACTION] ?? 0) + 12, -100, 100);
-  emit(w, { type: 'ev.own.endow', tag: 'player', weight: 2, portId, factions: [OWN_FACTION], pos: PORT[portId].dock, data: { gold: cost, level: Math.round(port.works * 10) / 10 } });
+  const gold = giftSize(port);
+  const before = patronStep(port, OWN_FACTION);
+  w.factions[OWN_FACTION].treasury -= gold;
+  port.treasury += gold;
+  const mine = (port.patron[OWN_FACTION] ||= { pts: 0, given: 0, gain: 0 });
+  mine.pts = Math.min(PATRON.cap * gold, mine.pts + gold);
+  mine.given += gold;
+  // (works only as far as the town's next step up wants them, and a little over: the rest is the town's to decide)
+  if (port.works < Math.min(5, port.rank + 1)) port.works = Math.min(5, port.works + 0.25);
+  port.prosperity = clamp(port.prosperity + 0.02, 0, 1);
+  port.standing[OWN_FACTION] = clamp((port.standing[OWN_FACTION] ?? 0) + 6, -100, 100);
+  const step = patronStep(port, OWN_FACTION);
+  // (a pledge follows the patron up: who has promised to keep a step and then climbs higher keeps the higher one)
+  if (mine.keep) mine.keep = Math.max(mine.keep, step);
+  emit(w, {
+    type: step > before ? 'ev.own.patron' : 'ev.own.sponsor', tag: 'player', weight: step > before ? 2 : 1, portId, factions: [OWN_FACTION], pos: PORT[portId].dock,
+    data: { gold, step },
+  });
   fx(w, { kind: 'invest', pos: PORT[portId].town, portId });
   return true;
+}
+
+/**
+ * A pledge: the purse keeps the step the fleet now holds at this harbour, giving again by itself whenever the
+ * standing has slipped below it (so a player who looks in once a day need not top up every harbour by hand).
+ * Off: the standing fades as it will.
+ */
+export function setPledge(w: World, portId: string, on: boolean): boolean {
+  const port = w.ports[portId];
+  const mine = port?.patron?.[OWN_FACTION];
+  if (!mine) return false;
+  if (!on) { mine.keep = 0; return true; }
+  const step = patronStep(port, OWN_FACTION);
+  if (step < 1) return false;
+  mine.keep = step;
+  return true;
+}
+
+/**
+ * Once a day per harbour: every standing fades a little; the purse keeps what it has pledged, if it can pay; and
+ * the harbour says so when the fleet has slipped a step all the same.
+ */
+export function dailyPatronage(w: World, port: PortState) {
+  const mine = port.patron?.[OWN_FACTION];
+  const before = patronStep(port, OWN_FACTION);
+  fadePatronage(port);
+  if (!mine) return;
+  // (a short purse skips the day and tries again tomorrow: the pledge stands, and is made good when there is gold again;
+  //  a harbour that has risen a rank expects larger gifts, and the pledge pays those too)
+  for (let n = 0; n < 3 && (mine.keep ?? 0) > patronStep(port, OWN_FACTION) && canSponsor(w, port.id).ok; n++) sponsor(w, port.id);
+  const after = patronStep(port, OWN_FACTION);
+  if (after < before) {
+    emit(w, { type: 'ev.own.patronFade', tag: 'player', weight: 1, portId: port.id, factions: [OWN_FACTION], pos: PORT[port.id].dock, data: { step: after } });
+  }
 }

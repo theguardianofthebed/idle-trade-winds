@@ -393,6 +393,8 @@ export interface PortState {
   };
   /** standing of each faction here (-100..100) */
   standing: Record<string, number>;
+  /** patronage, by the house that gave (see patron.ts) */
+  patron: Record<string, Patronage>;
   festivalUntil: number;
   /** who last sold each good here (for undercutting rivalries) */
   lastSale?: Partial<Record<GoodId, { f: string; t: number }>>;
@@ -410,6 +412,18 @@ export interface PortState {
   tradeToday: number;
   visitsToday: number;
   log: number[];
+}
+
+/** what a harbour remembers of one patron */
+export interface Patronage {
+  /** the standing: gold remembered, which fades a little each day */
+  pts: number;
+  /** all the gold ever given */
+  given: number;
+  /** all the gold the patron's ships have saved or gained here by it (dues not asked, cheaper repairs, the patron's price) */
+  gain: number;
+  /** a pledge: the step the patron's purse keeps up by itself, giving again whenever the standing slips below it (absent or 0 = none) */
+  keep?: number;
 }
 
 export interface WaterState {

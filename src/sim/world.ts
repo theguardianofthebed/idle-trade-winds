@@ -7,7 +7,7 @@ import { RANK_CAP, RANK_OF_KIND } from './growth';
 import { clamp, gauss, irange, pick, rand, range } from './rng';
 import type { Captain, DaySummary, GoodId, LText, PortState, Ship, ShipKind, Traits, World } from './types';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 export function emptyDay(day: number): DaySummary {
   return { day, trades: 0, tradeValue: 0, raids: 0, raidLoot: 0, sunk: 0, storms: 0, headlines: [], avgPrice: {}, merchantWorth: 0, pirateWorth: 0, pop: 0 };
@@ -43,6 +43,7 @@ function makePort(w: World, id: string): PortState {
     treasury: def.pop * 20,
     news: { prices: {}, danger: {} },
     standing: Object.fromEntries(FACTIONS.map((f) => [f.id, def.homeFaction === f.id ? 40 : f.kind === 'pirate' ? (def.kind === 'haven' ? 30 : -50) : 0])),
+    patron: {},
     festivalUntil: 0,
     history: { price: goodRecord(() => []), pop: [], prosperity: [], unrest: [], trade: [] },
     tradeToday: 0,

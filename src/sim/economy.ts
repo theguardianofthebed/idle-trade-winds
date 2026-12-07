@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 import { emit } from './chronicle';
 import { DAYS_PER_SEASON, FRONTIER_PORTS, GOOD, GOOD_IDS, GOODS, MARKET_PORTS, PORT, openPorts } from './data';
+import { patronStep } from './patron';
 import { clamp, lerp, rand } from './rng';
 
 /** how many people a harbour of each rank can hold (kept here, next to the growth rule that uses it; growth.ts re-exports it) */
@@ -153,9 +154,15 @@ export function duesFactor(port: PortState): number {
   return 1 - 0.6 * rich;
 }
 
-export function tariffFor(port: PortState, factionId: string): number {
+/** the dues a harbour asks of a house's ships, by its standing there (were it no patron of the harbour) */
+export function plainDues(port: PortState, factionId: string): number {
   const st = port.standing[factionId] ?? 0;
   return clamp(port.tariff * duesFactor(port) - st * 0.0006, 0, 0.3);
+}
+
+export function tariffFor(port: PortState, factionId: string): number {
+  // a harbour asks no dues of its patron's ships (patron.ts)
+  return patronStep(port, factionId) >= 1 ? 0 : plainDues(port, factionId);
 }
 
 /** continuous production / consumption; called every game hour */

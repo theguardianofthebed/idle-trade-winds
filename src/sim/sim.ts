@@ -4,6 +4,7 @@
 import { TICK, dayOf, emit } from './chronicle';
 import { sinkShip } from './combat';
 import { dailyCrews } from './crew';
+import { dailyPatronage } from './fleet';
 import { FACTIONS, GOOD_IDS, PORTS, WATERS, openPorts, waterAt } from './data';
 import { dailyPort, shortageWatch, tickPort } from './economy';
 import { dailyFinds } from './finds';
@@ -78,6 +79,7 @@ function endOfDay(w: World) {
   for (const p of PORTS) {
     dailyPort(w, w.ports[p.id]);
     dailyGrowth(w, w.ports[p.id]);
+    dailyPatronage(w, w.ports[p.id]);
     shortageWatch(w, w.ports[p.id]);
   }
   dailySettling(w);

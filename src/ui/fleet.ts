@@ -1,12 +1,13 @@
 // The player's own ships in the interface: the little dock on the left, the
 // orders block in a ship's panel, and the fleet lines in harbour and house panels.
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
-import { AWAIT_HOURS, DIALS, HULL_PRICE, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canEndow, canLaunch, canOrderSail, cheapestHull, endowCost, inTheRed, launchCost, ownShips, purse, type Pay } from '../sim/fleet';
+import { AWAIT_HOURS, DIALS, HULL_PRICE, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canLaunch, canOrderSail, canSponsor, cheapestHull, inTheRed, launchCost, ownShips, purse, sponsorCost, type Pay } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
+import { PATRON, PATRON_STEPS, daysToFade, patronGain, patronGifts, patronGiven, patronPledge, patronPoints, patronStep } from '../sim/patron';
 import { BUILD_STATS, DESIGN_IDS, buildBars, buildVerdict, yardHull } from '../sim/yard';
-import type { DesignId, FactionDef, Ship, World } from '../sim/types';
+import type { DesignId, FactionDef, PortState, Ship, World } from '../sim/types';
 import { ICON, goodIcon } from './icons';
-import { L, esc, fmt, portName, t } from './i18n';
+import { L, ent, esc, fmt, portName, t } from './i18n';
 import { portraitSvg } from './portrait';
 
 /** what the panel needs to know about the interface's own state */
@@ -205,6 +206,89 @@ function yardHtml(w: World, portId: string): string {
   return out + `<p class="hint">${t(w.player.launched > 0 ? 'own.yard.hint' : 'own.yard.first')}</p>`;
 }
 
+/** a share as a percent without trailing zeros (0.015 → "1.5"); the figures come from PATRON, which is tuned */
+const pct = (x: number) => String(+(x * 100).toFixed(2));
+/** a sum of gold in the books of a patronage, set off from the words around it */
+const gold = (x: number) => `<b>${fmt(Math.round(x))}</b>`;
+/** the name of a step of patronage (0 = not a patron) */
+const stepName = (step: number) => t('patron.step.' + step);
+/** days until the standing slips a step, as a line of words ('' for a stranger) */
+function fadeLine(port: PortState, key: string): string {
+  const days = daysToFade(port, OWN_FACTION);
+  return isFinite(days) ? t(key, { days: Math.max(1, days) }) : '';
+}
+
+/** the fleet's standing with a harbour as a bar: nothing … the most the harbour remembers, with a tick at each step */
+function patronBar(port: PortState): string {
+  const step = patronStep(port, OWN_FACTION);
+  const got = Math.max(0, Math.min(1, patronGifts(port, OWN_FACTION) / PATRON.cap));
+  const ticks = PATRON.steps.map((at, i) => `<u class="${step > i ? 'on' : ''}" style="left:${((at / PATRON.cap) * 100).toFixed(1)}%"></u>`).join('');
+  return `<div class="patron-bar" role="img" aria-label="${esc(t('own.patron.bar', { step: stepName(step), n: step, max: PATRON_STEPS }))}"><i style="width:${(got * 100).toFixed(1)}%"></i>${ticks}</div>`;
+}
+
+/** what each step of patronage grants the fleet's ships in the harbour (step 1 … PATRON_STEPS) */
+function perkLine(step: number): string {
+  if (step === 1) return t('own.patron.perk.1', { pct: pct(1 - PATRON.repair) });
+  return t(step === 2 ? 'own.patron.perk.2' : 'own.patron.perk.more', { pct: pct(PATRON.edge[step]) });
+}
+
+/** in a harbour's panel: what the fleet is to this harbour, what that grants its ships, and the gift that keeps it so */
+/** a pledge the purse cannot pay for is only worth a warning when the step is lost or about to be */
+const PLEDGE_WARN_DAYS = 10;
+
+function patronHtml(w: World, portId: string): string {
+  const port = w.ports[portId];
+  const step = patronStep(port, OWN_FACTION);
+  const can = canSponsor(w, portId);
+  let out = `<div class="patron"><h5>${t('own.patron')}</h5>`;
+  out += `<p class="patron-now">${step ? t('own.patron.now', { step: `<b>${esc(stepName(step))}</b>` }) : t('own.patron.none')}</p>`;
+  out += patronBar(port);
+  // a patron's standing slips in time; a pledged one is kept up by the purse (as long as the purse can pay)
+  const keep = patronPledge(port, OWN_FACTION);
+  if (keep) {
+    out += `<p class="patron-fade kept">${esc(keep > step ? t('own.patron.kept.back', { step: stepName(keep) }) : fadeLine(port, 'own.patron.kept'))}</p>`;
+    // (said only when it matters: the step is already lost, or will be within days)
+    if (can.why === 'own.noGold' && (keep > step || daysToFade(port, OWN_FACTION) <= PLEDGE_WARN_DAYS)) out += `<p class="note own-red">${t('own.patron.kept.short')}</p>`;
+  } else if (step) out += `<p class="patron-fade">${esc(fadeLine(port, 'own.patron.fade'))}</p>`;
+  // the harbour's books: what the gifts have come to, so the player can judge whether this patronage pays
+  if (patronGiven(port, OWN_FACTION) > 0) out += `<p class="patron-books"><span>${t('own.patron.given', { gold: gold(patronGiven(port, OWN_FACTION)) })}</span><span>${t('own.patron.gain', { gold: gold(patronGain(port, OWN_FACTION)) })}</span></p>`;
+  out += `<ul class="checks perks">`;
+  for (let k = 1; k <= PATRON_STEPS; k++) out += `<li class="${step >= k ? 'ok' : 'no'}"><i>${step >= k ? '✓' : '·'}</i><span>${esc(perkLine(k))}</span><b>${esc(stepName(k))}</b></li>`;
+  out += `</ul>`;
+  out += `<div class="deeds"><button class="deed" data-own="sponsor" data-port="${portId}" ${can.ok ? '' : 'disabled'} title="${esc(t('own.sponsor.tip') + (can.ok ? '' : ' — ' + t(can.why!)))}"><span class="deed-name">${t('own.sponsor')}</span><span class="deed-cost">${ICON.coin}${fmt(sponsorCost(w, portId))}</span></button>`;
+  // (only a patron has a step to keep; a pledge that is on can always be taken back)
+  if (step || keep) out += `<button class="rule ${keep ? 'on' : ''}" role="switch" aria-checked="${!!keep}" data-own="pledge" data-port="${portId}" data-v="${keep ? 0 : 1}" title="${esc(t('own.pledge.tip'))}"><i></i><span>${t('own.pledge')}</span></button>`;
+  return out + `</div><p class="hint">${t('own.patron.hint')}</p></div>`;
+}
+
+/** on the fleet page: every harbour that remembers a gift of the fleet's, the best friend first */
+function patronsHtml(w: World): string {
+  const ports = Object.values(w.ports).filter((p) => patronPoints(p, OWN_FACTION) > 0)
+    .sort((a, b) => patronGifts(b, OWN_FACTION) - patronGifts(a, OWN_FACTION) || a.id.localeCompare(b.id));
+  let out = `<h5>${t('own.patrons')}</h5>`;
+  if (ports.length) {
+    out += `<ul class="patrons">`;
+    for (const p of ports) {
+      const step = patronStep(p, OWN_FACTION);
+      const keep = patronPledge(p, OWN_FACTION);
+      // (a pledged harbour does not slip: the purse gives again that day, unless it is too thin)
+      const short = keep > 0 && canSponsor(w, p.id).why === 'own.noGold' && (keep > step || daysToFade(p, OWN_FACTION) <= PLEDGE_WARN_DAYS);
+      const when = short ? t('own.patrons.short') : keep > step ? '' : fadeLine(p, keep ? 'own.patrons.keptIn' : 'own.patrons.fade');
+      out += `<li class="${step ? 'ok' : 'no'}">${ent('port', p.id)}<b>${esc(stepName(step))}${keep ? ` <span class="strat-own">${t('own.patrons.kept')}</span>` : ''}</b>${patronBar(p)}<small${short ? ' class="warn"' : ''}>${esc(when)}</small><small class="books">${t('own.patrons.books', { given: gold(patronGiven(p, OWN_FACTION)), gain: gold(patronGain(p, OWN_FACTION)) })}</small></li>`;
+    }
+    out += `</ul>`;
+  } else out += `<p class="muted">${t('own.patrons.none')}</p>`;
+  // the sum of the books of every harbour ever given to (also those where the standing has since faded away)
+  let given = 0, gain = 0;
+  for (const p of Object.values(w.ports)) {
+    if (patronGiven(p, OWN_FACTION) <= 0) continue;
+    given += patronGiven(p, OWN_FACTION);
+    gain += patronGain(p, OWN_FACTION);
+  }
+  if (given > 0) out += `<p class="patron-books total"><span>${t('own.patrons.given', { gold: gold(given) })}</span><span>${t('own.patrons.gain', { gold: gold(gain) })}</span></p>`;
+  return out;
+}
+
 /** what the player's fleet can do at this harbour (empty when nothing applies) */
 export function portFleetHtml(w: World, portId: string, ui: FleetUi): string {
   const def = PORT[portId];
@@ -226,10 +310,7 @@ export function portFleetHtml(w: World, portId: string, ui: FleetUi): string {
     if (ui.yard) out += yardHtml(w, portId);
     else if (!mine.length) out += `<p class="hint">${t('own.launch.hint')}</p>`;
   }
-  if (w.player.launched > 0) {
-    const can = canEndow(w, portId);
-    out += `<div class="deeds"><button class="deed" data-own="endow" data-port="${portId}" ${can.ok ? '' : 'disabled'} title="${esc(t('own.endow.tip') + (can.ok ? '' : ' — ' + t(can.why!)))}"><span class="deed-name">${t('own.endow')}</span><span class="deed-cost">${ICON.coin}${fmt(endowCost(w, portId))}</span></button></div>`;
-  }
+  if (w.player.launched > 0 && def.kind !== 'haven') out += patronHtml(w, portId);
   return out;
 }
 
@@ -252,5 +333,7 @@ export function keeperHtml(w: World): string {
       out += `<p class="hint">${t(p >= next ? 'own.next.ready' : 'own.next', { n: mine.length + 1, gold: fmt(next), times: HULL_PRICE.step })}</p>`;
     } else out += `<p class="hint">${t('own.next.first', { favor: cost.favor, gold: fmt(next) })}</p>`;
   }
+  // (only once there has been a ship: a newcomer is not told of gifts before they have a purse)
+  if (w.player.launched > 0) out += patronsHtml(w);
   return out;
 }
