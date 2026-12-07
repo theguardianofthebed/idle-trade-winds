@@ -1,7 +1,7 @@
 // Daily life aboard: wages, morale, desertion, mutiny, bankruptcy, new crews.
 import { bury, emit, forgetShip, fx } from './chronicle';
 import { FACTION, FACTIONS, PORT, WATERS, openPorts } from './data';
-import { OWN_OVERDRAFT, dialsOf } from './fleet';
+import { OWN_OVERDRAFT, dialsOf, settleAshore } from './fleet';
 import { CHARTER_MAX } from './growth';
 import { seaPath } from './nav';
 import { chance, clamp, irange, range } from './rng';
@@ -19,7 +19,8 @@ function retire(w: World, s: Ship, fate: string) {
 
 /**
  * A merchant deep in the red: the house covers the debt, or the captain turns pirate, or the
- * ship is sold off. Returns false when the ship is no longer a merchant afterwards.
+ * ship is sold off (one of the player's: the crew settles ashore). Returns false when the ship is
+ * no longer a merchant afterwards.
  */
 export function settleDebts(w: World, s: Ship): boolean {
   const tr = s.captain.traits;
@@ -35,8 +36,13 @@ export function settleDebts(w: World, s: Ship): boolean {
     emit(w, { type: 'ev.bailout', tag: 'crew', weight: 1, ships: [s.id], portId: s.portId ?? undefined, factions: [s.factionId], pos: { ...s.pos }, data: { gold: need } });
     return true;
   }
-  // (the player's own captains do not turn their coats: a ruined ship of theirs is simply sold off)
-  if (!s.own && tr.bold > 0.62 && tr.honor < 0.42) {
+  // (the player's own captains do not turn their coats, and their ships are not sold off:
+  //  the captain and crew settle in the harbour where the ship lies, and the ship is gone)
+  if (s.own) {
+    settleAshore(w, s);
+    return false;
+  }
+  if (tr.bold > 0.62 && tr.honor < 0.42) {
     turnPirate(w, s, 'ev.turnPirate');
     return false;
   }

@@ -46,9 +46,10 @@ describe('the shipyard', () => {
     expect({ capacity: s.capacity, baseSpeed: s.baseSpeed, sturdy: s.sturdy, crew: s.maxCrew }).toEqual({ capacity: shown[1].capacity, baseSpeed: shown[1].baseSpeed, sturdy: shown[1].sturdy, crew: shown[1].crew });
     expect(s.own!.design).toBe('hauler');
     expect(s.homePortId).toBe('tidewick');
-    // …and so it is for a ship launched with Favour, and for the one after it
-    const slip = yardHull(w, 'corran', 'trader');
-    const f = launchOwn(w, 'corran', 'favor')!;
+    // …and so it is for a ship launched with Favour (a first ship: Favour launches no other), and for the one after it
+    const w2 = world();
+    const slip = yardHull(w2, 'corran', 'trader');
+    const f = launchOwn(w2, 'corran', 'favor')!;
     expect({ capacity: f.capacity, baseSpeed: f.baseSpeed, sturdy: f.sturdy, crew: f.maxCrew }).toEqual({ capacity: slip.capacity, baseSpeed: slip.baseSpeed, sturdy: slip.sturdy, crew: slip.crew });
     const next = yardHull(w, 'auremar', 'stout');
     const g = build(w, 'auremar', 'stout');
@@ -98,6 +99,9 @@ describe('the shipyard', () => {
     }
     const first = launchOwn(w, 'auremar', 'favor')!;
     expect(first.own!.design).toBe('trader');
+    // …and only a first ship: with one afloat, the yards want gold
+    w.player.favor = 100;
+    expect(canLaunch(w, 'corran', 'favor', 'trader')).toEqual({ ok: false, why: 'own.favorFirst' });
     // gold: the price is taken from the purse, and a dearer design costs more than the plain trader
     const cost = launchCost(w, 'stout').gold;
     expect(cost).toBeGreaterThan(launchCost(w, 'trader').gold);

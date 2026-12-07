@@ -143,6 +143,7 @@ export function eventHtml(ev: ChronicleEvent): string {
   if (lang === 'ko') {
     if (p.stormKo) p.storm = p.stormKo;
     if (p.oldKo) p.old = p.oldKo;
+    if (p.captainKo) p.captain = p.captainKo;
   }
   s = s.replace(/\{(\w+)\}/g, (m, k: string) => {
     const sm = /^s(\d)$/.exec(k);

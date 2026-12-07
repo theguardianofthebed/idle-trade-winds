@@ -1,10 +1,11 @@
 // How do the player's own ships fare, and do they tip the sea?
-//   npx tsx scripts/fleetcheck.ts [days] [seed] [manual]
+//   npx tsx scripts/fleetcheck.ts [days] [seed] [manual]        FIVE=1 … the full fleet of five instead of three
 // Runs the same world several times — once untouched, then with three of the player's ships set
 // to the ready-made temperaments, and with the dials and switches pushed to their extremes —
 // and prints how the ships did and how the rest of the sea compares.
 import { MARKET_PORTS } from '../src/sim/data';
-import { DIALS, RULE_IDS, launchCost, launchOwn, ownShips, purse, setAuto, setDial, setRule } from '../src/sim/fleet';
+import { DIALS, RULE_IDS, ownShips, purse, setAuto, setDial, setRule } from '../src/sim/fleet';
+import { grantShip } from './grant';
 import { advance } from '../src/sim/sim';
 import { createWorld, netWorth } from '../src/sim/world';
 import type { DesignId, OwnPreset, World } from '../src/sim/types';
@@ -52,14 +53,11 @@ const FLEETS: Fleet[] = [
 for (const set of FLEETS) {
   const w = createWorld(seed);
   advance(w, 24 * 5);
-  w.player.favor = 100;
-  const homes = ['auremar', 'tidewick', 'corran'];
+  // three ships, or (FIVE=1) the full five
+  const homes = process.env.FIVE ? ['auremar', 'tidewick', 'corran', 'saffron', 'mistral'] : ['auremar', 'tidewick', 'corran'];
   const mine = homes.map((home, i) => {
-    w.player.favor = 100;
-    const design = set.designs?.[i];
-    // a hull from the yard is paid for with exactly the gold it costs (the purse starts empty either way)
-    if (design) w.factions.keeper.treasury += launchCost(w, design).gold;
-    const s = design ? launchOwn(w, home, 'gold', set.presets?.[i] ?? 'steady', design)! : launchOwn(w, home, 'favor', set.presets?.[i] ?? 'steady')!;
+    // every hull is paid for with exactly the gold it costs (the purse starts empty either way)
+    const s = grantShip(w, home, set.presets?.[i % (set.presets?.length ?? 1)] ?? 'steady', set.designs?.[i % (set.designs?.length ?? 1)] ?? 'trader')!;
     if (set.dial !== undefined) {
       for (const d of DIALS) setDial(w, s.id, d, set.dial);
       for (const r of RULE_IDS) setRule(w, s.id, r, !!set.rules);

@@ -6,6 +6,7 @@ import { OWN_FACTION, PORT, WATERS } from '../src/sim/data';
 import {
   DIALS, IDLE_HOURS, RULE_IDS, STRATEGIES, STRATEGY_IDS, STRATEGY_RULES, launchOwn, orderSail, setDial, setRule, setStrategy,
 } from '../src/sim/fleet';
+import { grantShip } from '../scripts/grant';
 import { SHUN_RISK, merchantArrive, merchantPlan, tradeOutlook } from '../src/sim/merchants';
 import { deserialize, serialize } from '../src/sim/save';
 import { advance } from '../src/sim/sim';
@@ -236,8 +237,7 @@ describe('the strategy of the player’s ships', () => {
       const w = createWorld(seed);
       advance(w, 24 * 2);
       const mine = ['auremar', 'tidewick', 'corran'].map((home, i) => {
-        w.player.favor = 100;
-        const s = launchOwn(w, home, 'favor')!;
+        const s = grantShip(w, home)!;
         // ship 0: every dial at 0, every switch on · ship 1: every dial at 100, every switch off · ship 2: at odds with itself
         DIALS.forEach((d, k) => setDial(w, s.id, d, i === 0 ? 0 : i === 1 ? 1 : k % 2));
         RULE_IDS.forEach((r, k) => setRule(w, s.id, r, i === 0 ? true : i === 1 ? false : k % 2 === 0));

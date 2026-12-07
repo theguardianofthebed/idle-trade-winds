@@ -3,7 +3,8 @@
 // For each dial: three ships with that dial at 0, then at 100 (the other dials at 50, switches as 'steady').
 // For each switch: three ships with it on, then off. Prints trips, profit, attacks, how many trips ended at
 // home or carried mostly food, and the longest stay in harbour.
-import { DIALS, RULE_IDS, launchOwn, setDial, setRule } from '../src/sim/fleet';
+import { DIALS, RULE_IDS, setDial, setRule } from '../src/sim/fleet';
+import { grantShip } from './grant';
 import { advance } from '../src/sim/sim';
 import { createWorld } from '../src/sim/world';
 import type { Ship, World } from '../src/sim/types';
@@ -16,8 +17,7 @@ function run(seed: number, tune: (w: World, s: Ship) => void) {
   const w = createWorld(seed);
   advance(w, 24 * 5);
   const mine = ['auremar', 'tidewick', 'corran'].map((home) => {
-    w.player.favor = 100;
-    const s = launchOwn(w, home, 'favor', 'steady')!;
+    const s = grantShip(w, home, 'steady')!;
     for (const d of DIALS) setDial(w, s.id, d, 0.5);
     tune(w, s);
     return s;

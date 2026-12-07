@@ -598,7 +598,8 @@ b.rel1, b.rel2 { color: var(--good); }
 /* --- the player's own fleet -------------------------------------------------------- */
 :root { --mine: #cfa9ff; --mine-hi: #ecdcff; }
 .tgl.tgl-mine.on { background: linear-gradient(180deg, #e3ccff, #a97fe0); color: #1d1030; box-shadow: 0 0 16px rgba(190, 150, 255, 0.35); }
-.fleet-dock { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; width: max-content; max-width: 250px; }
+/* (beside the map toggles, not under them: five ships and the "add" button would run down under the chronicle) */
+.fleet-dock { position: absolute; top: 0; left: calc(100% + 10px); display: flex; flex-direction: column; gap: 5px; width: max-content; max-width: 250px; max-height: calc(100vh - 112px - min(44vh, 440px)); overflow-y: auto; scrollbar-width: thin; }
 .fleet-dock:empty { display: none; }
 .fd-head, .fd-ship, .fd-add { display: grid; align-items: center; gap: 0 8px; padding: 6px 12px 6px 10px; border-radius: 12px; background: rgba(22, 16, 40, 0.72); border: 1px solid rgba(207, 169, 255, 0.28); color: var(--cream); font-size: 12px; text-align: left; backdrop-filter: blur(10px); transition: border-color 0.2s, background 0.2s, box-shadow 0.2s; }
 .fd-head { grid-template-columns: auto 1fr auto auto; color: var(--mine-hi); font-family: var(--ltw-font-display); }
@@ -669,6 +670,13 @@ b.rel1, b.rel2 { color: var(--good); }
 .build-bar::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.45); }
 .blk h5 + .build-sum { margin-top: 0; }
 .build + .hint { margin: 6px 0 2px; }
+.next-hull { margin: 10px 0 8px; }
+.next-hull-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.next-hull-head b { color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.next-bar { height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.next-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #b98a3a, var(--gold-hi)); transition: width 0.4s var(--ease); }
+.next-hull + .hint { margin: 0 0 8px; }
+.note.own-red { color: var(--amber); font-style: normal; }
 .order-now { font-size: 12.5px; color: var(--cream); padding: 2px 0 8px; }
 .order-now.alert { color: var(--amber); }
 .order-now .link, .own-foot .link { padding: 0 0 0 6px; text-decoration: underline; text-underline-offset: 3px; }
@@ -719,6 +727,7 @@ body.ltw-picking .ltw-canvas { cursor: crosshair !important; }
 }
 @media (max-height: 760px) {
   .feed { max-height: min(36vh, 440px); }
+  .fleet-dock { max-height: calc(100vh - 112px - min(36vh, 440px)); }
 }
 
 /* --- save slots ------------------------------------------------------------------- */

@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // The player's own ships: "The Keeper's Own".
 //
-// At most three. Each is an ordinary merchant crew that reckons exactly as
+// At most five, and each dearer by far than the one before. Each is an ordinary merchant crew that reckons exactly as
 // every other captain does (merchants.ts); what the player chooses is the
 // hull (yard.ts), its temperament (the strategy) and, when they wish, where
 // it goes next.
@@ -9,7 +9,7 @@
 // Two promises kept here:
 //  - they do not tip the sea: hulls of much the same size as other crews sail (a
 //    little faster or sturdier at most), the same prices, pirates and wages as
-//    anyone else, and never more than three of them;
+//    anyone else, and never more than five of them;
 //  - they are never left idle for good: a ship told to hold, or to await
 //    orders, takes up its own trade again after a few days.
 // ---------------------------------------------------------------------------
@@ -23,7 +23,18 @@ import { cargoUnits, makeShip, netWorth } from './world';
 import { DESIGNS, DESIGN_IDS, isDesign, yardHull } from './yard';
 import type { DesignId, OwnDial, OwnPreset, OwnRules, Ship, Traits, World } from './types';
 
-export const OWN_MAX = 3;
+export const OWN_MAX = 5;
+/**
+ * What a hull costs: the first plain trader, and how many times dearer each further ship is than the one before
+ * (1,200 · 6,000 · 30,000 · 150,000 · 750,000 gold). The owner's aim is a third ship after about a month of
+ * play, a fourth after some months and a fifth much later; how many days of the game a month is has not been
+ * settled, so the pace is set in days of the game for now (scripts/pacecheck.ts measures it: with the ships left
+ * to themselves, the third ship comes about day 200, the fourth about day 700, the fifth after day 2,000).
+ * To quicken or slow the whole climb, change `first`; to make the late ships dearer beside the early ones, `step`.
+ */
+export const HULL_PRICE = { first: 1200, step: 5 };
+/** Favour launches a ship only when none is afloat (the first one, or a new start after every ship is lost) */
+export const FIRST_FAVOR = 30;
 /** a ship holding or awaiting orders in harbour takes up its own trade again after this many hours */
 export const AWAIT_HOURS = 72;
 /** how far into the red the purse may go to keep one of its ships from ruin */
@@ -96,13 +107,14 @@ function own(w: World, id: string): Ship | undefined {
 // --- launching ---------------------------------------------------------------------
 
 /**
- * What the next ship costs. A ship is built for gold from the purse the earlier ships have filled, and the
- * price depends on the design. Favour launches the plain trader only (that is how the first ship comes to be,
- * when the purse is still empty).
+ * What the next ship costs. A ship is built for gold from the purse the earlier ships have filled; the price
+ * depends on the design and, far more, on how many ships are already afloat: each costs HULL_PRICE.step times
+ * the one before. Favour launches the plain trader only, and only when no ship is afloat (that is how the first
+ * ship comes to be, when the purse is still empty).
  */
 export function launchCost(w: World, design: DesignId = 'trader'): { favor: number; gold: number } {
   const n = Math.min(OWN_MAX - 1, ownShips(w).length);
-  return { favor: [30, 50, 70][n], gold: Math.round(([1200, 2400, 4000][n] * (isDesign(design) ? DESIGNS[design].price : 1)) / 10) * 10 };
+  return { favor: FIRST_FAVOR, gold: Math.round((HULL_PRICE.first * HULL_PRICE.step ** n * (isDesign(design) ? DESIGNS[design].price : 1)) / 10) * 10 };
 }
 
 /** the least gold that builds a ship now (the cheapest design) */
@@ -120,6 +132,7 @@ export function canLaunch(w: World, portId: string, pay: Pay, design: DesignId =
   if (ownShips(w).length >= OWN_MAX) return { ok: false, why: 'own.full' };
   const cost = launchCost(w, design);
   if (pay === 'favor' && design !== 'trader') return { ok: false, why: 'own.favorPlain' };
+  if (pay === 'favor' && ownShips(w).length > 0) return { ok: false, why: 'own.favorFirst' };
   if (pay === 'favor' && w.player.favor < cost.favor) return { ok: false, why: 'deed.noFavor' };
   if (pay === 'gold' && purse(w) < cost.gold) return { ok: false, why: 'own.noGold' };
   return { ok: true };
@@ -351,6 +364,26 @@ export function retireOwn(w: World, shipId: string): boolean {
   emit(w, { type: 'ev.own.retire', tag: 'player', weight: 2, ships: [s.id], portId: s.portId ?? undefined, factions: [OWN_FACTION], pos: { ...s.pos }, data: { gold: back } });
   bury(w, s, 'retired');
   return true;
+}
+
+/**
+ * The end of a ruined ship of the player's (crew.ts: deep in debt, and the purse cannot cover it). It is not sold
+ * off and it never turns pirate: the captain and crew go ashore in the harbour where the ship lies and become
+ * townsfolk there, and the ship is gone. Ruin is only reckoned in harbour with the hold empty, so the harbour the
+ * ship lies in is the nearest one; the town gains the few hands that stepped ashore, and nothing else changes.
+ */
+export function settleAshore(w: World, s: Ship) {
+  const portId = s.portId ?? s.homePortId;
+  const port = w.ports[portId];
+  if (port && !port.vacant) port.pop += s.crew / 100; // (a harbour's people are counted in hundreds)
+  emit(w, {
+    type: 'ev.own.settle', tag: 'player', weight: 3, ships: [s.id], portId, factions: [OWN_FACTION], pos: { ...s.pos },
+    data: { captain: s.captain.name.en, captainKo: s.captain.name.ko, crew: s.crew, days: Math.max(1, Math.round((w.t - s.bornT) / 24)) },
+  });
+  s.alive = false;
+  s.state = 'sunk';
+  s.busyUntil = w.t; // gone at once: it did not sink
+  bury(w, s, 'settled');
 }
 
 /** what the purse pays to raise a harbour's works by half a step: the grander the harbour, the dearer */

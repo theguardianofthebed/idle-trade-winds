@@ -1,11 +1,17 @@
-// The player's own ships: at most three, they follow orders, they are never left idle
+// The player's own ships: at most five (each far dearer than the last), they follow orders, they are never left idle
 // for good, and they do not tip the sea.
 import { describe, expect, it } from 'vitest';
 import { MARKET_PORTS, OWN_FACTION } from '../src/sim/data';
 import {
-  AWAIT_HOURS, OWN_MAX, STRATEGIES, STRATEGY_IDS, canLaunch, cancelOrder, endowCost, endowFromPurse, launchCost, launchOwn, orderHold, orderSail,
-  ownShips, purse, renameCaptain, renameOwn, retireOwn, setAuto, setCaptainFace, setStrategy,
+  AWAIT_HOURS, FIRST_FAVOR, HULL_PRICE, OWN_MAX, OWN_OVERDRAFT, STRATEGIES, STRATEGY_IDS, canLaunch, cancelOrder, endowCost, endowFromPurse, launchCost, launchOwn, orderHold, orderSail,
+  ownShips, purse, renameCaptain, renameOwn, retireOwn, setAuto, setCaptainFace, setDial, setStrategy,
 } from '../src/sim/fleet';
+import { dailyCrews } from '../src/sim/crew';
+import { DESIGNS } from '../src/sim/yard';
+import { grantShip } from '../scripts/grant';
+import { keeperHtml, newFleetUi, ownOrdersHtml, portFleetHtml } from '../src/ui/fleet';
+import { bindWorld, eventHtml, setLang } from '../src/ui/i18n';
+import { ko } from '../src/ui/lang/ko';
 import { FACES_PER_PAGE, faceChoices } from '../src/ui/fleet';
 import { portraitSvg } from '../src/ui/portrait';
 import { tradeOutlook } from '../src/sim/merchants';
@@ -27,25 +33,146 @@ const until = (w: World, ok: () => boolean, maxHours: number) => {
 };
 
 describe('the player’s own ships', () => {
-  it('can be launched with Favour, three at most', () => {
+  it('the first is launched with Favour, the rest are built for gold, five at most', () => {
     const w = createWorld(3);
     w.player.favor = 100;
     expect(ownShips(w)).toHaveLength(0);
-    expect(launchCost(w).favor).toBe(30);
+    expect(launchCost(w).favor).toBe(FIRST_FAVOR);
     const a = launchOwn(w, 'auremar', 'favor')!;
     expect(a.own).toBeTruthy();
     expect(a.factionId).toBe(OWN_FACTION);
-    expect(w.player.favor).toBe(70);
+    expect(w.player.favor).toBe(100 - FIRST_FAVOR);
+    // with a ship afloat, Favour launches no more: the next hull is paid for by what the ships have earned
     w.player.favor = 100;
-    expect(launchOwn(w, 'tidewick', 'favor', 'daring')).toBeTruthy();
-    w.player.favor = 100;
-    expect(launchOwn(w, 'corran', 'favor', 'provider')).toBeTruthy();
+    expect(canLaunch(w, 'tidewick', 'favor')).toEqual({ ok: false, why: 'own.favorFirst' });
+    expect(launchOwn(w, 'tidewick', 'favor', 'daring')).toBeNull();
+    expect(w.player.favor).toBe(100);
+    expect(OWN_MAX).toBe(5);
+    for (const [port, strat] of [['tidewick', 'daring'], ['corran', 'provider'], ['saffron', 'steady'], ['mistral', 'pathfinder']] as const) {
+      const cost = launchCost(w).gold;
+      w.factions[OWN_FACTION].treasury = cost - 1;
+      expect(canLaunch(w, port, 'gold')).toEqual({ ok: false, why: 'own.noGold' });
+      w.factions[OWN_FACTION].treasury = cost;
+      expect(launchOwn(w, port, 'gold', strat)).toBeTruthy();
+      expect(purse(w)).toBe(0);
+    }
     expect(ownShips(w)).toHaveLength(OWN_MAX);
-    w.player.favor = 100;
+    w.factions[OWN_FACTION].treasury = 1e9;
+    expect(canLaunch(w, 'auremar', 'gold')).toEqual({ ok: false, why: 'own.full' });
     expect(canLaunch(w, 'auremar', 'favor')).toEqual({ ok: false, why: 'own.full' });
-    expect(launchOwn(w, 'auremar', 'favor')).toBeNull();
+    expect(launchOwn(w, 'auremar', 'gold')).toBeNull();
     expect(ownShips(w)).toHaveLength(OWN_MAX);
-    expect(w.player.launched).toBe(3);
+    expect(w.player.launched).toBe(5);
+  });
+
+  it('cost far more with every ship afloat: each hull is several times the one before', () => {
+    const w = createWorld(3);
+    const prices: number[] = [];
+    for (const port of ['auremar', 'tidewick', 'corran', 'saffron', 'mistral']) {
+      prices.push(launchCost(w).gold);
+      // every design climbs alike: a dearer design is dearer by the same share at every step
+      for (const d of ['hauler', 'runner', 'stout'] as const) expect(launchCost(w, d).gold / launchCost(w).gold).toBeCloseTo(DESIGNS[d].price, 2);
+      expect(grantShip(w, port)).toBeTruthy();
+    }
+    expect(prices[0]).toBe(HULL_PRICE.first);
+    expect(HULL_PRICE.step).toBeGreaterThanOrEqual(3); // "geometrically": not a gentle slope
+    for (let n = 1; n < prices.length; n++) expect(prices[n]).toBe(prices[n - 1] * HULL_PRICE.step);
+    // the price follows the ships afloat, not the ships ever built: a ship lost is replaced at the price it cost
+    const last = ownShips(w)[4];
+    last.state = 'docked';
+    last.portId = 'mistral';
+    expect(retireOwn(w, last.id)).toBe(true);
+    expect(launchCost(w).gold).toBe(prices[4]);
+    // selling a ship never pays for the next one (no turning ships over for gold)
+    expect(purse(w)).toBeLessThan(prices[4] / 10);
+    // and when every ship is gone, Favour gives a new start
+    for (const s of ownShips(w)) { s.state = 'docked'; s.portId = s.homePortId; retireOwn(w, s.id); }
+    w.player.favor = 100;
+    expect(canLaunch(w, 'auremar', 'favor').ok).toBe(true);
+    expect(launchCost(w).gold).toBe(prices[0]);
+  });
+
+  it('a ruined ship is not sold and never turns pirate: the crew settles in the harbour where it lies', () => {
+    setLang('ko');
+    const { w, s } = withShip(11, 'tidewick');
+    // the boldest, least dutiful captain there could be: any other crew of that mind would hoist the black flag
+    setDial(w, s.id, 'bold', 1);
+    setDial(w, s.id, 'honor', 0);
+    const lieIn = (port: string) => { s.state = 'docked'; s.portId = port; s.destPortId = null; s.cargo = {}; s.busyUntil = w.t + 99; };
+    lieIn('corran');
+    // deep in the red, but the purse can cover it: the ship is saved, as before
+    s.gold = -900;
+    w.factions[OWN_FACTION].treasury = 5000;
+    dailyCrews(w);
+    expect(s.alive).toBe(true);
+    expect(s.debt).toBeGreaterThan(0);
+    expect(w.chronicle.some((e) => e.type === 'ev.bailout' && e.ships?.[0] === s.id)).toBe(true);
+    // while it is in the red, the ship's panel says what may come
+    s.gold = -50;
+    expect(ownOrdersHtml(w, s, newFleetUi())).toContain(ko['own.red'].slice(0, 12));
+    s.gold = 300;
+    expect(ownOrdersHtml(w, s, newFleetUi())).not.toContain('own-red');
+    // …and now the purse cannot: the crew goes ashore where the ship lies
+    s.gold = -900;
+    w.factions[OWN_FACTION].treasury = -OWN_OVERDRAFT;
+    const pop = w.ports.corran.pop;
+    const crew = s.crew;
+    const others = (x: World) => x.ships.filter((y) => y.alive && y.kind === 'pirate').length;
+    const pirates = others(w);
+    const twin = JSON.parse(JSON.stringify(w.ports)) as World['ports'];
+    dailyCrews(w);
+    expect(s.alive).toBe(false);
+    expect(s.kind).toBe('merchant');
+    expect(s.factionId).toBe(OWN_FACTION);
+    expect(others(w)).toBeLessThanOrEqual(pirates);
+    expect(ownShips(w)).toHaveLength(0);
+    expect(w.graveyard[0]).toMatchObject({ id: s.id, fate: 'settled', factionId: OWN_FACTION });
+    const ev = w.chronicle.find((e) => e.type === 'ev.own.settle')!;
+    expect(ev).toMatchObject({ portId: 'corran', ships: [s.id], factions: [OWN_FACTION] });
+    expect(ev.data).toMatchObject({ crew, captain: s.captain.name.en, captainKo: s.captain.name.ko });
+    expect(ev.weight).toBeGreaterThanOrEqual(3); // the player is told (a banner), whatever the notice settings
+    expect(w.chronicle.some((e) => e.type === 'ev.bankrupt' && e.ships?.[0] === s.id)).toBe(false);
+    // the town gained those few hands (a harbour's people are counted in hundreds), and no other town changed
+    expect(w.ports.corran.pop - pop).toBeGreaterThan((crew / 100) * 0.5);
+    expect(w.ports.corran.pop - pop).toBeLessThan((crew / 100) * 2 + 0.5);
+    for (const id of Object.keys(w.ports)) if (id !== 'corran') expect(Math.abs(w.ports[id].pop - twin[id].pop)).toBeLessThan(0.5);
+    // nothing is laid down to replace it: the player's fleet builds nothing by itself
+    expect(w.factions[OWN_FACTION].respawnAt).toHaveLength(0);
+    // the sentence names the captain and the harbour, in both languages
+    bindWorld(w);
+    const said = eventHtml(ev);
+    expect(said).toContain(s.captain.name.ko);
+    expect(said).toContain('data-sel="port:corran"');
+    expect(said).not.toMatch(/\{\w+\}/);
+    expect(en['alm.fate.settled']).toBeTruthy();
+    expect(ko['alm.fate.settled']).toBeTruthy();
+    // the sea goes on, and with no ship afloat Favour launches a new first one
+    advance(w, 24 * 3);
+    w.player.favor = 100;
+    expect(launchOwn(w, 'corran', 'favor')).toBeTruthy();
+    setLang('en');
+  });
+
+  it('shows how far the purse has come towards the next ship, and offers Favour only for a first ship', () => {
+    setLang('en');
+    const w = createWorld(3);
+    w.player.favor = 100;
+    const yardUi = { ...newFleetUi(), yard: true };
+    expect(portFleetHtml(w, 'auremar', yardUi)).toContain('data-pay="favor"');
+    expect(keeperHtml(w)).not.toContain('next-bar');
+    launchOwn(w, 'auremar', 'favor');
+    expect(portFleetHtml(w, 'tidewick', yardUi)).not.toContain('data-pay="favor"');
+    expect(portFleetHtml(w, 'tidewick', yardUi)).toContain(en['own.yard.dear'].split('{')[0].trim());
+    w.factions[OWN_FACTION].treasury = launchCost(w, 'hauler').gold / 2;
+    expect(keeperHtml(w)).toContain('width:50.0%');
+    expect(keeperHtml(w)).toContain('/5');
+    w.factions[OWN_FACTION].treasury = 1e7;
+    expect(keeperHtml(w)).toContain('width:100.0%');
+    expect(keeperHtml(w)).toContain(en['own.next.ready']);
+    // five afloat: nothing more to save for
+    for (const port of ['tidewick', 'corran', 'saffron', 'mistral']) grantShip(w, port);
+    expect(keeperHtml(w)).not.toContain('next-bar');
+    expect(portFleetHtml(w, 'pellam', yardUi)).not.toContain('data-design');
   });
 
   it('cannot be launched without the means, nor from a lair or an empty shore', () => {
@@ -245,8 +372,7 @@ describe('the player’s own ships', () => {
     advance(w, 24 * 3);
     const mine: Ship[] = [];
     for (const [port, strat] of [['auremar', 'steady'], ['tidewick', 'daring'], ['corran', 'pathfinder']] as const) {
-      w.player.favor = 100;
-      mine.push(launchOwn(w, port, 'favor', strat)!);
+      mine.push(grantShip(w, port, strat)!);
     }
     setAuto(w, mine[2].id, false);
     const missing = new Set<string>();

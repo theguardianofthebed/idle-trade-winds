@@ -3,7 +3,8 @@
 // For each design: three ships of it (homes: Auremar, Tidewick, Corran; strategy 'steady', then 'daring'),
 // the same world otherwise. Prints trips, what the ships earned and kept, attacks, storm damage and losses.
 // A design passes when it is best at something and worst at something, and none earns far more than the rest.
-import { launchCost, launchOwn, purse, setRule } from '../src/sim/fleet';
+import { HULL_PRICE, purse, setRule } from '../src/sim/fleet';
+import { grantShip } from './grant';
 import { advance } from '../src/sim/sim';
 import { createWorld, netWorth } from '../src/sim/world';
 import { DESIGNS, DESIGN_IDS, buildBars, buildVerdict } from '../src/sim/yard';
@@ -23,10 +24,9 @@ function run(seed: number, design: DesignId, strategy: OwnPreset) {
   advance(w, 24 * 5);
   let spent = 0;
   const mine = ['auremar', 'tidewick', 'corran'].map((home) => {
-    const cost = launchCost(w, design).gold;
-    w.factions.keeper.treasury += cost; // exactly what the hull costs: the purse starts empty either way
-    spent += cost;
-    const s = launchOwn(w, home, 'gold', strategy, design)!;
+    // (what the design costs as a first hull: the fourth and fifth ship of a fleet cost far more, whatever the design)
+    spent += HULL_PRICE.first * DESIGNS[design].price;
+    const s = grantShip(w, home, strategy, design)!; // exactly what the hull costs: the purse starts empty either way
     if (process.env.REFIT === '0') setRule(w, s.id, 'refit', false);
     return s;
   });

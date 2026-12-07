@@ -1,7 +1,7 @@
 // The player's own ships in the interface: the little dock on the left, the
 // orders block in a ship's panel, and the fleet lines in harbour and house panels.
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
-import { AWAIT_HOURS, DIALS, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canEndow, canLaunch, canOrderSail, cheapestHull, endowCost, launchCost, ownShips, purse, type Pay } from '../sim/fleet';
+import { AWAIT_HOURS, DIALS, HULL_PRICE, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canEndow, canLaunch, canOrderSail, cheapestHull, endowCost, launchCost, ownShips, purse, type Pay } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
 import { BUILD_STATS, DESIGN_IDS, buildBars, buildVerdict, yardHull } from '../sim/yard';
 import type { DesignId, FactionDef, Ship, World } from '../sim/types';
@@ -105,12 +105,13 @@ export function fleetDockHtml(w: World, selId: string | null): string {
   }
   for (const s of mine) {
     const alert = awaiting(s);
-    const hurt = s.hull < 45 || !!s.pursuerId;
+    const hurt = s.hull < 45 || !!s.pursuerId || s.gold < -200;
     out += `<button class="fd-ship${alert ? ' alert' : ''}${hurt ? ' hurt' : ''}${selId === s.id ? ' sel' : ''}" data-sel="ship:${s.id}" title="${esc(t('own.strat.' + s.own!.strategy))} · ${esc(t(s.own!.auto ? 'own.mode.auto' : 'own.mode.manual'))}"><i class="fd-dot st-${s.state === 'docked' ? 'docked' : s.state === 'fleeing' ? 'fleeing' : 'sailing'}"></i><span class="fd-name">${esc(L(s.name))}</span><small>${esc(shipLine(s))}</small></button>`;
   }
   if (mine.length < OWN_MAX) {
-    const can = w.player.favor >= cost.favor || purse(w) >= cheapestHull(w);
-    out += `<button class="fd-add${can ? '' : ' dim'}" data-own="guide" title="${esc(t('own.launch.tip', { max: OWN_MAX }))}"><b>+</b><span>${t(mine.length ? 'own.dock.more' : 'own.dock.first')}</span><small>${ICON.spark}${cost.favor}</small></button>`;
+    // (Favour launches a ship only when none is afloat; after that the purse pays, and each hull is far dearer than the last)
+    const can = mine.length ? purse(w) >= cheapestHull(w) : w.player.favor >= cost.favor || purse(w) >= cheapestHull(w);
+    out += `<button class="fd-add${can ? '' : ' dim'}" data-own="guide" title="${esc(t('own.launch.tip', { max: OWN_MAX }))}"><b>+</b><span>${t(mine.length ? 'own.dock.more' : 'own.dock.first')}</span><small>${mine.length ? ICON.coin + fmt(cheapestHull(w)) : ICON.spark + cost.favor}</small></button>`;
   }
   return out;
 }
@@ -156,6 +157,7 @@ export function ownOrdersHtml(w: World, s: Ship, ui: FleetUi): string {
   const docked = s.state === 'docked';
   let out = `<div class="seg own-mode"><button data-own="auto" data-v="1" data-ship="${s.id}" class="${o.auto ? 'on' : ''}" title="${esc(t('own.mode.auto.tip'))}">${t('own.mode.auto')}</button><button data-own="auto" data-v="0" data-ship="${s.id}" class="${o.auto ? '' : 'on'}" title="${esc(t('own.mode.manual.tip'))}">${t('own.mode.manual')}</button></div>`;
   out += `<p class="note">${t(o.auto ? 'own.mode.auto.tip' : 'own.mode.manual.tip')}</p>`;
+  if (s.gold < 0) out += `<p class="note own-red">${t('own.red')}</p>`;
   out += `<h5>${t('own.order')}</h5><p class="order-now${awaiting(s) ? ' alert' : ''}">${esc(orderNow(w, s))}${o.order ? ` <button class="link" data-own="cancel" data-ship="${s.id}">${t('own.cancel')}</button>` : ''}</p>`;
   const picking = ui.picking === s.id;
   out += `<div class="deeds"><button class="deed ${picking ? 'on' : ''}" data-own="pick" data-ship="${s.id}" title="${esc(t('own.pick.tip'))}">${ICON.target}<span class="deed-name">${t(picking ? 'own.pick.on' : 'own.pick')}</span></button><button class="deed ${ui.destOpen ? 'on' : ''}" data-own="dest" title="${esc(t('own.dest.tip'))}"><span class="deed-name">${t('own.dest')}</span><span class="caret">${ui.destOpen ? ICON.up : ICON.down}</span></button>${docked ? `<button class="deed" data-own="hold" data-ship="${s.id}" title="${esc(t('own.hold.tip'))}"><span class="deed-name">${t('own.hold')}</span></button>` : ''}</div>`;
@@ -189,14 +191,17 @@ function launchBtn(w: World, portId: string, pay: Pay, design: DesignId): string
 
 /** the shipyard of a harbour: the four hulls it would build now, each as bars and a line of words */
 function yardHtml(w: World, portId: string): string {
+  const afloat = ownShips(w).length;
   let out = `<div class="yard">`;
   for (const d of DESIGN_IDS) {
     const hull = yardHull(w, portId, d);
     // the first ship comes of Favour (the purse is still empty), and Favour launches the plain trader only
-    const pays = `${launchBtn(w, portId, 'gold', d)}${d === 'trader' ? launchBtn(w, portId, 'favor', d) : ''}`;
+    const pays = `${launchBtn(w, portId, 'gold', d)}${d === 'trader' && !afloat ? launchBtn(w, portId, 'favor', d) : ''}`;
     out += `<div class="hull-card"><div class="hull-head"><b>${t('own.design.' + d)}</b><small>${t('own.design.' + d + '.tip')}</small></div>${buildHtml(hull)}<div class="deeds">${pays}</div></div>`;
   }
-  return out + `</div><p class="hint">${t(w.player.launched > 0 ? 'own.yard.hint' : 'own.yard.first')}</p>`;
+  out += `</div>`;
+  if (afloat) out += `<p class="hint">${t('own.yard.dear', { n: afloat + 1, times: HULL_PRICE.step })}</p>`;
+  return out + `<p class="hint">${t(w.player.launched > 0 ? 'own.yard.hint' : 'own.yard.first')}</p>`;
 }
 
 /** what the player's fleet can do at this harbour (empty when nothing applies) */
@@ -237,6 +242,14 @@ export function keeperHtml(w: World): string {
     ? `<ul class="here fleet-list">${mine.map((s) => `<li class="k-mine${awaiting(s) ? ' alert' : ''}"><a class="ent ent-ship mine" data-sel="ship:${s.id}">${esc(L(s.name))}</a><small>${esc(t('own.design.' + s.own!.design))} · ${esc(t('own.strat.' + s.own!.strategy))} · ${esc(shipLine(s))} · ${t('own.paid', { gold: fmt(Math.round(s.own!.paid)) })}</small></li>`).join('')}</ul>`
     : `<p class="muted">${t('own.none')}</p>`;
   out += `<p class="hint">${t('own.about')}</p>`;
-  if (mine.length < OWN_MAX) out += `<p class="hint">${t('own.next', { favor: cost.favor, gold: fmt(cheapestHull(w)) })}</p>`;
+  if (mine.length < OWN_MAX) {
+    const next = cheapestHull(w);
+    if (mine.length) {
+      // how far the purse has come towards the next hull (money, not a figure of any ship)
+      const got = Math.max(0, Math.min(1, p / next));
+      out += `<div class="next-hull"><div class="next-hull-head"><span>${t('own.next.bar')}</span><b>${fmt(Math.max(0, Math.round(p)))} / ${fmt(next)}</b></div><div class="next-bar" role="img" aria-label="${esc(t('own.next.bar'))}: ${Math.floor(got * 100)}%"><i style="width:${(got * 100).toFixed(1)}%"></i></div></div>`;
+      out += `<p class="hint">${t(p >= next ? 'own.next.ready' : 'own.next', { n: mine.length + 1, gold: fmt(next), times: HULL_PRICE.step })}</p>`;
+    } else out += `<p class="hint">${t('own.next.first', { favor: cost.favor, gold: fmt(next) })}</p>`;
+  }
   return out;
 }
