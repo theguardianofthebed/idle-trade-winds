@@ -537,7 +537,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   }
   s.cargo = {};
   // (what the patronage came to on this call: the patron's price, and the dues that were not asked)
-  if (patron >= 1) notePatronGain(port, s.factionId, (revenue * dearer) / (1 + dearer) + revenue * plainDues(port, s.factionId));
+  if (patron >= 1) notePatronGain(port, s.factionId, (revenue * dearer) / (1 + dearer) + (revenue / (1 + dearer)) * plainDues(port, s.factionId));
   const tax = revenue * tariff;
   revenue -= tax;
   port.treasury += tax;

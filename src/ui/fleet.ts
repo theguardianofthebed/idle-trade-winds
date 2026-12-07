@@ -263,7 +263,8 @@ function patronHtml(w: World, portId: string): string {
 
 /** on the fleet page: every harbour that remembers a gift of the fleet's, the best friend first */
 function patronsHtml(w: World): string {
-  const ports = Object.values(w.ports).filter((p) => patronPoints(p, OWN_FACTION) > 0)
+  // (a harbour whose standing has run out is still listed while a pledge stands there: the purse will give again)
+  const ports = Object.values(w.ports).filter((p) => patronPoints(p, OWN_FACTION) > 0 || patronPledge(p, OWN_FACTION) > 0)
     .sort((a, b) => patronGifts(b, OWN_FACTION) - patronGifts(a, OWN_FACTION) || a.id.localeCompare(b.id));
   let out = `<h5>${t('own.patrons')}</h5>`;
   if (ports.length) {

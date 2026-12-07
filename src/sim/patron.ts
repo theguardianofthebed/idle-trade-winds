@@ -4,7 +4,7 @@
 // The player's purse (fleet.ts: sponsor) gives a harbour a gift of gold. The gold goes into the harbour's chest,
 // which the town spends by its own rules (growth.ts: the upkeep of its works, new works when it is ready to grow,
 // a festival when the chest is full; economy.ts: lighter dues for every ship). What the giver gets is a standing
-// with that harbour, counted in gold remembered: every gift adds to it, and it fades by a small share each day,
+// with that harbour, counted in gifts remembered: every gift adds to it, and it fades by a small share each day,
 // so a patron who gives no more is in time a stranger again (unless the purse has pledged to keep its step:
 // then it gives again by itself whenever the standing slips, for as long as it can pay).
 //
@@ -46,14 +46,15 @@ export function giftSize(port: PortState): number {
   return PATRON.gift * (port.rank + 1);
 }
 
-/** the giver's standing with the harbour, in gold remembered */
-export function patronPoints(port: PortState | undefined, factionId: string): number {
+/** the giver's standing with the harbour, counted in gifts (0 … PATRON.cap). It is kept in gifts, not in gold, so
+ *  that a harbour which rises a rank (and expects larger gifts from then on) takes nothing from what it remembers. */
+export function patronGifts(port: PortState | undefined, factionId: string): number {
   return port?.patron?.[factionId]?.pts ?? 0;
 }
 
-/** the standing counted in gifts of the harbour's present size (0 … PATRON.cap) */
-export function patronGifts(port: PortState | undefined, factionId: string): number {
-  return port ? patronPoints(port, factionId) / giftSize(port) : 0;
+/** the same standing as gold: what it would cost to give it today */
+export function patronPoints(port: PortState | undefined, factionId: string): number {
+  return port ? patronGifts(port, factionId) * giftSize(port) : 0;
 }
 
 /** 0 = a stranger, 1 = patron, 2 = great patron, 3 = first patron */
@@ -107,6 +108,6 @@ export function fadePatronage(port: PortState) {
     const p = port.patron[f];
     if (!p.pts) continue;
     p.pts *= 1 - 1 / PATRON.fadeDays;
-    if (p.pts < 1) p.pts = 0; // (what was given and gained stays in the books)
+    if (p.pts < 0.004) p.pts = 0; // (what was given and gained stays in the books)
   }
 }

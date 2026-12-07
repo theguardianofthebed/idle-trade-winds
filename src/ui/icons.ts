@@ -49,7 +49,7 @@ export function iconFor(type: string, tag: string): string {
   if (type.startsWith('ev.warden') || type === 'ev.newCutter') return ICON.shield;
   if (type.startsWith('ev.trade') || type === 'ev.endow' || type === 'ev.find.flotsam') return ICON.coin;
   if (type.startsWith('ev.find.')) return ICON.spark;
-  if (type === 'ev.own.sponsor' || type === 'ev.own.patron' || type === 'ev.own.endow') return ICON.coin;
+  if (type === 'ev.own.sponsor' || type === 'ev.own.patron' || type === 'ev.own.pledge' || type === 'ev.own.endow') return ICON.coin;
   if (type.startsWith('ev.own.')) return ICON.ship;
   return ICON[tag] ?? ICON.world;
 }

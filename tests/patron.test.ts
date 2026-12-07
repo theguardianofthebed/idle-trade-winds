@@ -3,8 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import { OWN_FACTION, PORT, openPorts } from '../src/sim/data';
 import { plainDues, tariffFor } from '../src/sim/economy';
-import { canSponsor, launchOwn, ownShips, purse, setPledge, sponsor, sponsorCost } from '../src/sim/fleet';
-import { merchantArrive, tradeOutlook } from '../src/sim/merchants';
+import { PLEDGE_GIFTS, canSponsor, dailyPatronage, launchOwn, ownShips, purse, setPledge, sponsor, sponsorCost } from '../src/sim/fleet';
+import { worksNeeded } from '../src/sim/growth';
+import { merchantArrive, sailByOrder, tradeOutlook } from '../src/sim/merchants';
 import { PATRON, daysToFade, giftSize, patronEdge, patronGain, patronGifts, patronGiven, patronPledge, patronPoints, patronStep } from '../src/sim/patron';
 import { deserialize, serialize } from '../src/sim/save';
 import { advance } from '../src/sim/sim';
@@ -43,11 +44,20 @@ describe('patronage', () => {
     expect(sponsor(w, 'wren')).toBe(false);
 
     w.factions[OWN_FACTION].treasury = gift * 10;
+    port.treasury = 100; // (too little in the chest to build anything: see the works below)
     const chest = port.treasury;
     const dice = w.rng;
+    const town = { works: port.works, prosperity: port.prosperity, standing: port.standing[OWN_FACTION], pop: port.pop, tariff: port.tariff };
     expect(sponsor(w, 'wren')).toBe(true);
     expect(purse(w)).toBe(gift * 9);
     expect(port.treasury).toBe(chest + gift);
+    // the gold is the gift: it buys the fleet no lasting favour besides (what the harbour remembers fades), raises
+    // no works by itself, and warms the town only a little
+    expect(port.standing[OWN_FACTION]).toBe(town.standing);
+    expect(port.works).toBe(town.works);
+    expect(port.prosperity - town.prosperity).toBeLessThanOrEqual(0.0201);
+    expect(port.pop).toBe(town.pop);
+    expect(port.tariff).toBe(town.tariff);
     expect(patronPoints(port, OWN_FACTION)).toBe(gift);
     expect(patronGiven(port, OWN_FACTION)).toBe(gift);
     expect(patronStep(port, OWN_FACTION)).toBe(1); // one gift makes a patron
@@ -79,6 +89,53 @@ describe('patronage', () => {
     expect(canSponsor(w, haven)).toEqual({ ok: false, why: 'own.badPort' });
     expect(canSponsor(w, empty)).toEqual({ ok: false, why: 'own.badPort' });
     expect(sponsor(w, haven)).toBe(false);
+  });
+
+  it('lets a town that is behind with its works build them out of the chest, at the town’s own price and no further than its next rank asks', () => {
+    const { w } = withShip();
+    const port = w.ports.wren;
+    port.works = 0;
+    const need = worksNeeded(port.rank);
+    w.factions[OWN_FACTION].treasury = 99999;
+    port.treasury = 0;
+    let built = 0;
+    for (let n = 0; n < 40; n++) {
+      // (keep the standing low so that gifts go on being taken)
+      if (port.patron[OWN_FACTION]) port.patron[OWN_FACTION].pts = 0;
+      const works = port.works;
+      const chest = port.treasury;
+      const gift = giftSize(port);
+      expect(sponsor(w, 'wren')).toBe(true);
+      if (port.works > works) {
+        // half a step, paid for in full out of the chest
+        expect(port.works).toBe(works + 0.5);
+        expect(port.treasury).toBeCloseTo(chest + gift - (1500 + 1200 * works), 6);
+        expect(chest + gift).toBeGreaterThanOrEqual(1500 + 1200 * works);
+        built++;
+      } else expect(port.treasury).toBe(chest + gift);
+      expect(port.works).toBeLessThanOrEqual(need);
+      expect(port.treasury).toBeGreaterThanOrEqual(0);
+    }
+    expect(built).toBe(Math.round(need / 0.5));
+    expect(port.works).toBe(need);
+    expect(w.chronicle.some((e) => e.type === 'ev.patronWorks' && e.portId === 'wren')).toBe(true);
+  });
+
+  it('keeps its standing when the harbour rises a rank: only the gifts to come are larger', () => {
+    const { w } = withShip();
+    const port = w.ports.wren;
+    befriend(w, 'wren', 3);
+    const gifts = patronGifts(port, OWN_FACTION);
+    const cost = sponsorCost(w, 'wren');
+    const left = daysToFade(port, OWN_FACTION);
+    port.rank++;
+    expect(patronStep(port, OWN_FACTION)).toBe(3);
+    expect(patronGifts(port, OWN_FACTION)).toBe(gifts);
+    expect(daysToFade(port, OWN_FACTION)).toBe(left);
+    expect(sponsorCost(w, 'wren')).toBeGreaterThan(cost);
+    port.rank -= 2;
+    expect(patronStep(port, OWN_FACTION)).toBe(3);
+    expect(patronGifts(port, OWN_FACTION)).toBeLessThanOrEqual(PATRON.cap);
   });
 
   it('fades a little every day: a patron who gives no more is a stranger again, and the harbour says so', () => {
@@ -135,6 +192,9 @@ describe('patronage', () => {
     const perDay = paid / (PATRON.fadeDays * 2);
     expect(perDay).toBeGreaterThan((2 * giftSize(port)) / PATRON.fadeDays * 0.8);
     expect(perDay).toBeLessThan((3 * giftSize(port)) / PATRON.fadeDays * 1.2);
+    // keeping a step is told as keeping it, quietly: never as reaching it anew
+    expect(w.chronicle.some((e) => e.type === 'ev.own.pledge' && e.portId === 'corran' && e.data?.step === 2 && e.weight === 1)).toBe(true);
+    expect(w.chronicle.some((e) => e.type === 'ev.own.patron' && e.portId === 'corran' && e.t > w.t - 24 * PATRON.fadeDays)).toBe(false);
     // a gift by hand that climbs higher takes the pledge up with it
     befriend(w, 'corran', 3);
     expect(patronPledge(port, OWN_FACTION)).toBe(3);
@@ -155,6 +215,15 @@ describe('patronage', () => {
     w.factions[OWN_FACTION].treasury = 50000;
     hold(1);
     expect(patronStep(port, OWN_FACTION)).toBe(3);
+    // a pledge long unpaid is made good a few gifts a day, not all at once
+    port.patron[OWN_FACTION].pts = 0.01;
+    const owed = patronGiven(port, OWN_FACTION);
+    dailyPatronage(w, port);
+    expect(patronGiven(port, OWN_FACTION) - owed).toBe(PLEDGE_GIFTS * giftSize(port));
+    dailyPatronage(w, port);
+    expect(patronStep(port, OWN_FACTION)).toBe(3);
+    // it survives a save
+    expect(patronPledge(twin(w).ports.corran, OWN_FACTION)).toBe(3);
     // called off, the standing fades as it will
     expect(setPledge(w, 'corran', false)).toBe(true);
     expect(patronPledge(port, OWN_FACTION)).toBe(0);
@@ -204,7 +273,10 @@ describe('patronage', () => {
     // the harbour's books say what it came to: the better price, the dues not asked and the half of the repairs
     const mended = (ra.hull - 50) * 2.2 * (1 - PATRON.repair);
     const gross = ra.sold; // (no dues were taken from it)
-    expect(patronGain(a.ports.wren, OWN_FACTION)).toBeCloseTo((gross * PATRON.edge[3]) / (1 + PATRON.edge[3]) + gross * dues + mended, 4);
+    // (reckoned against what the same cargo fetches a stranger: the plain price, less the dues)
+    const plain = gross / (1 + PATRON.edge[3]);
+    expect(plain * (1 - dues)).toBeCloseTo(rb.sold, 6);
+    expect(patronGain(a.ports.wren, OWN_FACTION)).toBeCloseTo(gross - rb.sold + mended, 4);
     expect(patronGain(b.ports.wren, OWN_FACTION)).toBe(0);
     // …and that is the gold by which the patron's ship is the richer (the house's tithe on the better profit aside)
     expect(sa.gold - sb.gold).toBeGreaterThan(patronGain(a.ports.wren, OWN_FACTION) * 0.8);
@@ -217,6 +289,77 @@ describe('patronage', () => {
     expect(patronEdge(c.ports.wren, OWN_FACTION)).toBe(0);
     expect(tariffFor(c.ports.wren, OWN_FACTION)).toBe(0);
     expect(sc.alive).toBe(true);
+  });
+
+  it('is for the patron’s own ships only: another house’s ship is treated in that harbour as in any other', () => {
+    const { w: a } = withShip(11, 'auremar');
+    const b = twin(a);
+    befriend(a, 'wren', 3);
+    b.ports.wren.treasury = a.ports.wren.treasury;
+    b.ports.wren.works = a.ports.wren.works;
+    b.ports.wren.prosperity = a.ports.wren.prosperity;
+    const other = a.ships.find((x) => x.alive && x.kind === 'merchant' && !x.own && x.factionId !== OWN_FACTION)!;
+    const call = (w: World) => {
+      const s = w.ships.find((x) => x.id === other.id)!;
+      s.cargo = { grain: 24, fish: 12 };
+      s.hull = 50;
+      s.gold = 2000;
+      s.morale = 0.5;
+      s.merchant!.trip = { from: 'auremar', to: 'wren', startT: w.t - 30, expected: 0, spent: 300, goods: { grain: 24, fish: 12 }, incident: false };
+      const trade = w.ports.wren.tradeToday;
+      merchantArrive(w, s, 'wren');
+      return { sold: w.ports.wren.tradeToday - trade, gold: s.gold, hull: s.hull, rest: s.busyUntil - w.t, morale: s.morale };
+    };
+    expect(call(a)).toEqual(call(b));
+    expect(patronGain(a.ports.wren, other.factionId)).toBe(0);
+    expect(tariffFor(a.ports.wren, other.factionId)).toBe(tariffFor(b.ports.wren, other.factionId));
+    // and what that ship would carry there, and from there, is worth the same to it in both worlds
+    const oa = a.ships.find((x) => x.id === other.id)!;
+    const ob = b.ships.find((x) => x.id === other.id)!;
+    expect(tradeOutlook(a, oa)).toEqual(tradeOutlook(b, ob));
+  });
+
+  it('is what the captain counted on: the cargo fetches what was expected of it, with the patron’s price or without', () => {
+    // (a large patron's price for the test, so that a slip in the captain's sums cannot hide in the rounding)
+    const edge = [...PATRON.edge];
+    PATRON.edge = [0, 0, 0.2, 0.2];
+    try {
+      const { w: a, s: sa } = withShip(11, 'auremar');
+      for (let h = 0; h < 24 * 20 && sa.state !== 'docked'; h++) advance(a, 1);
+      const here = sa.portId!;
+      const b = twin(a);
+      const sb = b.ships.find((x) => x.id === sa.id)!;
+      // a harbour the ship has a cargo for, in both worlds
+      const dest = tradeOutlook(b, sb).find((x) => x.qty >= 12 && x.port !== here && PORT[x.port].kind !== 'haven')!.port;
+      befriend(a, dest, 3);
+      befriend(a, here, 3);
+      // (no dues in either world, and the true prices known, so that only the patron's price differs)
+      for (const w of [a, b]) for (const id of [here, dest]) w.ports[id].standing[OWN_FACTION] = 100;
+      sa.insightUntil = a.t + 999;
+      sb.insightUntil = b.t + 999;
+      const run = (w: World, s: Ship) => {
+        s.gold = 5000;
+        const booked = patronGain(w.ports[here], OWN_FACTION);
+        sailByOrder(w, s, dest, true);
+        const trip = { ...s.merchant!.trip! };
+        const boughtGain = patronGain(w.ports[here], OWN_FACTION) - booked;
+        const trade = w.ports[dest].tradeToday;
+        merchantArrive(w, s, dest);
+        return { expected: trip.expected + trip.spent, spent: trip.spent, fetched: w.ports[dest].tradeToday - trade, boughtGain };
+      };
+      const ra = run(a, sa);
+      const rb = run(b, sb);
+      expect(rb.spent).toBeGreaterThan(0);
+      expect(ra.spent).toBeGreaterThan(0);
+      // the captain's sums are rough in both worlds, but equally so: the patron's price is in the expectation
+      expect(ra.fetched / ra.expected / (rb.fetched / rb.expected)).toBeGreaterThan(0.93);
+      expect(ra.fetched / ra.expected / (rb.fetched / rb.expected)).toBeLessThan(1.07);
+      // and the harbour's books hold what the cheaper buying came to
+      expect(ra.boughtGain).toBeCloseTo((ra.spent * 0.2) / (1 - 0.2), 4);
+      expect(rb.boughtGain).toBe(0);
+    } finally {
+      PATRON.edge = edge;
+    }
   });
 
   it('is reckoned with by the captains: a cargo for a befriended harbour is worth more, and one bought there costs less', () => {

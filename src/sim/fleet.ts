@@ -16,6 +16,7 @@
 import { bury, emit, fx } from './chronicle';
 import { OWN_FACTION, PORT, openPorts } from './data';
 import { sailByOrder, waitsOutStorms } from './merchants';
+import { worksNeeded } from './growth';
 import { seaPath } from './nav';
 import { PATRON, fadePatronage, giftSize, patronGifts, patronStep } from './patron';
 import { clamp, range } from './rng';
@@ -425,28 +426,36 @@ export function canSponsor(w: World, portId: string): { ok: boolean; why?: strin
 
 /**
  * Give a harbour a gift from the purse. The gold goes into the harbour's chest, for the town to spend as it sees
- * fit; a harbour whose works are behind what a town of its size wants has them raised a little at once. In return
- * the fleet's standing with the harbour grows, and with it what its ships are granted there (patron.ts).
+ * fit; a town whose works are behind what its next rank asks builds at once if the chest can now pay its usual
+ * price for them (it need not wait until it is full and thriving, as it would with its own dues: growth.ts). In
+ * return the fleet's standing with the harbour grows, and with it what its ships are granted there (patron.ts).
+ * `held`: the step the fleet held before today's fading (set when the purse makes good a pledge), so that keeping
+ * a step is not told as reaching it.
  */
-export function sponsor(w: World, portId: string): boolean {
+export function sponsor(w: World, portId: string, held = 0): boolean {
   if (!canSponsor(w, portId).ok) return false;
   const port = w.ports[portId];
   const gold = giftSize(port);
-  const before = patronStep(port, OWN_FACTION);
+  const before = Math.max(held, patronStep(port, OWN_FACTION));
   w.factions[OWN_FACTION].treasury -= gold;
   port.treasury += gold;
   const mine = (port.patron[OWN_FACTION] ||= { pts: 0, given: 0, gain: 0 });
-  mine.pts = Math.min(PATRON.cap * gold, mine.pts + gold);
+  mine.pts = Math.min(PATRON.cap, mine.pts + 1);
   mine.given += gold;
-  // (works only as far as the town's next step up wants them, and a little over: the rest is the town's to decide)
-  if (port.works < Math.min(5, port.rank + 1)) port.works = Math.min(5, port.works + 0.25);
+  // (the gift buys nothing by itself: the works are paid for out of the chest, at the town's own price)
+  const price = 1500 + 1200 * port.works;
+  if (port.works < worksNeeded(port.rank) && port.works < 5 && port.treasury >= price) {
+    port.treasury -= price;
+    port.works = Math.min(5, port.works + 0.5);
+    emit(w, { type: 'ev.patronWorks', tag: 'port', weight: 2, portId, factions: [OWN_FACTION], pos: PORT[portId].dock, data: { gold: Math.round(price) } });
+  }
   port.prosperity = clamp(port.prosperity + 0.02, 0, 1);
-  port.standing[OWN_FACTION] = clamp((port.standing[OWN_FACTION] ?? 0) + 6, -100, 100);
   const step = patronStep(port, OWN_FACTION);
   // (a pledge follows the patron up: who has promised to keep a step and then climbs higher keeps the higher one)
   if (mine.keep) mine.keep = Math.max(mine.keep, step);
+  const rose = step > before;
   emit(w, {
-    type: step > before ? 'ev.own.patron' : 'ev.own.sponsor', tag: 'player', weight: step > before ? 2 : 1, portId, factions: [OWN_FACTION], pos: PORT[portId].dock,
+    type: rose ? 'ev.own.patron' : held ? 'ev.own.pledge' : 'ev.own.sponsor', tag: 'player', weight: rose ? 2 : 1, portId, factions: [OWN_FACTION], pos: PORT[portId].dock,
     data: { gold, step },
   });
   fx(w, { kind: 'invest', pos: PORT[portId].town, portId });
@@ -458,6 +467,9 @@ export function sponsor(w: World, portId: string): boolean {
  * standing has slipped below it (so a player who looks in once a day need not top up every harbour by hand).
  * Off: the standing fades as it will.
  */
+/** the most gifts a pledge gives in a day (one keeps a step; more only after the purse has been short for a long while) */
+export const PLEDGE_GIFTS = 3;
+
 export function setPledge(w: World, portId: string, on: boolean): boolean {
   const port = w.ports[portId];
   const mine = port?.patron?.[OWN_FACTION];
@@ -478,9 +490,9 @@ export function dailyPatronage(w: World, port: PortState) {
   const before = patronStep(port, OWN_FACTION);
   fadePatronage(port);
   if (!mine) return;
-  // (a short purse skips the day and tries again tomorrow: the pledge stands, and is made good when there is gold again;
-  //  a harbour that has risen a rank expects larger gifts, and the pledge pays those too)
-  for (let n = 0; n < 3 && (mine.keep ?? 0) > patronStep(port, OWN_FACTION) && canSponsor(w, port.id).ok; n++) sponsor(w, port.id);
+  // (a short purse skips the day and tries again tomorrow: the pledge stands, and is made good when there is gold
+  //  again — a step at a time, at most PLEDGE_GIFTS gifts a day)
+  for (let n = 0; n < PLEDGE_GIFTS && (mine.keep ?? 0) > patronStep(port, OWN_FACTION) && canSponsor(w, port.id).ok; n++) sponsor(w, port.id, Math.max(1, before));
   const after = patronStep(port, OWN_FACTION);
   if (after < before) {
     emit(w, { type: 'ev.own.patronFade', tag: 'player', weight: 1, portId: port.id, factions: [OWN_FACTION], pos: PORT[port.id].dock, data: { step: after } });

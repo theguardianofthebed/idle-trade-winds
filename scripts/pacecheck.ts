@@ -7,7 +7,7 @@
 //
 //   FIRST=1200 STEP=5 try other prices without editing fleet.ts     DESIGN=runner build that design (default trader)
 //   STRATEGY=daring   every ship of that temperament (default steady)
-//   SPONSOR=3 STEP=3  the player is also a patron: keeps that step (default 3, the first seat) at the so-many harbours
+//   SPONSOR=3 KEEP=3  the player is also a patron: keeps that step (default 3, the first seat) at the so-many harbours
 //                     its ships have called at most, paying the gifts out of the same purse before any hull
 //   FROM=3            … but only once the fleet has so many ships (default 1: a patron from the first ship on, which
 //                     starves the yard — one ship does not earn what three harbours' first seats cost)
@@ -28,7 +28,7 @@ const seeds = process.argv.slice(3).map(Number).filter((n) => Number.isFinite(n)
 if (!seeds.length) seeds.push(5, 7, 11);
 const HOMES = ['auremar', 'tidewick', 'corran', 'saffron', 'mistral'];
 const sponsored = Number(process.env.SPONSOR ?? 0);
-const keepStep = Number(process.env.STEP ?? 3);
+const keepStep = Number(process.env.KEEP ?? 3);
 const patronFrom = Number(process.env.FROM ?? 1);
 
 function sea(w: World) {

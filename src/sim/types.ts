@@ -416,7 +416,7 @@ export interface PortState {
 
 /** what a harbour remembers of one patron */
 export interface Patronage {
-  /** the standing: gold remembered, which fades a little each day */
+  /** the standing: gifts remembered (0 … PATRON.cap), which fades a little each day */
   pts: number;
   /** all the gold ever given */
   given: number;
