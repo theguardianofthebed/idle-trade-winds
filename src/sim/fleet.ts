@@ -29,7 +29,8 @@ export const OWN_MAX = 5;
  * (1,200 · 6,000 · 30,000 · 150,000 · 750,000 gold). The owner's aim is a third ship after about a month of
  * play, a fourth after some months and a fifth much later; how many days of the game a month is has not been
  * settled, so the pace is set in days of the game for now (scripts/pacecheck.ts measures it: with the ships left
- * to themselves, the third ship comes about day 200, the fourth about day 700, the fifth after day 2,000).
+ * to themselves, the third ship comes about day 240–330, the fourth about day 640–910, the fifth between day
+ * 2,500 and 4,000 — later when ships are lost on the way).
  * To quicken or slow the whole climb, change `first`; to make the late ships dearer beside the early ones, `step`.
  */
 export const HULL_PRICE = { first: 1200, step: 5 };
