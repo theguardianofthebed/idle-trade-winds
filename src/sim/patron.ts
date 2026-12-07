@@ -25,7 +25,7 @@ import type { PortState } from './types';
 
 export const PATRON = {
   /** one gift, in gold, to a landing (rank 0); a harbour of rank r is given (r + 1) times as much */
-  gift: 250,
+  gift: 300,
   /** the standing (counted in gifts) at which each step is reached. A little under whole gifts on purpose: the second
    *  and the fourth gift then carry the patron over the line with some weeks to spare (a gift that landed exactly on
    *  the line would be faded below it by the next morning) */
