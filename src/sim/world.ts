@@ -7,7 +7,7 @@ import { RANK_CAP, RANK_OF_KIND } from './growth';
 import { clamp, gauss, irange, pick, rand, range } from './rng';
 import type { Captain, DaySummary, GoodId, LText, PortState, Ship, ShipKind, Traits, World } from './types';
 
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 export function emptyDay(day: number): DaySummary {
   return { day, trades: 0, tradeValue: 0, raids: 0, raidLoot: 0, sunk: 0, storms: 0, headlines: [], avgPrice: {}, merchantWorth: 0, pirateWorth: 0, pop: 0 };
@@ -148,7 +148,7 @@ export function makeShip(w: World, factionId: string, homePortId?: string): Ship
     state: 'docked', portId: home, destPortId: null, destWaterId: null, targetShipId: null, pursuerId: null,
     path: [], pathIdx: 0, busyUntil: w.t + range(w, 0.5, 9), cooldownUntil: 0,
     decision: null,
-    blessedUntil: 0, omenUntil: 0, insightUntil: 0, ties: [], phaseT: w.t, stormHurt: 0,
+    blessedUntil: 0, omenUntil: 0, insightUntil: 0, spared: 0, sparedT: -999, ties: [], phaseT: w.t, stormHurt: 0,
     stats: { profit: 0, trips: 0, raidsWon: 0, raidsLost: 0, loot: 0, lost: 0, attacked: 0, escaped: 0, captures: 0, worth: [] },
     log: [],
   };

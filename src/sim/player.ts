@@ -2,6 +2,7 @@
 // The player is the Keeper of the Little Winds: a light hand on the world.
 // Every deed costs Favour, which returns slowly.
 // ---------------------------------------------------------------------------
+import { BOON } from './boon';
 import { emit, fx } from './chronicle';
 import { PORT, WATER } from './data';
 import { targetStock } from './economy';
@@ -17,8 +18,9 @@ export const DEEDS: Record<DeedId, { cost: number; target: 'port' | 'water' | 's
   fairwind: { cost: 15, target: 'water' },
   illwind: { cost: 15, target: 'water' },
   ward: { cost: 20, target: 'water' },
-  bless: { cost: 10, target: 'ship' },
-  whisper: { cost: 10, target: 'merchant' },
+  // the two blessings (boon.ts)
+  bless: { cost: BOON.blessing.cost, target: 'ship' },
+  whisper: { cost: BOON.tidings.cost, target: 'merchant' },
   omen: { cost: 15, target: 'pirate' },
   calm: { cost: 20, target: 'storm' },
 };
@@ -109,16 +111,15 @@ export function doDeed(w: World, deed: DeedId, targetId: string): boolean {
     }
     case 'bless': {
       const s = w.ships.find((x) => x.id === targetId)!;
-      s.blessedUntil = w.t + 24 * 4;
-      s.morale = clamp(s.morale + 0.25, 0, 1);
-      s.hull = Math.min(100, s.hull + 25);
+      // (ill luck is turned aside for some days; nothing is mended and nothing is made faster: boon.ts)
+      s.blessedUntil = w.t + 24 * BOON.blessing.days;
       emit(w, { type: 'ev.deed.bless', tag: 'player', weight: 2, ships: [s.id], pos: { ...s.pos }, data: {} });
       fx(w, { kind: 'bless', pos: { ...s.pos }, shipId: s.id });
       break;
     }
     case 'whisper': {
       const s = w.ships.find((x) => x.id === targetId)!;
-      s.insightUntil = w.t + 24 * 3;
+      s.insightUntil = w.t + 24 * BOON.tidings.days;
       emit(w, { type: 'ev.deed.whisper', tag: 'player', weight: 1, ships: [s.id], pos: { ...s.pos }, data: {} });
       fx(w, { kind: 'bless', pos: { ...s.pos }, shipId: s.id, power: 0.6 });
       break;

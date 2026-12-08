@@ -2,6 +2,7 @@
 // The main loop. One tick = 0.1 game hours.
 // ---------------------------------------------------------------------------
 import { TICK, dayOf, emit } from './chronicle';
+import { FAVOR_DAILY, turnsAside } from './boon';
 import { sinkShip } from './combat';
 import { dailyCrews } from './crew';
 import { dailyPatronage } from './fleet';
@@ -50,7 +51,9 @@ function stormToll(w: World, dt: number) {
     const wx = weatherAt(w, s.pos);
     if (wx.storm > 0.3) {
       if (chance(w, dt * 0.5 * wx.storm)) {
-        const hit = batter(s, (2 + 7 * wx.storm) * (1.25 - s.captain.traits.cunning * 0.5) * (s.blessedUntil > w.t ? 0.4 : 1));
+        // (a blessed ship is passed by most of the blows: boon.ts)
+        if (turnsAside(w, s, 'storm', { storm: wx.cell?.name?.en ?? 'a squall', stormKo: wx.cell?.name?.ko ?? '돌풍' })) continue;
+        const hit = batter(s, (2 + 7 * wx.storm) * (1.25 - s.captain.traits.cunning * 0.5));
         s.stormHurt += hit;
         s.morale = clamp(s.morale - 0.012, 0, 1);
         if (s.merchant) {
@@ -129,7 +132,7 @@ function endOfDay(w: World) {
   if (st.days.length > 90) st.days.shift();
   st.today = emptyDay(day + 1);
 
-  w.player.favor = Math.min(w.player.favorMax, w.player.favor + 7);
+  w.player.favor = Math.min(w.player.favorMax, w.player.favor + FAVOR_DAILY);
   // clear wrecks
   w.ships = w.ships.filter((s) => s.alive || w.t < s.busyUntil);
 }

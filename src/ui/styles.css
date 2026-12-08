@@ -809,3 +809,18 @@ body.ltw-picking .ltw-canvas { cursor: crosshair !important; }
 /* no room for it beside an open panel on a small window: it waits until the panel is closed */
 @media (max-width: 1400px) { .has-insp .guide { display: none; } .has-insp.has-guide .toasts { bottom: 26px; } }
 @media (max-width: 1040px) { .guide { display: none; } .has-guide .toasts { bottom: 26px; } }
+/* the two blessings at the top of one of the player's ships: what Favour is for */
+.blk-boon { background: linear-gradient(180deg, rgba(255, 226, 166, 0.08), transparent); }
+.blk-boon h4 { color: var(--gold-hi); }
+.boons { display: grid; gap: 8px; word-break: keep-all; }
+.boon { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; align-items: center; }
+.boon .deed { justify-content: space-between; min-width: 150px; }
+.boon-state { font-size: 11.5px; color: var(--muted); margin: 0; line-height: 1.45; }
+.boon.on .boon-state { color: var(--gold-hi); }
+.boon.on .deed { border-color: rgba(255, 226, 166, 0.55); }
+.boon-state .ico { width: 12px; height: 12px; vertical-align: -1px; margin-right: 4px; }
+.boon-books { font-size: 12px; color: #b9c6d6; margin: 8px 0 0; word-break: keep-all; }
+.boon-books b { color: var(--gold-hi); font-weight: 600; }
+.blk-boon .hint { margin-top: 6px; }
+.fd-boon { display: inline-block; margin-left: 4px; color: var(--gold-hi); vertical-align: -1px; font-style: normal; }
+.fd-boon .ico { width: 11px; height: 11px; }

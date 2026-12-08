@@ -1,4 +1,5 @@
 // Daily life aboard: wages, morale, desertion, mutiny, bankruptcy, new crews.
+import { turnsAside } from './boon';
 import { bury, emit, forgetShip, fx } from './chronicle';
 import { FACTION, FACTIONS, PORT, WATERS, openPorts } from './data';
 import { OWN_OVERDRAFT, dialsOf, settleAshore } from './fleet';
@@ -108,7 +109,12 @@ export function dailyCrews(w: World) {
 
     // --- crew tension
     if (s.kind !== 'warden' && s.morale < 0.2 && chance(w, 0.22)) {
-      if (s.morale < 0.1 && tr.honor < 0.45 && chance(w, 0.4)) {
+      const mutiny = s.morale < 0.1 && tr.honor < 0.45 && chance(w, 0.4);
+      if (!mutiny && s.crew <= 4) {
+        // (too few hands left for any to slip away)
+      } else if (turnsAside(w, s, 'crew')) {
+        // (a blessed crew mostly thinks better of it: boon.ts)
+      } else if (mutiny) {
         if (s.kind === 'merchant' && !s.own && chance(w, 0.4)) { turnPirate(w, s, 'ev.mutinyPirate'); continue; }
         const old = s.captain.name;
         const dials = dialsOf(s.captain.traits);
@@ -116,7 +122,7 @@ export function dailyCrews(w: World) {
         if (s.own) Object.assign(s.captain.traits, dials); // the new captain takes up the same standing orders (the switches stay with the ship)
         s.morale = 0.55;
         emit(w, { type: 'ev.mutiny', tag: 'crew', weight: 3, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId], data: { old: old.en, oldKo: old.ko } });
-      } else if (s.crew > 4) {
+      } else {
         const n = Math.min(s.crew - 3, irange(w, 1, 3));
         s.crew -= n;
         s.morale = clamp(s.morale + 0.08, 0, 1);

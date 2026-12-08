@@ -1,8 +1,10 @@
 // The player's own ships in the interface: the little dock on the left, the
 // orders block in a ship's panel, and the fleet lines in harbour and house panels.
+import { BOON, FAVOR_DAILY, blessed, informed } from '../sim/boon';
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
 import { AWAIT_HOURS, DIALS, HULL_PRICE, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canLaunch, canOrderSail, canSponsor, cheapestHull, inTheRed, launchCost, ownShips, purse, sponsorCost, type Pay } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
+import { DEEDS, canDeed, type DeedId } from '../sim/player';
 import { PATRON, PATRON_STEPS, daysToFade, patronGain, patronGifts, patronGiven, patronPledge, patronPoints, patronStep } from '../sim/patron';
 import { BUILD_STATS, DESIGN_IDS, buildBars, buildVerdict, yardHull } from '../sim/yard';
 import type { DesignId, FactionDef, PortState, Ship, World } from '../sim/types';
@@ -107,7 +109,7 @@ export function fleetDockHtml(w: World, selId: string | null): string {
   for (const s of mine) {
     const alert = awaiting(s);
     const hurt = s.hull < 45 || !!s.pursuerId || inTheRed(w, s);
-    out += `<button class="fd-ship${alert ? ' alert' : ''}${hurt ? ' hurt' : ''}${selId === s.id ? ' sel' : ''}" data-sel="ship:${s.id}" title="${esc(t('own.strat.' + s.own!.strategy))} · ${esc(t(s.own!.auto ? 'own.mode.auto' : 'own.mode.manual'))}"><i class="fd-dot st-${s.state === 'docked' ? 'docked' : s.state === 'fleeing' ? 'fleeing' : 'sailing'}"></i><span class="fd-name">${esc(L(s.name))}</span><small>${esc(shipLine(s))}</small></button>`;
+    out += `<button class="fd-ship${alert ? ' alert' : ''}${hurt ? ' hurt' : ''}${selId === s.id ? ' sel' : ''}" data-sel="ship:${s.id}" title="${esc(t('own.strat.' + s.own!.strategy))} · ${esc(t(s.own!.auto ? 'own.mode.auto' : 'own.mode.manual'))}"><i class="fd-dot st-${s.state === 'docked' ? 'docked' : s.state === 'fleeing' ? 'fleeing' : 'sailing'}"></i><span class="fd-name">${esc(L(s.name))}${blessed(w, s) || informed(w, s) ? `<i class="fd-boon" title="${esc(t('own.boon.mark'))}">${ICON.spark}</i>` : ''}</span><small>${esc(shipLine(s))}</small></button>`;
   }
   if (mine.length < OWN_MAX) {
     // (Favour launches a ship only when none is afloat; after that the purse pays, and each hull is far dearer than the last)
@@ -115,6 +117,33 @@ export function fleetDockHtml(w: World, selId: string | null): string {
     out += `<button class="fd-add${can ? '' : ' dim'}" data-own="guide" title="${esc(t('own.launch.tip', { max: OWN_MAX }))}"><b>+</b><span>${t(mine.length ? 'own.dock.more' : 'own.dock.first')}</span><small>${mine.length ? ICON.coin + fmt(cheapestHull(w)) : ICON.spark + cost.favor}</small></button>`;
   }
   return out;
+}
+
+/** what the tip of a deed needs filled in (the two blessings say how long they last and how much they turn aside) */
+export const deedTipParams = (deed: DeedId): Record<string, number> | undefined =>
+  deed === 'bless' ? { days: BOON.blessing.days, tenths: Math.round(BOON.blessing.spare * 10) } : deed === 'whisper' ? { days: BOON.tidings.days } : undefined;
+
+/** "3 d" / "5 h": how much longer something lasts */
+function leftWords(hours: number): string {
+  // (the clock runs in tenths of an hour that do not add up exactly: 5.0000001 hours is five)
+  return hours >= 24 ? t('own.boon.days', { n: Math.ceil(hours / 24 - 1e-6) }) : t('own.boon.hours', { n: Math.max(1, Math.ceil(hours - 1e-6)) });
+}
+
+/**
+ * At the top of one of the player's ships: the two things Favour is for (boon.ts) — tell the captain the prices,
+ * or bless the ship. Each shows what it costs, what it does, and how much longer it runs once given; below them,
+ * what the blessings have turned aside from this ship so far.
+ */
+export function ownBoonHtml(w: World, s: Ship): string {
+  const row = (deed: DeedId, on: boolean, until: number, onKey: string) => {
+    const can = canDeed(w, deed, s.id);
+    const tip = t(`deed.${deed}.tip`, deedTipParams(deed));
+    const state = on ? t(onKey, { left: leftWords(until - w.t) }) : tip;
+    return `<div class="boon${on ? ' on' : ''}"><button class="deed" data-deed="${deed}" data-target="${s.id}" ${can.ok ? '' : 'disabled'} title="${esc(tip + (can.ok ? '' : ' — ' + t(can.why!)))}"><span class="deed-name">${t('deed.' + deed)}</span><span class="deed-cost">${ICON.spark}${DEEDS[deed].cost}</span></button><p class="boon-state">${on ? ICON.spark : ''}${esc(state)}</p></div>`;
+  };
+  let out = `<div class="boons">${row('whisper', informed(w, s), s.insightUntil, 'own.boon.told')}${row('bless', blessed(w, s), s.blessedUntil, 'own.boon.blessed')}</div>`;
+  if (s.spared > 0) out += `<p class="boon-books">${t('own.boon.spared', { n: `<b>${s.spared}</b>` })}</p>`;
+  return out + `<p class="hint">${t('own.boon.hint', { daily: FAVOR_DAILY, max: w.player.favorMax })}</p>`;
 }
 
 function orderNow(w: World, s: Ship): string {

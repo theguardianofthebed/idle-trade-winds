@@ -12,7 +12,7 @@ import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, dayLabel, ent, esc, eventHtml, fmt, goodChip, t, tx } from './i18n';
 import { crestSvg, portEmblem, portraitSvg } from './portrait';
-import { keeperHtml, newFleetUi, ownBuildHtml, ownCaptainHtml, ownOrdersHtml, portFleetHtml, shownFactions, type FleetUi } from './fleet';
+import { deedTipParams, keeperHtml, newFleetUi, ownBoonHtml, ownBuildHtml, ownCaptainHtml, ownOrdersHtml, portFleetHtml, shownFactions, type FleetUi } from './fleet';
 
 export function findEvent(w: World, id: number): ChronicleEvent | undefined {
   const a = w.chronicle;
@@ -42,7 +42,7 @@ function blk(title: string, body: string, cls = ''): string {
 
 function deedBtn(w: World, deed: DeedId, target: string): string {
   const can = canDeed(w, deed, target);
-  const tip = t(`deed.${deed}.tip`) + (can.ok ? '' : ' — ' + t(can.why!));
+  const tip = t(`deed.${deed}.tip`, deedTipParams(deed)) + (can.ok ? '' : ' — ' + t(can.why!));
   return `<button class="deed" data-deed="${deed}" data-target="${target}" ${can.ok ? '' : 'disabled'} title="${esc(tip)}"><span class="deed-name">${t('deed.' + deed)}</span><span class="deed-cost">${ICON.spark}${DEEDS[deed].cost}</span></button>`;
 }
 
@@ -143,10 +143,15 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   if (s.targetShipId) flags.push(`<span class="flag warn"><span>${tx('insp.targeting', { ship: s.targetShipId })}</span></span>`);
   out += `<div class="insp-actions"><button class="chip-btn ${following ? 'on' : ''}" data-act="follow">${ICON.eye}${t(following ? 'ui.following' : 'ui.follow')}</button><button class="chip-btn" data-act="locate">${ICON.target}${t('ui.locate')}</button>${flags.join('')}</div>`;
 
+  // one of the player's ships: what Favour is for comes first (the two blessings), then the orders
+  if (s.own && s.alive) out += blk(t('own.boon'), ownBoonHtml(w, s), 'blk-boon');
   if (s.own) out += blk(t('own.orders'), ownOrdersHtml(w, s, ui), 'blk-orders');
   out += blk(t('insp.now'), decisionHtml(s.decision), 'blk-now');
-  const deeds: DeedId[] = s.kind === 'merchant' ? ['bless', 'whisper'] : s.kind === 'pirate' ? ['omen'] : ['bless'];
-  out += blk(t('insp.deeds'), `<div class="deeds">${deeds.map((d) => deedBtn(w, d, s.id)).join('')}</div>`, 'blk-deeds');
+  // (other ships: the old deeds, the two blessings among them, until the owner says whether they stay)
+  if (!s.own) {
+    const deeds: DeedId[] = s.kind === 'merchant' ? ['bless', 'whisper'] : s.kind === 'pirate' ? ['omen'] : ['bless'];
+    out += blk(t('insp.deeds'), `<div class="deeds">${deeds.map((d) => deedBtn(w, d, s.id)).join('')}</div>`, 'blk-deeds');
+  }
 
   // --- status
   let status = `<div class="stats">

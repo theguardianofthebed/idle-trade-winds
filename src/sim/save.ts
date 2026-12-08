@@ -87,6 +87,17 @@ function upgradeFrom8(w: World) {
   w.version = 9;
 }
 
+/** version 9 → 10: ships keep count of the misfortunes a blessing has turned aside (boon.ts). None so far.
+ *  (A blessing given under the old rule and still running goes on as a blessing of the new kind: it turns ill
+ *  luck aside, and no longer adds speed or weighs in a fight.) */
+function upgradeFrom9(w: World) {
+  for (const s of w.ships) {
+    s.spared ??= 0;
+    s.sparedT ??= -999;
+  }
+  w.version = 10;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -97,6 +108,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 6) upgradeFrom6(w);
     if (w.version === 7) upgradeFrom7(w);
     if (w.version === 8) upgradeFrom8(w);
+    if (w.version === 9) upgradeFrom9(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     return w;

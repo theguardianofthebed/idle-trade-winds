@@ -324,9 +324,14 @@ export interface Ship {
   /** set on the player's own ships (see fleet.ts) */
   own?: OwnShip;
 
+  /** under a blessing until then: most sudden misfortunes pass the ship by (boon.ts) */
   blessedUntil: number;
   omenUntil: number;
+  /** told the prices until then: the captain knows every market as it stands (boon.ts) */
   insightUntil: number;
+  /** how many misfortunes blessings have turned aside from this ship, and when it last said so in the chronicle */
+  spared: number;
+  sparedT: number;
   /** grudges, debts of gratitude — things this crew remembers about others */
   ties: { ship: string; kind: 'grudge' | 'thanks' | 'fear'; day: number }[];
   /** when a chase / patrol / lurk phase began */

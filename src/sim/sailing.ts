@@ -36,7 +36,6 @@ export function currentSpeed(w: World, s: Ship): number {
   v *= 1 + 0.16 * rel * w.wind.speed;
   v *= 0.62 + 0.38 * clamp(s.hull / 80, 0, 1);
   if (s.capacity > 0) v *= 1 - 0.1 * (cargoUnits(s) / s.capacity);
-  if (s.blessedUntil > w.t) v *= 1.22;
   if (s.omenUntil > w.t) v *= 0.85;
   const water = w.waters[waterAt(s.pos.x, s.pos.y)];
   if (water.fairWindUntil > w.t) v *= 1.3;

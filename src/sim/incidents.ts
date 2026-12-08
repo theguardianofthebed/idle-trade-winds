@@ -2,6 +2,7 @@
 // The slower stories: festivals, blights, bounties, unrest, rumours, disputes,
 // and the occasional petition that reaches the player.
 // ---------------------------------------------------------------------------
+import { BOON } from './boon';
 import { dayOf, emit, fx } from './chronicle';
 import { FACTION, GOOD, GOOD_IDS, HOUSES, PORT, WATERS, openPorts } from './data';
 import { PROD_BASE } from './economy';
@@ -213,7 +214,7 @@ export function dailyPetitions(w: World) {
     const poor = w.ships.filter((s) => s.alive && s.kind === 'merchant' && s.captain.traits.honor > 0.5 && (s.gold < 120 || s.morale < 0.35 || s.hull < 50));
     if (poor.length) {
       const s = pick(w, poor);
-      return mk({ type: 'pet.captain', shipId: s.id, data: {}, choices: [{ key: 'bless', cost: 10 }, { key: 'decline', cost: 0 }] });
+      return mk({ type: 'pet.captain', shipId: s.id, data: {}, choices: [{ key: 'bless', cost: BOON.blessing.cost }, { key: 'decline', cost: 0 }] });
     }
   }
   const hot = WATERS.map((x) => w.waters[x.id]).filter((x) => x.danger > 0.5 && x.wardUntil < w.t).sort((a, b) => b.danger - a.danger)[0];

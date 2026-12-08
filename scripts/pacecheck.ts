@@ -9,11 +9,14 @@
 //   STRATEGY=daring   every ship of that temperament (default steady)
 //   SPONSOR=3 KEEP=3  the player is also a patron: keeps that step (default 3, the first seat) at the so-many harbours
 //                     its ships have called at most, paying the gifts out of the same purse before any hull
+//   FAVOR=tidings     the player also spends Favour as it comes: tells the ship that has gone longest without the prices
+//   FAVOR=bless       … or blesses the ship that has gone longest without (boon.ts)
 //   FROM=3            … but only once the fleet has so many ships (default 1: a patron from the first ship on, which
 //                     starves the yard — one ship does not earn what three harbours' first seats cost)
 import { MARKET_PORTS } from '../src/sim/data';
 import { HULL_PRICE, OWN_MAX, canLaunch, launchCost, launchOwn, ownShips, purse, sponsor } from '../src/sim/fleet';
 import { patronGain, patronGiven, patronStep } from '../src/sim/patron';
+import { doDeed } from '../src/sim/player';
 import { OWN_FACTION, PORT } from '../src/sim/data';
 import { advance } from '../src/sim/sim';
 import { createWorld } from '../src/sim/world';
@@ -30,6 +33,7 @@ const HOMES = ['auremar', 'tidewick', 'corran', 'saffron', 'mistral'];
 const sponsored = Number(process.env.SPONSOR ?? 0);
 const keepStep = Number(process.env.KEEP ?? 3);
 const patronFrom = Number(process.env.FROM ?? 1);
+const favorHabit = process.env.FAVOR ?? '';
 
 function sea(w: World) {
   const last = w.stats.days.slice(-100);
@@ -60,6 +64,12 @@ function run(seed: number) {
       const busiest = Object.entries(calls).filter(([id]) => PORT[id].kind !== 'haven').sort((a, b) => b[1] - a[1]).slice(0, sponsored);
       for (const [id] of busiest) for (let n = 0; n < 8 && patronStep(w.ports[id], OWN_FACTION) < keepStep; n++) if (!sponsor(w, id)) break;
     }
+    if (favorHabit && h % 24 === 0) {
+      // (once a ship is afloat: before that the Favour is kept for the first hull)
+      const until = (s: Ship) => (favorHabit === 'bless' ? s.blessedUntil : s.insightUntil);
+      const s = ownShips(w).sort((a, b) => until(a) - until(b))[0];
+      if (s) doDeed(w, favorHabit === 'bless' ? 'bless' : 'whisper', s.id);
+    }
     const n = ownShips(w).length;
     if (n < OWN_MAX) {
       const home = HOMES[w.player.launched % HOMES.length];
@@ -88,7 +98,7 @@ function run(seed: number) {
   return { w, reached, perShipDay: paid / Math.max(1, shipDays), lost: [...all.values()].filter((s) => !s.alive).length, fates, idleMax };
 }
 
-console.log(`${days} days; hulls ${Array.from({ length: OWN_MAX }, (_, n) => Math.round(HULL_PRICE.first * HULL_PRICE.step ** n * 1)).join(' · ')} gold (plain trader); building ${design}, ${strategy}`);
+console.log(`${days} days; hulls ${Array.from({ length: OWN_MAX }, (_, n) => Math.round(HULL_PRICE.first * HULL_PRICE.step ** n * 1)).join(' · ')} gold (plain trader); building ${design}, ${strategy}${favorHabit ? `; Favour spent on ${favorHabit}` : ''}`);
 for (const seed of seeds) {
   const r = run(seed);
   const at = (n: number) => (r.reached[n] === undefined ? '    —' : String(r.reached[n]).padStart(5));

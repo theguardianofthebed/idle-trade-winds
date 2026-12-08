@@ -148,7 +148,8 @@ export function resolveRaid(w: World, pirate: Ship, victim: Ship) {
   } else {
     // --- a fight
     const pWin = Math.pow(sP, 1.6) / (Math.pow(sP, 1.6) + Math.pow(sM, 1.6));
-    const luck = clamp(pWin + gauss(w) * 0.1 + (pirate.omenUntil > w.t ? -0.2 : 0) + (victim.blessedUntil > w.t ? -0.2 : 0), 0.03, 0.97);
+    // (a blessing on the merchant weighs nothing here: it does not turn away what another captain has chosen to do — boon.ts)
+    const luck = clamp(pWin + gauss(w) * 0.1 + (pirate.omenUntil > w.t ? -0.2 : 0), 0.03, 0.97);
     const pirateWins = chance(w, luck);
     fx(w, { kind: 'combat', pos, power: 1 });
     if (pirateWins) {
