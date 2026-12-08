@@ -1,8 +1,10 @@
 // The two blessings (the owner's direction, item G): Favour tells a captain the prices, or blesses a ship so
 // that sudden misfortune mostly passes it by. A blessing does not mend a bad bargain, does not turn pirates
 // away, and adds no speed and mends no timber.
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BOON, FAVOR_DAILY, blessed, informed, turnsAside } from '../src/sim/boon';
+import { BOON, CALMED, FAVOR_DAILY, blessed, informed, turnsAside } from '../src/sim/boon';
 import { resolveRaid } from '../src/sim/combat';
 import { dailyCrews } from '../src/sim/crew';
 import { GOOD_IDS, OWN_FACTION, PORT, openPorts } from '../src/sim/data';
@@ -20,6 +22,7 @@ import { bindWorld, eventHtml, setLang } from '../src/ui/i18n';
 import { inspectorHtml } from '../src/ui/inspector';
 import { en } from '../src/ui/lang/en';
 import { ko } from '../src/ui/lang/ko';
+import { applyStrategy } from '../src/sim/fleet';
 import { grantShip } from '../scripts/grant';
 import type { Ship, World } from '../src/sim/types';
 
@@ -32,6 +35,12 @@ function afloat(seed = 3): { w: World; s: Ship } {
   return { w, s };
 }
 const twin = (w: World) => deserialize(serialize(w))!;
+/** a nameless storm's blow on a blessed ship, turned aside for certain */
+function turnsAsideAlways(w: World, s: Ship): boolean {
+  const spare = BOON.blessing.spare;
+  BOON.blessing.spare = 1;
+  try { return turnsAside(w, s, 'storm'); } finally { BOON.blessing.spare = spare; }
+}
 const read = (html: string) => html.replace(/<[^>]*>/g, '');
 const raw = /\{\w+\}|(?:ev|own|why|deed)\.[a-z]+[.\w]*/i;
 
@@ -224,6 +233,72 @@ describe('the two blessings', () => {
     expect(off(s)).toBeGreaterThan(100);
   });
 
+  it('a blow that is turned aside leaves no mark at all: no timber lost, no trip spoiled', () => {
+    const spare = BOON.blessing.spare;
+    try {
+      BOON.blessing.spare = 1; // (every blow turned aside, to see that nothing of a blow is left)
+      const { w, s } = afloat(7);
+      s.blessedUntil = w.t + 9999;
+      s.merchant!.trip = { from: 'auremar', to: 'tidewick', startT: w.t, expected: 0, spent: 0, goods: {}, incident: false };
+      expect(inStorm(w, s, 20)).toBe(0);
+      expect(s.spared).toBeGreaterThan(0);
+      expect(s.stormHurt).toBe(0);
+      expect(s.merchant!.trip?.incident ?? false).toBe(false);
+    } finally {
+      BOON.blessing.spare = spare;
+    }
+  });
+
+  it('a mutiny, too, mostly passes a blessed ship by — and the trouble turned aside is over, not put off', () => {
+    const run = (bless: boolean) => {
+      const { w, s } = afloat(5);
+      applyStrategy(s, 'daring'); // (a captain of little honour: the only kind a crew turns out)
+      if (bless) s.blessedUntil = w.t + 99999;
+      let mutinies = 0;
+      for (let d = 0; d < 600; d++) {
+        s.morale = 0.05;
+        s.gold = 5000;
+        s.crew = 4; // (nobody to desert: what happens now is a mutiny or nothing)
+        const captain = s.captain.name.en;
+        dailyCrews(w);
+        if (!s.alive) break;
+        if (s.captain.name.en !== captain) mutinies++;
+      }
+      return { mutinies, s };
+    };
+    const plain = run(false);
+    const blest = run(true);
+    expect(plain.mutinies).toBeGreaterThan(25); // (about one day in eleven)
+    expect(blest.mutinies).toBeLessThan(plain.mutinies * 0.6);
+    expect(blest.s.spared).toBeGreaterThan(blest.mutinies);
+    // once turned aside the muttering is over: spirits are back above the mark, and the next morning counts nothing
+    const { w, s } = afloat(5);
+    s.blessedUntil = w.t + 99999;
+    for (let d = 0; d < 400 && !s.spared; d++) { s.morale = 0.05; s.gold = 5000; s.crew = s.maxCrew; dailyCrews(w); }
+    expect(s.spared).toBe(1);
+    expect(s.morale).toBeGreaterThanOrEqual(CALMED);
+    const crew = s.crew;
+    for (let d = 0; d < 30; d++) { s.gold = 5000; s.morale = Math.max(s.morale, CALMED); dailyCrews(w); }
+    expect(s.spared).toBe(1);
+    expect(s.crew).toBe(crew);
+  });
+
+  it('nothing else in the simulation looks at a blessing: not the pirates, not the market, not the sails', () => {
+    // (what a blessing does is decided in boon.ts alone; the deed sets it, the petition skips ships that have one)
+    const allowed = new Set(['boon.ts', 'player.ts', 'incidents.ts', 'types.ts', 'world.ts']);
+    const dir = join(__dirname, '..', 'src', 'sim');
+    const readers = readdirSync(dir).filter((f) => f.endsWith('.ts') && readFileSync(join(dir, f), 'utf8').includes('blessedUntil'));
+    expect(readers.filter((f) => !allowed.has(f))).toEqual([]);
+    expect(readers).toContain('boon.ts');
+    // and a blessed captain reckons prices exactly as before
+    const { w, s } = afloat();
+    advance(w, 24 * 4);
+    const ports = openPorts(w).filter((p) => p.id !== s.portId);
+    const before = ports.map((p) => GOOD_IDS.map((g) => believedPrice(w, s, p.id, g).p));
+    s.blessedUntil = w.t + 999;
+    expect(ports.map((p) => GOOD_IDS.map((g) => believedPrice(w, s, p.id, g).p))).toEqual(before);
+  });
+
   it('turns nothing aside from a ship that is not blessed, and throws no dice for it', () => {
     const { w, s } = afloat();
     const dice = w.rng;
@@ -240,6 +315,9 @@ describe('the two blessings', () => {
     const pet = w.petitions.find((p) => p.type === 'pet.captain')!;
     expect(pet).toBeTruthy();
     expect(pet.choices.find((c) => c.key === 'bless')!.cost).toBe(BOON.blessing.cost);
+    // a ship already under a blessing does not ask for one
+    for (const s of w.ships) s.blessedUntil = w.t + 999;
+    for (let k = 0; k < 300; k++) { w.petitions = []; dailyPetitions(w); expect(w.petitions.some((p) => p.type === 'pet.captain')).toBe(false); }
   });
 
   it('reads a save from before the count of misfortunes turned aside (version 9); a blessing still running goes on', () => {
@@ -249,7 +327,10 @@ describe('the two blessings', () => {
     old.version = 9;
     for (const x of old.ships) { delete x.spared; delete x.sparedT; }
     old.ships.find((x: Ship) => x.id === s.id).blessedUntil = old.t + 48;
+    // (a petition still waiting, at the old price of a blessing)
+    old.petitions = [{ id: 1, type: 'pet.captain', shipId: s.id, data: {}, bornT: old.t, expiresT: old.t + 48, choices: [{ key: 'bless', cost: 10 }, { key: 'decline', cost: 0 }] }];
     const up = deserialize(JSON.stringify(old))!;
+    expect(up.petitions[0].choices.map((c) => c.cost)).toEqual([BOON.blessing.cost, 0]);
     expect(up.version).toBe(SAVE_VERSION);
     for (const x of up.ships) { expect(x.spared).toBe(0); expect(Number.isFinite(x.sparedT)).toBe(true); }
     const mine = up.ships.find((x) => x.id === s.id)!;
@@ -355,10 +436,13 @@ describe('the two blessings in the interface', () => {
     s.morale = 0.05;
     s.sparedT = -999;
     for (let d = 0; d < 60 && !w.chronicle.some((e) => e.type === 'ev.luck.crew'); d++) { s.morale = 0.05; s.gold = 5000; s.crew = s.maxCrew; s.sparedT = -999; dailyCrews(w); }
-    for (const type of ['ev.luck.storm', 'ev.luck.crew']) {
+    // a storm without a name is told as a squall, with no empty quotation marks
+    s.sparedT = -999;
+    expect(turnsAsideAlways(w, s)).toBe(true);
+    for (const type of ['ev.luck.storm', 'ev.luck.crew', 'ev.luck.squall']) {
       const e = w.chronicle.find((x) => x.type === type)!;
       expect(e).toBeTruthy();
-      expect(e.weight).toBe(2); // (news of the player's own fleet)
+      expect(e.weight).toBe(1); // (a line in the chronicle, never a banner)
       expect(e.factions).toContain(OWN_FACTION);
       bindWorld(w);
       for (const lang of ['ko', 'en'] as const) {
@@ -366,6 +450,7 @@ describe('the two blessings in the interface', () => {
         const line = read(eventHtml(e));
         expect(line).not.toMatch(raw);
         expect(line).toContain(s.name[lang]);
+        expect(line).not.toMatch(/‘’|''|undefined/);
       }
     }
   });

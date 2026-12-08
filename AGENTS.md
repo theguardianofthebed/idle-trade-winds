@@ -43,7 +43,7 @@ src/ui/audio/ 음악과 효과음(전부 코드로 합성). score.ts = 악보, m
 src/main.ts   세계 만들기/불러오기, 게임 루프.
 src/saves.ts  저장 칸 3개(본문은 IndexedDB, 목록과 '닫힐 때 쓰는 사본'은 localStorage). 저장소를 주입받아 테스트 가능.
 electron/     데스크톱 창(dist/ 를 띄우기만 함).
-scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서, longrun.ts = 장기 실행, fleetcheck.ts = 플레이어 배가 균형을 흔드는지, dialcheck.ts = 전략 다이얼·규칙이 실제로 무엇을 바꾸는지, yardcheck.ts = 조선소의 배 설계 넷 중 하나만 유리하지 않은지, pacecheck.ts = 몇째 날에 몇 척이 되는지, cargocheck.ts = 짐이 선장의 기대만큼 버는지·외딴 항구가 먹고사는지, sponsorcheck.ts = 후원이 낸 만큼 돌아오는지·바다를 흔드는지, grant.ts = 점검·테스트에서 배 값을 대 주고 띄우는 도우미).
+scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서, longrun.ts = 장기 실행, fleetcheck.ts = 플레이어 배가 균형을 흔드는지, dialcheck.ts = 전략 다이얼·규칙이 실제로 무엇을 바꾸는지, yardcheck.ts = 조선소의 배 설계 넷 중 하나만 유리하지 않은지, pacecheck.ts = 몇째 날에 몇 척이 되는지, cargocheck.ts = 짐이 선장의 기대만큼 버는지·외딴 항구가 먹고사는지, sponsorcheck.ts = 후원이 낸 만큼 돌아오는지·바다를 흔드는지, booncheck.ts = 축복 두 가지(시세 알려 주기·축복)가 선단에 무엇을 주는지, grant.ts = 점검·테스트에서 배 값을 대 주고 띄우는 도우미).
 tests/        vitest 테스트.
 docs/         기획 원문과 설계 문서.
 docs/agent/   밤샘 개발 세션 안내(NIGHTLY.md)와 예약 작업에 붙일 글(nightly-prompt.md).
@@ -58,6 +58,7 @@ docs/reports/ 밤샘 보고(날짜별). docs/claude-project/ 는 소유자의 Cl
   숫자·id 만 남기고, 문장은 `src/ui/i18n.ts` 가 한국어/영어로 만든다.
   새 열쇠를 쓰면 `lang/ko.ts` 와 `lang/en.ts` **양쪽에** 같은 열쇠와 같은 `{자리}` 로 추가한다(테스트가 검사한다).
 - **내 배의 성능 숫자는 유저에게 보여 주지 않는다**(소유자 지시). 화물칸·빠르기·튼튼함은 막대와 한 줄 글로만(`src/sim/yard.ts` 의 `buildBars`·`buildVerdict`, `src/ui/fleet.ts` 의 `buildHtml`). 새 화면을 만들 때 내 배의 `capacity`·`baseSpeed`·`sturdy` 를 숫자로 찍지 마세요(조선소와 내 배 패널은 테스트가 검사. 새 화면은 테스트를 더하세요).
+- **축복이 무엇을 하는지는 `src/sim/boon.ts` 한 곳에서만 정한다.** 축복(`blessedUntil`)은 갑작스러운 불운(폭풍의 타격·탈주·반란)만 비껴가게 하고, 장사·해적·속력·수리에는 닿지 않는다(소유자 지시). 다른 sim 파일에서 `blessedUntil` 을 읽지 마세요(테스트가 검사). 새 "갑작스러운 불운"을 만들면 일어나기로 정해진 뒤에 `turnsAside` 를 부르세요(축복 없는 세계의 주사위가 달라지지 않게).
 - **모든 판단은 설명을 남긴다.** 에이전트가 계획을 바꿀 때 `Decision { key, params, reasons[], options[] }` 를
   채운다. 인스펙터의 "왜 그런가 / 함께 저울질한 선택지"가 이것을 그대로 보여 준다.
 - `stepWorld(w, dt)` 는 dt 가 달라져도 결과의 성격이 같아야 한다(확률은 시간당 비율 × dt).
@@ -76,10 +77,11 @@ npm run sim -- 120   # 화면 없이 120일 돌리고 밸런스 보고서 출력
 npm run audio-check  # 소리를 스피커 없이 측정(최대 음량, 깨짐). 소리를 손댔다면 꼭 돌리기
 npx tsx scripts/longrun.ts 1500 5   # 1,500일 장기 점검(씨앗 5): 세계가 굳거나 죽는지
 npx tsx scripts/fleetcheck.ts 400 5 # 내 배 3척(기질 조합, 다이얼·규칙 극단)을 넣어도 세계가 그대로인지. 앞에 FIVE=1 을 붙이면 5척
-npx tsx scripts/pacecheck.ts 1500 5 7 11 # 가만히 둔 유저가 며칠째에 2·3·4·5척이 되는지(배 값의 속도). 배 값이나 지갑 수입을 손댔다면 꼭 돌리기. 앞에 SPONSOR=3 을 붙이면 자주 가는 항구 세 곳을 후원하는 유저
+npx tsx scripts/pacecheck.ts 1500 5 7 11 # 가만히 둔 유저가 며칠째에 2·3·4·5척이 되는지(배 값의 속도). 배 값이나 지갑 수입을 손댔다면 꼭 돌리기. 앞에 SPONSOR=3 을 붙이면 자주 가는 항구 세 곳을 후원하는 유저, FAVOR=tidings(또는 bless)를 붙이면 은총을 다 쓰는 유저
 npx tsx scripts/dialcheck.ts 250 5 7 11  # 전략 다이얼·규칙 하나하나가 항해 수·이익·습격을 얼마나 바꾸는지
 npx tsx scripts/yardcheck.ts 250 5 7 11  # 조선소의 배 설계 넷(표준·화물선·쾌속선·참나무선)이 얼마나 벌고 잃는지 — 하나만 유리하면 안 됨
 npx tsx scripts/sponsorcheck.ts 300 5 7 11 # 후원(항구 금고에 내는 선물)이 내 선단에 얼마를 돌려주는지, 후원한 세계와 안 한 세계의 비교. 후원의 숫자(src/sim/patron.ts 의 PATRON)를 손댔다면 꼭 돌리기
+npx tsx scripts/booncheck.ts 300 5 7 11  # 은총을 쓰는 버릇(시세 알려 주기 / 축복 / 둘 다 / 안 씀)마다 선단의 벌이와 비껴간 불운. `butterfly` 줄(주사위만 한 번 더 던진 같은 선단)이 우연의 크기. 축복의 숫자(src/sim/boon.ts 의 BOON)를 손댔다면 꼭 돌리기
 npx tsx scripts/cargocheck.ts 250 5 7 11 # 짐 크기별 (실제 이익 ÷ 기대 이익), 짐 싣고 다닌 시간, 값이 상한에 붙은 칸, 굶는 항구. 선장의 짐 계산이나 가격 곡선을 손댔다면 꼭 돌리기
 npm run dist         # 설치 파일 만들기(release/ 폴더)
 ```

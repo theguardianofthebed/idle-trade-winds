@@ -110,5 +110,5 @@ export function keepAtSea(s: Ship) {
 }
 
 export function fighting(s: Ship): number {
-  return s.crew * s.arms * (0.5 + 0.5 * s.hull / 100) * (0.65 + 0.6 * s.morale) * (s.blessedUntil > 0 ? 1 : 1);
+  return s.crew * s.arms * (0.5 + 0.5 * s.hull / 100) * (0.65 + 0.6 * s.morale);
 }

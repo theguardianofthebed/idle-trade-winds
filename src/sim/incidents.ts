@@ -211,7 +211,9 @@ export function dailyPetitions(w: World) {
     }
   }
   if (roll < 0.8) {
-    const poor = w.ships.filter((s) => s.alive && s.kind === 'merchant' && s.captain.traits.honor > 0.5 && (s.gold < 120 || s.morale < 0.35 || s.hull < 50));
+    const poor = w.ships.filter((s) => s.alive && s.kind === 'merchant' && s.captain.traits.honor > 0.5 && (s.gold < 120 || s.morale < 0.35 || s.hull < 50)
+      // (a ship already under a blessing has nothing to ask for: boon.ts)
+      && !(s.blessedUntil > w.t));
     if (poor.length) {
       const s = pick(w, poor);
       return mk({ type: 'pet.captain', shipId: s.id, data: {}, choices: [{ key: 'bless', cost: BOON.blessing.cost }, { key: 'decline', cost: 0 }] });

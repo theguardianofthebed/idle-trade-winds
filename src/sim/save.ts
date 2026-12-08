@@ -1,4 +1,5 @@
 // Save / load: the world is plain JSON.
+import { BOON } from './boon';
 import { SAVE_VERSION, makePortState } from './world';
 import { FACTION, FACTIONS, FRONTIER_PORTS, OWN_FACTION, PORT } from './data';
 import { STRATEGY_RULES } from './fleet';
@@ -95,6 +96,8 @@ function upgradeFrom9(w: World) {
     s.spared ??= 0;
     s.sparedT ??= -999;
   }
+  // (a petition still waiting for an answer asks today's price of a blessing, which is what answering it costs)
+  for (const p of w.petitions ?? []) for (const c of p.choices) if (c.key === 'bless') c.cost = BOON.blessing.cost;
   w.version = 10;
 }
 

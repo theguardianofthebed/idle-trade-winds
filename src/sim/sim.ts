@@ -52,7 +52,7 @@ function stormToll(w: World, dt: number) {
     if (wx.storm > 0.3) {
       if (chance(w, dt * 0.5 * wx.storm)) {
         // (a blessed ship is passed by most of the blows: boon.ts)
-        if (turnsAside(w, s, 'storm', { storm: wx.cell?.name?.en ?? 'a squall', stormKo: wx.cell?.name?.ko ?? '돌풍' })) continue;
+        if (turnsAside(w, s, 'storm', wx.cell?.name ? { storm: wx.cell.name.en, stormKo: wx.cell.name.ko } : {})) continue;
         const hit = batter(s, (2 + 7 * wx.storm) * (1.25 - s.captain.traits.cunning * 0.5));
         s.stormHurt += hit;
         s.morale = clamp(s.morale - 0.012, 0, 1);

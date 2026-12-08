@@ -27,6 +27,9 @@ export const BOON = {
   blessing: { cost: 15, days: 6, spare: 0.7 },
 };
 
+/** the spirits of a crew whose trouble a blessing has turned aside (hands begin to slip away below 0.2) */
+export const CALMED = 0.25;
+
 /** is the ship under a blessing now? */
 export const blessed = (w: World, s: Ship) => s.blessedUntil > w.t;
 /** has the captain been told the prices (and do they still hold)? */
@@ -37,14 +40,17 @@ export const informed = (w: World, s: Ship) => s.insightUntil > w.t;
  * Call this only once the misfortune has been rolled and would happen (a world in which nobody is blessed must
  * throw exactly the dice it threw before there were blessings). The ship keeps count of what it was spared, and
  * says so in the chronicle at most once a day.
+ * `data`: for a storm with a name, { storm, stormKo }.
  */
 export function turnsAside(w: World, s: Ship, what: 'storm' | 'crew', data: Record<string, string | number> = {}): boolean {
   if (!blessed(w, s) || !chance(w, BOON.blessing.spare)) return false;
   s.spared++;
   if (w.t - s.sparedT >= 24) {
     s.sparedT = w.t;
-    // (told as news of the player's fleet when the ship is theirs; a line in passing otherwise)
-    emit(w, { type: 'ev.luck.' + what, tag: what === 'storm' ? 'weather' : 'crew', weight: s.own ? 2 : 1, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId], data });
+    // (a line in the chronicle, never a banner: a misfortune that did not happen is not news to stop the player for.
+    //  A storm without a name is told as a squall.)
+    const type = what === 'storm' && !data.storm ? 'ev.luck.squall' : 'ev.luck.' + what;
+    emit(w, { type, tag: what === 'storm' ? 'weather' : 'crew', weight: 1, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId], data });
   }
   return true;
 }

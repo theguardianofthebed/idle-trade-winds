@@ -1,5 +1,5 @@
 // Daily life aboard: wages, morale, desertion, mutiny, bankruptcy, new crews.
-import { turnsAside } from './boon';
+import { CALMED, turnsAside } from './boon';
 import { bury, emit, forgetShip, fx } from './chronicle';
 import { FACTION, FACTIONS, PORT, WATERS, openPorts } from './data';
 import { OWN_OVERDRAFT, dialsOf, settleAshore } from './fleet';
@@ -113,7 +113,11 @@ export function dailyCrews(w: World) {
       if (!mutiny && s.crew <= 4) {
         // (too few hands left for any to slip away)
       } else if (turnsAside(w, s, 'crew')) {
-        // (a blessed crew mostly thinks better of it: boon.ts)
+        // (a blessed crew mostly thinks better of it: boon.ts. And there the muttering ends, as it would have once
+        //  the malcontents had gone: spirits come back above the mark where hands begin to slip away. Otherwise the
+        //  ship would be left with a crew that stays aboard and stays miserable, and the same trouble would be
+        //  "turned aside" again every morning.)
+        s.morale = Math.max(s.morale + 0.08, CALMED);
       } else if (mutiny) {
         if (s.kind === 'merchant' && !s.own && chance(w, 0.4)) { turnPirate(w, s, 'ev.mutinyPirate'); continue; }
         const old = s.captain.name;

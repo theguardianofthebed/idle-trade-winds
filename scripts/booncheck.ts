@@ -1,24 +1,28 @@
 // What do the two blessings bring the player's fleet, and do they tip the sea?
 //   npx tsx scripts/booncheck.ts [days] [seed...]      N=4 ships in the fleet (default 4)   STRATEGY=daring (default steady)
 // Runs the same world several times with the same fleet. The hulls are given (grant.ts); Favour is the player's
-// real Favour (40 to begin with, 7 more each dawn, 100 at most) and is spent as it comes, by one of these habits:
+// real Favour (40 to begin with, FAVOR_DAILY more each dawn, 100 at most) and is spent as it comes, by one of these habits:
 //   nothing          the player gives nothing
 //   tidings, one     the first ship is told the prices whenever its tidings have run out
 //   tidings, round   whichever ship has gone longest without is told the prices
 //   blessing, round  whichever ship has gone longest without is blessed
 //   blessing, dear   only the last ship (the dearest hull) is kept blessed; the rest of the Favour is left unspent
 //   both             the last ship is kept blessed, and what is left tells the first ship the prices
+//   butterfly        gives nothing either, but the world's dice are thrown once on the first morning: the same fleet
+//                    in another run of luck. How far it lands from "nothing" is how much of a gain is chance.
 // What a fleet earned is what its purse and its ships hold at the end.
 //   gain      what the fleet earned beyond the fleet that was given nothing, per day
 //   Favour    spent per day; told/blessed: the share of the fleet's ship-days spent under each
 //   blows     storm batterings told in the chronicle (a hull badly knocked about), ships sunk by storm, hands deserting,
 //             mutinies — and "spared", the misfortunes the blessings turned aside
 // Run it whenever BOON (src/sim/boon.ts) is changed. One world is noisy (a ship lost is a fortune lost): read the mean.
-//   TCOST=20 TDAYS=3 BCOST=15 BDAYS=6 SPARE=0.7   try other figures without editing boon.ts
-import { BOON, blessed, informed } from '../src/sim/boon';
+//   TCOST=30 TDAYS=3 BCOST=15 BDAYS=6 SPARE=0.7   try other figures without editing boon.ts
+//   HABITS=blessing    only the habits whose name holds one of these words (the fleet given nothing is always run)
+import { BOON, FAVOR_DAILY, blessed, informed } from '../src/sim/boon';
 import { MARKET_PORTS } from '../src/sim/data';
 import { ownShips, purse } from '../src/sim/fleet';
 import { doDeed } from '../src/sim/player';
+import { rand } from '../src/sim/rng';
 import { advance } from '../src/sim/sim';
 import { createWorld, netWorth } from '../src/sim/world';
 import { grantShip } from './grant';
@@ -53,8 +57,11 @@ function sea(w: World) {
 /** what the player does with their Favour at dawn (the deeds themselves check the cost and whether one is already running) */
 type Habit = (w: World, mine: Ship[]) => void;
 const longestWithout = (mine: Ship[], until: (s: Ship) => number) => mine.filter((s) => s.alive).sort((a, b) => until(a) - until(b))[0];
-const HABITS: { name: string; act: Habit }[] = [
+const only = (process.env.HABITS ?? '').split(',').filter(Boolean);
+const HABITS: { name: string; act: Habit }[] = ([
   { name: 'nothing', act: () => {} },
+  // (one throw of the world's dice on the first morning and nothing else: the same fleet in another run of luck)
+  { name: 'butterfly', act: (w) => { if (Math.floor(w.t / 24) === 5) rand(w); } },
   { name: 'tidings, one', act: (w, mine) => { const s = mine.find((x) => x.alive); if (s) doDeed(w, 'whisper', s.id); } },
   { name: 'tidings, round', act: (w, mine) => { const s = longestWithout(mine, (x) => x.insightUntil); if (s) doDeed(w, 'whisper', s.id); } },
   { name: 'blessing, round', act: (w, mine) => { const s = longestWithout(mine, (x) => x.blessedUntil); if (s) doDeed(w, 'bless', s.id); } },
@@ -65,10 +72,10 @@ const HABITS: { name: string; act: Habit }[] = [
       if (dear && !blessed(w, dear)) { doDeed(w, 'bless', dear.id); return; } // (the blessing first: what is left over tells the prices)
       const first = mine.find((x) => x.alive);
       // (keep enough by to renew the blessing the day it runs out)
-      if (first && dear && w.player.favor - BOON.tidings.cost >= BOON.blessing.cost - 7 * Math.max(0, (dear.blessedUntil - w.t) / 24)) doDeed(w, 'whisper', first.id);
+      if (first && dear && w.player.favor - BOON.tidings.cost >= BOON.blessing.cost - FAVOR_DAILY * Math.max(0, (dear.blessedUntil - w.t) / 24)) doDeed(w, 'whisper', first.id);
     },
   },
-];
+] as { name: string; act: Habit }[]).filter((h) => h.name === 'nothing' || !only.length || only.some((o) => h.name.includes(o)));
 
 interface Run { w: World; held: number; favor: number; told: number; blest: number; shipDays: number; blows: number; sunkStorm: number; sunkOther: number; desert: number; mutiny: number; spared: number }
 
