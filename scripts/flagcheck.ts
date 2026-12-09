@@ -41,13 +41,22 @@ function run(seed: number, flag: string | null, n: number, ownAfter = false) {
   const mine: Ship[] = [];
   for (let i = 0; i < n; i++) mine.push(grantShip(w, HOMES[i % HOMES.length])!);
   let founded = 0;
+  const fates: Record<string, number> = {};
+  const seen = new Set<string>();
   for (let d = 5; d < days; d++) {
     // (`own after 3`: a third of the way in, the fleet raises its own colours)
     if (ownAfter && !founded && d >= days / 3 && foundFleet(w, 'Check')) founded = d;
     advance(w, 24);
+    for (const s of mine) {
+      if (s.alive || seen.has(s.id)) continue;
+      seen.add(s.id);
+      const fate = w.graveyard.find((g) => g.id === s.id)?.fate ?? '?';
+      fates[fate] = (fates[fate] ?? 0) + 1;
+    }
   }
   const paid = mine.reduce((a, s) => a + s.own!.paid, 0);
-  return { w, paid: paid / (days - 5), dues: w.player.flag.dues / (days - 5), gain: w.player.flag.gain / (days - 5), lost: mine.filter((s) => !s.alive).length, founded };
+  // (how the lost ships were lost: the world forgets its dead after a while, so they are looked up at once)
+  return { w, paid: paid / (days - 5), dues: w.player.flag.dues / (days - 5), gain: w.player.flag.gain / (days - 5), lost: mine.filter((s) => !s.alive).length, fates, founded };
 }
 
 const mean = (xs: number[]) => xs.reduce((a, x) => a + x, 0) / Math.max(1, xs.length);
@@ -71,6 +80,9 @@ for (const n of sizes) {
       `${mean(seas.map((s) => s.merchants)).toFixed(1).padStart(8)} ${f0(mean(seas.map((s) => s.pop)))}  ${mean(seas.map((s) => s.trades)).toFixed(1).padStart(6)}  ${mean(seas.map((s) => s.raids)).toFixed(2).padStart(5)} | ` +
       (fl.house ? `${mean(seas.map((s) => s.houseShips)).toFixed(1).padStart(6)} ${f0(mean(seas.map((s) => s.houseChest)))}   (${mean(baseSeas.map((s) => s.houseShips)).toFixed(1)}, ${mean(baseSeas.map((s) => s.houseChest)).toFixed(0)})` : ''),
     );
+    const fates: Record<string, number> = {};
+    for (const r of runs) for (const k in r.fates) fates[k] = (fates[k] ?? 0) + r.fates[k];
+    if (Object.keys(fates).length) console.log(`              lost: ${JSON.stringify(fates)}`);
     if (fl.house && !fl.ownAfter) {
       const per = runs.map((r) => `${r.paid.toFixed(0)}`).join(' ');
       console.log(`              per seed: ${per}   (no flag: ${bases.map((r) => r.paid.toFixed(0)).join(' ')}); ships under the flag at the end ${runs.map((r) => flagShips(r.w, fl.house!)).join(' ')}, the player's afloat ${runs.map((r) => ownShips(r.w).length).join(' ')}`);
