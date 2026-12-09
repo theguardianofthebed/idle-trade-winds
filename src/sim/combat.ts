@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 import { bury, dayOf, emit, fx } from './chronicle';
 import { FACTION, GOOD, GOOD_IDS, PORT, waterAt } from './data';
+import { knownAs } from './flag';
 import { seaPath } from './nav';
 import { relation, shiftRelation } from './relations';
 import { chance, clamp, dist, gauss, range } from './rng';
@@ -95,7 +96,7 @@ export function resolveRaid(w: World, pirate: Ship, victim: Ship) {
   const helpers: Ship[] = [];
   for (const o of w.ships) {
     if (o === victim || !o.alive || o.state === 'docked') continue;
-    if (o.kind === 'merchant' && dist(o.pos, victim.pos) < 85 && o.captain.traits.honor > 0.55 && relation(w, o.factionId, victim.factionId) >= 0) {
+    if (o.kind === 'merchant' && dist(o.pos, victim.pos) < 85 && o.captain.traits.honor > 0.55 && relation(w, knownAs(w, o), knownAs(w, victim)) >= 0) {
       helpers.push(o);
       sM += fighting(o) * 0.6;
     } else if (o.kind === 'warden' && dist(o.pos, victim.pos) < 110) {

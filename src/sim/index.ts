@@ -21,3 +21,7 @@ export { DESIGNS, DESIGN_IDS, yardHull, buildBars, buildVerdict } from './yard';
 export type { Hull, BuildStat } from './yard';
 export { tradeOutlook } from './merchants';
 export type { Outlook } from './merchants';
+export {
+  FLAG, FLAG_HOUSES, houseHomes, flagHouse, hasFlag, sailsUnder, knownAs, flagShips, flagShare, flagWait, canJoin, joinHouse, canFound, foundFleet,
+  nameFleet, fleetName, duesOf, standingOf,
+} from './flag';

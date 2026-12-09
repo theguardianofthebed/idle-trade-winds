@@ -633,6 +633,24 @@ export interface Player {
   deeds: number;
   /** ships of their own the player has launched so far */
   launched: number;
+  /** whose flag the player's ships fly (see flag.ts) */
+  flag: Flag;
+}
+
+/** The flag over the player's ships: a merchant house's, or their own once they have founded a fleet (flag.ts). */
+export interface Flag {
+  /** the merchant house whose flag the ships fly now (null: their own colours, or no flag chosen yet) */
+  house: string | null;
+  /** the player has founded a fleet of their own (it stays founded while they sail under a house again) */
+  founded: boolean;
+  /** the name the player gave that fleet (absent: the name it has always had) */
+  name?: string;
+  /** when the flag was last changed, in hours of the world (0: never yet) */
+  since: number;
+  /** everything the ships have paid to houses as the house's share */
+  dues: number;
+  /** what a house's name has saved the ships: harbour dues not asked, cheaper repairs */
+  gain: number;
 }
 
 export interface World {

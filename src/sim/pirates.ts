@@ -6,6 +6,7 @@ import { TICK, dayOf, emit, fx } from './chronicle';
 import { cargoValue, resolveRaid } from './combat';
 import { GOOD, GOOD_IDS, PORT, WATER, WATERS, waterAt } from './data';
 import { sellValue } from './economy';
+import { knownAs } from './flag';
 import { merchantShookOff, merchantThreat } from './merchants';
 import { lanePointsIn, pushToSea, seaPath } from './nav';
 import { relation } from './relations';
@@ -211,7 +212,7 @@ function perceive(w: World, s: Ship): void {
     const value = cargoValue(o) * (0.75 + 0.5 * rand(w)) + Math.max(0, o.gold) * 0.08; // an estimate from a distance
     const theirs = fighting(o);
     const pWin = Math.pow(mine, 1.6) / (Math.pow(mine, 1.6) + Math.pow(theirs, 1.6));
-    const rel = relation(w, s.factionId, o.factionId);
+    const rel = relation(w, s.factionId, knownAs(w, o)); // (a ship of the player's under a house's flag is the house's to them: flag.ts)
     const ev = pWin * value * 0.7 - (1 - pWin) * (80 + 60 * (1 - tr.bold)) - d * 0.12;
     opts.push({
       key: rel >= 22 ? 'opt.spare' : 'opt.attack', params: { ship: o.id }, score: Math.round(ev), chosen: false, ship: o, ev: rel >= 22 ? -999 : ev,

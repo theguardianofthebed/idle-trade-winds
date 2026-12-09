@@ -319,6 +319,7 @@ describe('the shipyard', () => {
     setLang('en');
     const w = world();
     w.factions[OWN_FACTION].treasury = 99999;
+    w.player.flag.house = 'compact'; // (a flag is chosen before the yard shows its hulls: tests/flag.test.ts)
     const ui = { ...newFleetUi(), yard: true };
     // what a person reads: the text and the tooltips, without the widths the bars are drawn at
     const read = (html: string) => html.replace(/ style="[^"]*"/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '');

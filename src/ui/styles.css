@@ -824,3 +824,26 @@ body.ltw-picking .ltw-canvas { cursor: crosshair !important; }
 .blk-boon .hint { margin-top: 6px; }
 .fd-boon { display: inline-block; margin-left: 4px; color: var(--gold-hi); vertical-align: -1px; font-style: normal; }
 .fd-boon .ico { width: 11px; height: 11px; }
+
+/* the flag over the player's ships (ui/flag.ts) */
+.ensign, .flags, .flag-first { word-break: keep-all; }
+.ensign { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line-soft); }
+.flag-line { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; color: var(--cream); }
+.flag-line svg { flex: none; }
+.flag-perks li { grid-template-columns: 16px 1fr; }
+.flag-perks li.no { color: #c9b7a0; }
+.flag-perks li.no i { color: #d9a066; }
+.flags { display: grid; gap: 7px; padding: 6px 0 8px; }
+.flag-card { padding: 8px 10px 9px; border-radius: 11px; border: 1px solid var(--line-soft); border-left: 3px solid var(--fc, var(--line-soft)); background: rgba(255, 255, 255, 0.035); }
+.flag-card.on { background: rgba(255, 255, 255, 0.075); }
+.flag-head { display: flex; gap: 9px; align-items: center; }
+.flag-head svg { flex: none; }
+.flag-head b { color: var(--cream); font-weight: 600; }
+.flag-head em { font-style: normal; font-size: 10.5px; margin-left: 7px; padding: 1px 6px; border-radius: 8px; color: var(--mine-hi); border: 1px solid var(--mine); white-space: nowrap; }
+.flag-head small { display: block; color: var(--muted); font-size: 11.5px; }
+.flag-facts { list-style: none; margin: 7px 0 2px; padding: 0; display: grid; gap: 2px; font-size: 12.5px; }
+.flag-facts li { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); }
+.flag-facts li b { color: var(--cream); font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+.flag-card .deeds { margin-top: 7px; }
+.flag-card .note { margin: 5px 0 0; }
+.flag-now { font-size: 12px; color: var(--gold-hi); }

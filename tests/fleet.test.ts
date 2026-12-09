@@ -204,6 +204,9 @@ describe('the player’s own ships', () => {
     const w = createWorld(3);
     w.player.favor = 100;
     const yardUi = { ...newFleetUi(), yard: true };
+    // (a new player chooses a flag first: tests/flag.test.ts)
+    expect(portFleetHtml(w, 'auremar', yardUi)).not.toContain('data-pay="favor"');
+    w.player.flag.house = 'lowwater';
     expect(portFleetHtml(w, 'auremar', yardUi)).toContain('data-pay="favor"');
     expect(keeperHtml(w)).not.toContain('next-bar');
     // the list on the left: before the first ship, the "add" button asks for Favour

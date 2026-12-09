@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 import * as THREE from 'three';
 import { FACTION, PORT } from '../sim/data';
+import { flagHouse } from '../sim/flag';
 import type { Ship, World } from '../sim/types';
 import { FOG_GLSL, U, swell, type Env } from './env';
 import { BERTH_REACH, BERTH_SLOTS, berthPose, berthWeight, glideLimit, glideStep } from './berth';
@@ -329,11 +330,12 @@ export class Ships {
     this.wake.renderOrder = 5;
   }
 
-  private geoFor(s: Ship): ShipGeo {
+  /** `look`: the house whose colours the ship wears (its own; for the player's, the house whose flag it flies) */
+  private geoFor(s: Ship, look: string = s.factionId): ShipGeo {
     const cls = s.kind === 'merchant' ? (s.capacity < 55 ? 0 : s.capacity < 84 ? 1 : 2) : 0;
-    const key = `${s.kind}|${s.factionId}|${cls}`;
+    const key = `${s.kind}|${look}|${cls}`;
     let g = this.geos.get(key);
-    if (!g) { g = buildShip(s.kind, s.factionId, cls); this.geos.set(key, g); }
+    if (!g) { g = buildShip(s.kind, look, cls); this.geos.set(key, g); }
     return g;
   }
 
@@ -373,6 +375,7 @@ export class Ships {
   update(world: World, env: Env, dt: number, stormAt: (x: number, z: number) => number, realDt = dt, simRate = 0.4) {
     this.frame++;
     const ships = world.ships;
+    const flag = flagHouse(world);
     let wn = 0;
     this.lanterns.clear();
     for (let i = 0; i < ships.length; i++) {
@@ -381,7 +384,7 @@ export class Ships {
       const fresh = !v;
       if (!v) {
         if (!s.alive) continue;
-        const info = this.geoFor(s);
+        const info = this.geoFor(s, s.own && flag ? flag : s.factionId);
         const mesh = new THREE.Mesh(info.geo, this.mat);
         mesh.frustumCulled = false;
         mesh.rotation.order = 'YXZ';
@@ -397,6 +400,11 @@ export class Ships {
       }
       v.seen = this.frame;
       if (v.gone) continue;
+      // one of the player's ships changes its colours when the flag over the fleet changes (sim/flag.ts)
+      if (s.own && s.alive) {
+        const info = this.geoFor(s, flag ?? s.factionId);
+        if (info !== v.info) { v.info = info; v.mesh.geometry = info.geo; }
+      }
 
       // --- where should it appear?
       // At sea: where the simulation says. Near the harbour it is leaving or making for: eased

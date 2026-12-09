@@ -1,5 +1,6 @@
 // Language, name lookup, and turning chronicle events into sentences.
-import { FACTION, GOOD, PORT, WATER } from '../sim/data';
+import { FACTION, GOOD, OWN_FACTION, PORT, WATER } from '../sim/data';
+import { fleetName } from '../sim/flag';
 import type { ChronicleEvent, GoodId, LText, World } from '../sim/types';
 import { goodIcon } from './icons';
 import { en } from './lang/en';
@@ -79,7 +80,8 @@ export function captainName(id: string): string {
 }
 export const portName = (id: string) => (PORT[id] ? L(PORT[id].name) : id);
 export const waterName = (id: string) => (WATER[id] ? L(WATER[id].name) : id);
-export const factionName = (id: string) => (FACTION[id] ? L(FACTION[id].name) : id);
+/** a house's name; the player's own fleet goes by the name they gave it, if they gave it one (sim/flag.ts) */
+export const factionName = (id: string) => (id === OWN_FACTION && world && fleetName(world)) || (FACTION[id] ? L(FACTION[id].name) : id);
 export const goodName = (id: string) => (GOOD[id as GoodId] ? L(GOOD[id as GoodId].name) : id);
 
 export type EntKind = 'ship' | 'port' | 'water' | 'faction';

@@ -7,7 +7,7 @@ import { netWorth } from '../sim/world';
 import type { ChronicleEvent, DaySummary, Ship, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
-import { L, clock, dayLabel, ent, esc, eventHtml, fmt, t, tx } from './i18n';
+import { L, clock, dayLabel, ent, esc, eventHtml, factionName, fmt, t, tx } from './i18n';
 import { dangerLevel, findEvent, portStatusChips, rankLabel, relLevel } from './inspector';
 import { shownFactions } from './fleet';
 import { crestSvg } from './portrait';
@@ -317,10 +317,10 @@ function watersTab(w: World): string {
 function housesTab(w: World): string {
   const FS = shownFactions(w);
   let head = '<th></th>';
-  for (const f of FS) head += `<th data-sel="faction:${f.id}" title="${esc(L(f.name))}">${crestSvg(f.id, 30)}</th>`;
+  for (const f of FS) head += `<th data-sel="faction:${f.id}" title="${esc(factionName(f.id))}">${crestSvg(f.id, 30)}</th>`;
   let rows = '';
   for (const a of FS) {
-    rows += `<tr><td class="g" data-sel="faction:${a.id}">${crestSvg(a.id, 22)}<span>${esc(L(a.name))}</span></td>`;
+    rows += `<tr><td class="g" data-sel="faction:${a.id}">${crestSvg(a.id, 22)}<span>${esc(factionName(a.id))}</span></td>`;
     for (const b of FS) {
       if (a.id === b.id) { rows += `<td class="self"></td>`; continue; }
       const v = w.factions[a.id].relations[b.id] ?? 0;
@@ -351,7 +351,7 @@ function housesTab(w: World): string {
   out += `<section class="card"><h3>${t('fac.worth')}</h3><ul class="houses">${FS.map((f) => {
     const fs = w.factions[f.id];
     const n = w.ships.filter((s) => s.alive && s.factionId === f.id).length;
-    return `<li data-sel="faction:${f.id}">${crestSvg(f.id, 34)}<div><b>${esc(L(f.name))}</b><small>${t('fkind.' + f.kind)} · ${t('fac.crews')} ${n}</small></div>${spark(fs.worth.length > 1 ? fs.worth : [0, 0], 110, 26, f.color)}<b class="num">${fmt(fs.worth[fs.worth.length - 1] ?? fs.treasury)}</b></li>`;
+    return `<li data-sel="faction:${f.id}">${crestSvg(f.id, 34)}<div><b>${esc(factionName(f.id))}</b><small>${t('fkind.' + f.kind)} · ${t('fac.crews')} ${n}</small></div>${spark(fs.worth.length > 1 ? fs.worth : [0, 0], 110, 26, f.color)}<b class="num">${fmt(fs.worth[fs.worth.length - 1] ?? fs.treasury)}</b></li>`;
   }).join('')}</ul></section></div>`;
   return out;
 }

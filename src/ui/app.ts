@@ -9,13 +9,14 @@ import {
   type Pay,
 } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
+import { FLAG, canFound, canJoin, flagHouse, foundFleet, hasFlag, joinHouse, nameFleet } from '../sim/flag';
 import { patronStep } from '../sim/patron';
 import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, newFleetUi, type FleetUi } from './fleet';
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
 import { ICON } from './icons';
-import { L, bindWorld, clock, ent, esc, eventHtml, fmt, getLang, setLang, t, tx, type Lang } from './i18n';
+import { L, bindWorld, clock, ent, esc, eventHtml, factionName, fmt, getLang, setLang, t, tx, type Lang } from './i18n';
 import { dangerLevel, findEvent, inspectorHtml, portStatusChips } from './inspector';
 import { Sound, type Sky } from './audio';
 import { parseSeed, type SlotMeta } from '../saves';
@@ -351,6 +352,9 @@ export class App {
       } else if (field.hasAttribute('data-own-captain')) {
         if (e.key === 'Enter') { e.preventDefault(); this.own('captain-ok', field); }
         else if (e.key === 'Escape') { e.preventDefault(); this.own('captain-no', field); }
+      } else if (field.hasAttribute('data-own-fleet')) {
+        if (e.key === 'Enter') { e.preventDefault(); this.own('found-ok', field); }
+        else if (e.key === 'Escape') { e.preventDefault(); this.own('found-no', field); }
       }
       return;
     }
@@ -756,6 +760,11 @@ export class App {
     this.renderInspector(true);
     this.renderAlmanac(true);
   }
+  /** the flag over the fleet, or the fleet's name, has changed: names in the feed and on the map are drawn again */
+  private flagChanged() {
+    this.lastFeedId = -1;
+    this.host.renderer?.setLang(getLang());
+  }
   /** scroll the harbour panel so that the shipyard's button and its hulls are in view */
   private showYard() {
     const btn = this.el.inspBody.querySelector<HTMLElement>('[data-own="yard"]');
@@ -778,7 +787,7 @@ export class App {
         this.select({ kind: 'port', id: cur }, true);
         this.renderInspector(true);
         this.showYard();
-        this.toast(t('own.launch.guide'), '');
+        this.toast(t(hasFlag(w) ? 'own.launch.guide' : 'flag.yard.first'), '');
         return;
       }
       case 'launch': {
@@ -857,6 +866,55 @@ export class App {
         break;
       }
       case 'pledge': setPledge(w, portId, n.dataset.v === '1'); break;
+      case 'flags': {
+        ui.flags = !ui.flags;
+        this.afterOwn();
+        // the houses open below the button: bring them into the panel's view
+        if (ui.flags) {
+          const body = this.el.inspBody;
+          const list = body.querySelector<HTMLElement>('.ensign .flags');
+          if (list) body.scrollTop += list.getBoundingClientRect().top - body.getBoundingClientRect().top - 90;
+        }
+        return;
+      }
+      case 'flag-join': {
+        const house = n.dataset.house ?? '';
+        const can = canJoin(w, house);
+        if (!can.ok) { this.toast(t(can.why ?? 'flag.badHouse', { n: FLAG.foundShips }), 'bad'); return; }
+        // (the first flag is chosen freely; after that a change holds for a while, so it is asked twice)
+        const first = !hasFlag(w);
+        if (!first && !window.confirm(t('flag.join.confirm', { house: factionName(house), days: FLAG.changeDays }))) return;
+        if (joinHouse(w, house)) {
+          ui.flags = false;
+          this.toast(t('flag.joined.toast', { house: factionName(house) }), 'good');
+          this.sound.chime('player', 2);
+          this.flagChanged();
+        }
+        break;
+      }
+      case 'found': {
+        // (a fleet already under its own colours is only given another name)
+        ui.founding = true;
+        ui.flags = false;
+        this.renderInspector(true);
+        (this.el.inspBody.querySelector('[data-own-fleet]') as HTMLInputElement | null)?.select();
+        return;
+      }
+      case 'found-ok': {
+        const field = this.el.inspBody.querySelector('[data-own-fleet]') as HTMLInputElement | null;
+        ui.founding = false;
+        const name = field?.value ?? '';
+        if (w.player.flag.founded && !flagHouse(w)) { if (nameFleet(w, name)) this.flagChanged(); break; }
+        const can = canFound(w);
+        if (!can.ok) { this.toast(t(can.why ?? 'flag.fewShips', { n: FLAG.foundShips }), 'bad'); break; }
+        if (foundFleet(w, name)) {
+          this.toast(t('flag.founded.toast', { name: factionName(OWN_FACTION) }), 'good');
+          this.sound.chime('player', 3);
+          this.flagChanged();
+        }
+        break;
+      }
+      case 'found-no': ui.founding = false; break;
       case 'sponsor': {
         const can = canSponsor(w, portId);
         if (!can.ok) { this.toast(t(can.why ?? 'own.badPort'), 'bad'); return; }
@@ -1027,7 +1085,7 @@ export class App {
     if (!force && this.pointerDown) return false;
     // A name being typed: the panel is left alone while the cursor is in the field (rebuilding it would
     // break a half-composed Hangul syllable), and whenever it is rebuilt the typed text is carried over.
-    const NAME_FIELD = '[data-own-name], [data-own-captain]';
+    const NAME_FIELD = '[data-own-name], [data-own-captain], [data-own-fleet]';
     const field = this.el.inspBody.querySelector<HTMLInputElement>(NAME_FIELD);
     const typing = !!field && document.activeElement === field;
     if (!force && typing) return false;
@@ -1042,7 +1100,7 @@ export class App {
       button = d.rule ? `[data-rule="${d.rule}"]` : d.strat ? `[data-own="strategy"][data-strat="${d.strat}"]` : '[data-own="tune"]';
     }
     this.ruleByKey = false;
-    const kept = field ? { attr: field.hasAttribute('data-own-name') ? 'data-own-name' : 'data-own-captain', value: field.value, typing, a: field.selectionStart, b: field.selectionEnd } : null;
+    const kept = field ? { attr: ['data-own-name', 'data-own-captain', 'data-own-fleet'].find((a) => field.hasAttribute(a))!, value: field.value, typing, a: field.selectionStart, b: field.selectionEnd } : null;
     // nothing moves while the world is paused: no need to rebuild the same panel
     const stamp = `${this.w.t}|${this.sel.kind}:${this.sel.id}|${this.following}|${getLang()}|${this.w.player.favor}`;
     if (!force && this.last.inspStamp === stamp) return false;

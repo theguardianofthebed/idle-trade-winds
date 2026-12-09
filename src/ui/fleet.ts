@@ -4,16 +4,18 @@ import { BOON, FAVOR_DAILY, blessed, informed } from '../sim/boon';
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
 import { AWAIT_HOURS, DIALS, HULL_PRICE, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canLaunch, canOrderSail, canSponsor, cheapestHull, inTheRed, launchCost, ownShips, purse, sponsorCost, type Pay } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
+import { hasFlag } from '../sim/flag';
 import { DEEDS, canDeed, type DeedId } from '../sim/player';
 import { PATRON, PATRON_STEPS, daysToFade, patronGain, patronGifts, patronGiven, patronPledge, patronPoints, patronStep } from '../sim/patron';
 import { BUILD_STATS, DESIGN_IDS, buildBars, buildVerdict, yardHull } from '../sim/yard';
 import type { DesignId, FactionDef, PortState, Ship, World } from '../sim/types';
 import { ICON, goodIcon } from './icons';
 import { L, ent, esc, fmt, portName, t } from './i18n';
+import { firstFlagHtml, flagHtml, type FlagUi } from './flag';
 import { portraitSvg } from './portrait';
 
 /** what the panel needs to know about the interface's own state */
-export interface FleetUi {
+export interface FleetUi extends FlagUi {
   /** the list of harbours to send a ship to is open */
   destOpen: boolean;
   /** load a cargo for the harbour named (false: sail as it is) */
@@ -34,7 +36,7 @@ export interface FleetUi {
 }
 
 /** a fresh state for the fleet's part of the interface */
-export const newFleetUi = (): FleetUi => ({ destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, faces: null, facePage: 0, yard: false });
+export const newFleetUi = (): FleetUi => ({ destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, faces: null, facePage: 0, yard: false, flags: false, founding: false });
 
 /**
  * A hull as the player is allowed to see it: three bars and a line of words, never the figures.
@@ -66,14 +68,14 @@ export function faceChoices(s: Ship, page: number): number[] {
 }
 
 /** under the header of one of the player's ships: name the captain, change the portrait */
-export function ownCaptainHtml(s: Ship, ui: FleetUi): string {
+export function ownCaptainHtml(s: Ship, ui: FleetUi, look: string = s.factionId): string {
   if (ui.naming === s.id) {
     return `<div class="own-captain"><p class="note">${t('own.captain.ask')}</p><div class="own-rename"><input type="text" maxlength="24" value="${esc(L(s.captain.name))}" data-own-captain aria-label="${esc(t('own.captain.rename'))}"><button class="btn" data-own="captain-ok" data-ship="${s.id}">${t('own.rename.ok')}</button><button class="btn ghost" data-own="captain-no">${t('own.captain.keep')}</button></div></div>`;
   }
   if (ui.faces === s.id) {
     const now = s.captain.face ?? s.captain.portraitSeed;
     const faces = faceChoices(s, ui.facePage).map((seed) =>
-      `<button class="face${seed === now ? ' on' : ''}" data-own="face" data-face="${seed}" data-ship="${s.id}">${portraitSvg({ ...s.captain, face: seed }, s.factionId, s.kind, 56)}</button>`).join('');
+      `<button class="face${seed === now ? ' on' : ''}" data-own="face" data-face="${seed}" data-ship="${s.id}">${portraitSvg({ ...s.captain, face: seed }, look, s.kind, 56)}</button>`).join('');
     return `<div class="own-captain"><p class="note">${t('own.face.hint')}</p><div class="faces">${faces}</div><div class="own-foot"><button class="link" data-own="faces-more">${t('own.face.more')}</button><span class="muted"></span><button class="link" data-own="faces-close">${t('ui.close')}</button></div></div>`;
   }
   return `<div class="own-captain links"><button class="link" data-own="captain" data-ship="${s.id}">${t('own.captain.rename')}</button><button class="link" data-own="faces" data-ship="${s.id}">${t('own.face')}</button></div>`;
@@ -222,6 +224,8 @@ function launchBtn(w: World, portId: string, pay: Pay, design: DesignId): string
 
 /** the shipyard of a harbour: the four hulls it would build now, each as bars and a line of words */
 function yardHtml(w: World, portId: string): string {
+  // (a new player chooses a flag before the first hull: sim/flag.ts)
+  if (!hasFlag(w)) return firstFlagHtml(w);
   const afloat = ownShips(w).length;
   let out = `<div class="yard">`;
   for (const d of DESIGN_IDS) {
@@ -345,7 +349,7 @@ export function portFleetHtml(w: World, portId: string, ui: FleetUi): string {
 }
 
 /** the fleet page shown at the top of the player's own house */
-export function keeperHtml(w: World): string {
+export function keeperHtml(w: World, ui: FlagUi = { flags: false, founding: false }): string {
   const mine = ownShips(w);
   const cost = launchCost(w);
   const p = purse(w);
@@ -354,6 +358,7 @@ export function keeperHtml(w: World): string {
     ? `<ul class="here fleet-list">${mine.map((s) => `<li class="k-mine${awaiting(s) ? ' alert' : ''}"><a class="ent ent-ship mine" data-sel="ship:${s.id}">${esc(L(s.name))}</a><small>${esc(t('own.design.' + s.own!.design))} · ${esc(t('own.strat.' + s.own!.strategy))} · ${esc(shipLine(s))} · ${t('own.paid', { gold: fmt(Math.round(s.own!.paid)) })}</small></li>`).join('')}</ul>`
     : `<p class="muted">${t('own.none')}</p>`;
   out += `<p class="hint">${t('own.about')}</p>`;
+  out += flagHtml(w, ui);
   if (mine.length < OWN_MAX) {
     const next = cheapestHull(w);
     if (mine.length) {

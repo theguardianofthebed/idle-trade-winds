@@ -101,6 +101,14 @@ function upgradeFrom9(w: World) {
   w.version = 10;
 }
 
+/** version 10 → 11: the player's ships sail under a flag (flag.ts). A player who already has a fleet keeps it as it
+ *  was — a fleet of their own, under the name it has always had; one who has launched nothing yet has no flag and
+ *  chooses one with their first ship. */
+function upgradeFrom10(w: World) {
+  w.player.flag ??= { house: null, founded: (w.player.launched ?? 0) > 0, since: 0, dues: 0, gain: 0 };
+  w.version = 11;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -112,6 +120,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 7) upgradeFrom7(w);
     if (w.version === 8) upgradeFrom8(w);
     if (w.version === 9) upgradeFrom9(w);
+    if (w.version === 10) upgradeFrom10(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     return w;

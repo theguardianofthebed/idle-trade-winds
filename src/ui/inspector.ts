@@ -10,8 +10,10 @@ import { cargoUnits, netWorth } from '../sim/world';
 import type { ChronicleEvent, Decision, GoodId, PortState, Selection, Ship, Traits, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
-import { L, dayLabel, ent, esc, eventHtml, fmt, goodChip, t, tx } from './i18n';
+import { L, dayLabel, ent, esc, eventHtml, factionName, fmt, goodChip, t, tx } from './i18n';
 import { crestSvg, portEmblem, portraitSvg } from './portrait';
+import { flagHouse, knownAs } from '../sim/flag';
+import { flagKicker } from './flag';
 import { deedTipParams, keeperHtml, newFleetUi, ownBoonHtml, ownBuildHtml, ownCaptainHtml, ownOrdersHtml, portFleetHtml, shownFactions, type FleetUi } from './fleet';
 
 export function findEvent(w: World, id: number): ChronicleEvent | undefined {
@@ -124,17 +126,19 @@ function shipWhere(w: World, s: Ship): string {
 
 function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): string {
   const f = FACTION[s.factionId];
+  // (a ship of the player's under a house's flag wears the house's colours: sim/flag.ts)
+  const look = s.alive ? knownAs(w, s) : s.factionId;
   const day = Math.floor(w.t / 24);
   let out = `<header class="insp-head" style="--fc:${f.color}">
-    <div class="insp-portrait">${s.own && s.alive ? `<button class="portrait-btn" data-own="faces" data-ship="${s.id}" title="${esc(t('own.face'))}">${portraitSvg(s.captain, s.factionId, s.kind, 92)}</button>` : portraitSvg(s.captain, s.factionId, s.kind, 92)}</div>
+    <div class="insp-portrait">${s.own && s.alive ? `<button class="portrait-btn" data-own="faces" data-ship="${s.id}" title="${esc(t('own.face'))}">${portraitSvg(s.captain, look, s.kind, 92)}</button>` : portraitSvg(s.captain, s.factionId, s.kind, 92)}</div>
     <div class="insp-id">
-      <div class="kicker">${t('kind.' + s.kind)} · ${ent('faction', s.factionId)}</div>
+      <div class="kicker">${t('kind.' + s.kind)} · ${ent('faction', s.factionId)}${s.own && s.alive ? flagKicker(w) : ''}</div>
       <h2>${esc(L(s.name))}</h2>
       <div class="sub">${esc(L(s.captain.title))} <b>${esc(L(s.captain.name))}</b> · ${t('insp.age', { n: s.captain.age })}</div>
       <div class="where">${shipWhere(w, s)}</div>
     </div>
   </header>`;
-  if (s.own && s.alive) out += ownCaptainHtml(s, ui);
+  if (s.own && s.alive) out += ownCaptainHtml(s, ui, look);
   const flags: string[] = [];
   if (s.blessedUntil > w.t) flags.push(`<span class="flag good">${ICON.spark}${t('insp.blessed')}</span>`);
   if (s.omenUntil > w.t) flags.push(`<span class="flag bad">${t('insp.omen')}</span>`);
@@ -419,20 +423,20 @@ export function relLevel(v: number): number {
   return v <= -60 ? -3 : v <= -30 ? -2 : v <= -8 ? -1 : v < 15 ? 0 : v < 55 ? 1 : 2;
 }
 
-function factionInspector(w: World, id: string): string {
+function factionInspector(w: World, id: string, ui: FleetUi): string {
   const f = FACTION[id];
   const fs = w.factions[id];
   let out = `<header class="insp-head" style="--fc:${f.color}">
     <div class="insp-portrait">${crestSvg(id, 88)}</div>
     <div class="insp-id">
       <div class="kicker">${t('fkind.' + f.kind)} · ${t('fac.home')}: ${ent('port', f.homePortId)}</div>
-      <h2>${esc(L(f.name))}</h2>
+      <h2>${esc(factionName(id))}</h2>
       <div class="sub"><i>“${esc(L(f.motto))}”</i></div>
     </div>
   </header>
-  <p class="blurb">${esc(L(f.blurb))}</p>`;
+  <p class="blurb">${f.player && flagHouse(w) ? t('flag.blurb', { house: ent('faction', flagHouse(w)!) }) : esc(L(f.blurb))}</p>`;
   const crews = w.ships.filter((s) => s.alive && s.factionId === id);
-  if (f.player) out += blk(t('own.fleet'), keeperHtml(w), 'blk-orders');
+  if (f.player) out += blk(t('own.fleet'), keeperHtml(w, ui), 'blk-orders');
   out += blk(t('fac.worth'), `<div class="stats"><div class="stat"><span>${t('fac.treasury')}</span><b>${fmt(fs.treasury)}</b></div><div class="stat"><span>${t('fac.crews')}</span><b>${crews.length}</b></div></div><div class="spark-row">${spark(fs.worth, 250, 36, f.color)}</div>${fs.respawnAt.length ? `<p class="note">${t('fac.replacing', { n: fs.respawnAt.length })}</p>` : ''}`);
   out += blk(t('fac.crews'), `<ul class="here">${crews.map((s) => `<li class="k-${s.kind}">${ent('ship', s.id)}<small>${esc(L(s.captain.name))} · ${tx(s.decision?.key ?? 'goal.none', s.decision?.params ?? {})}</small></li>`).join('')}</ul>`);
   const rel = shownFactions(w).filter((o) => o.id !== id).map((o) => {
@@ -458,7 +462,7 @@ export function inspectorHtml(w: World, sel: Selection, following: boolean, ui: 
   }
   if (sel.kind === 'port') return w.ports[sel.id] ? portInspector(w, sel.id, ui) : '';
   if (sel.kind === 'water') return w.waters[sel.id] ? waterInspector(w, sel.id) : '';
-  if (sel.kind === 'faction') return w.factions[sel.id] ? factionInspector(w, sel.id) : '';
+  if (sel.kind === 'faction') return w.factions[sel.id] ? factionInspector(w, sel.id, ui) : '';
   return '';
 }
 

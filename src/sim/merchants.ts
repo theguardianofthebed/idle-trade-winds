@@ -5,9 +5,10 @@ import { dayOf, emit, fx } from './chronicle';
 import { FACTION, GOOD, GOOD_IDS, PORT, WATER, openPorts } from './data';
 import { settleDebts } from './crew';
 import { IDLE_HOURS, ownStandingOrders } from './fleet';
-import { buyCost, plainDues, priceFor, sellValue, targetStock, tariffFor } from './economy';
+import { buyCost, priceFor, sellValue, targetStock } from './economy';
 import { portPath, portPathWaters, seaPath, pathLength } from './nav';
-import { PATRON, notePatronGain, patronEdge, patronStep } from './patron';
+import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, noteEdgeGain, noteFlagGain, plainDuesOf, standingOf } from './flag';
+import { PATRON, notePatronGain, patronStep } from './patron';
 import { shiftRelation } from './relations';
 import { clamp, dist, gauss, lerp, rand, range } from './rng';
 import { followPath, setPath, weatherAt } from './sailing';
@@ -94,11 +95,11 @@ function shelf(dest: string, g: GoodId, believed: number): number {
 /** greedily fill the hold with whatever earns the best margin at `dest` */
 function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: boolean): Bundle {
   const destPort = w.ports[dest];
-  const tariff = tariffFor(destPort, s.factionId);
-  // (a harbour sells a little cheaper to its patron's ships, and pays them a little more: patron.ts)
-  const cheaper = patronEdge(here, s.factionId);
+  const tariff = duesOf(w, destPort, s);
+  // (a harbour sells a little cheaper to its patron's ships, and pays them a little more: patron.ts — and so to kin: flag.ts)
+  const cheaper = edgeOf(w, here, s);
   const haggle = (1 - 0.04 * (s.captain.traits.cunning - 0.5)) * (1 - cheaper);
-  const dearer = 1 + patronEdge(destPort, s.factionId);
+  const dearer = 1 + edgeOf(w, destPort, s);
   const vStock: Partial<Record<GoodId, number>> = {};
   const out: Bundle = { dest, goods: {}, cost: 0, revenue: 0, qty: 0 };
   let room = s.capacity - cargoUnits(s);
@@ -157,7 +158,7 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
     }
     s.gold -= out.cost;
     here.tradeToday += out.cost;
-    if (cheaper) notePatronGain(here, s.factionId, (out.cost * cheaper) / (1 - cheaper));
+    if (cheaper) noteEdgeGain(w, here, s, (out.cost * cheaper) / (1 - cheaper));
   }
   return out;
 }
@@ -268,7 +269,7 @@ export function merchantPlan(w: World, s: Ship) {
     const days = path.len / (s.baseSpeed * 24) + 0.45;
     const risk = routeRisk(s, here.id, d.id);
     const habit = m.routePref[here.id + '>' + d.id] ?? 1;
-    const standing = w.ports[d.id].standing[s.factionId] ?? 0;
+    const standing = standingOf(w, w.ports[d.id], s);
     const bundle = buildBundle(w, s, here, d.id, false);
     const visited = !!m.prices[d.id];
     const reasons: Reason[] = [];
@@ -513,9 +514,9 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   }
 
   // --- sell everything
-  const tariff = tariffFor(port, s.factionId);
+  const tariff = duesOf(w, port, s);
   const patron = patronStep(port, s.factionId);
-  const dearer = patronEdge(port, s.factionId);
+  const dearer = edgeOf(w, port, s);
   const haggle = (1 + 0.04 * (tr.cunning - 0.5)) * (1 + dearer);
   let revenue = 0;
   let units = 0;
@@ -537,7 +538,10 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   }
   s.cargo = {};
   // (what the patronage came to on this call: the patron's price, and the dues that were not asked)
-  if (patron >= 1) notePatronGain(port, s.factionId, (revenue * dearer) / (1 + dearer) + (revenue / (1 + dearer)) * plainDues(port, s.factionId));
+  if (dearer) noteEdgeGain(w, port, s, (revenue * dearer) / (1 + dearer));
+  if (patron >= 1) notePatronGain(port, s.factionId, (revenue / (1 + dearer)) * plainDuesOf(w, port, s));
+  // (and what the flag it flies came to: the dues its own name would have been asked, and was not)
+  noteFlagGain(w, s, duesSpared(w, port, s, revenue));
   const tax = revenue * tariff;
   revenue -= tax;
   port.treasury += tax;
@@ -572,8 +576,11 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     if (profit > 0) {
       const tithe = profit * 0.12;
       s.gold -= tithe;
-      w.factions[s.factionId].treasury += tithe;
-      if (s.own) s.own.paid += tithe;
+      // (a ship of the player's under a house's flag: the house takes its share first, out of what the purse would have had)
+      // (never more than the tithe: FLAG.share.max is below it)
+      const share = houseShare(w, s, profit);
+      w.factions[s.factionId].treasury += tithe - share;
+      if (s.own) s.own.paid += tithe - share;
       s.morale = clamp(s.morale + clamp(profit / 900, 0, 0.14), 0, 1);
     } else {
       s.morale = clamp(s.morale + clamp(profit / 700, -0.16, 0), 0, 1);
@@ -624,14 +631,16 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   // --- repairs, hands, guards
   let rest = range(w, 3, 6.5);
   if (s.hull < 82 && s.gold > 60) {
-    // (a patron's ships are mended at half the price and in half the time)
-    const easy = patron >= 1 ? PATRON.repair : 1;
+    // (a patron's ships are mended at half the price and in half the time; so are a house's, and those under its flag, at home)
+    const kin = patron < 1 && kinHarbour(w, s, portId);
+    const easy = patron >= 1 ? PATRON.repair : kin ? FLAG.repair : 1;
     const pts = Math.min(100 - s.hull, Math.floor((s.gold - 40) / (2.2 * easy)));
     if (pts > 0) {
       s.hull += pts;
       s.gold -= pts * 2.2 * easy;
       rest += pts * 0.22 * easy;
-      if (easy < 1) notePatronGain(port, s.factionId, pts * 2.2 * (1 - easy));
+      if (kin) noteFlagGain(w, s, pts * 2.2 * (1 - easy));
+      else if (easy < 1) notePatronGain(port, s.factionId, pts * 2.2 * (1 - easy));
     }
   }
   while (s.crew < s.maxCrew && s.gold > 120) { s.crew++; s.gold -= 18; }
@@ -670,7 +679,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     emit(w, { type: s.own ? 'ev.own.refit' : 'ev.refit', tag: 'crew', weight: 1, ships: [s.id], portId, pos: def.dock, data: { cap: s.capacity } });
   }
   // (in a harbour that counts them its patron's, the crew rests as it does at home)
-  const homeRest = portId === s.homePortId || patron >= 1 ? 0.1 : 0.04;
+  const homeRest = portId === s.homePortId || patron >= 1 || kinHarbour(w, s, portId) ? 0.1 : 0.04;
   const feast = port.festivalUntil > w.t ? 0.12 : 0;
   s.morale = clamp(s.morale + homeRest + feast, 0, 1);
   s.busyUntil = w.t + rest;
