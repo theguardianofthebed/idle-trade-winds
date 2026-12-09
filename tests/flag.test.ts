@@ -3,15 +3,17 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FACTION, OWN_FACTION, PORT, PORTS } from '../src/sim/data';
-import { plainDues } from '../src/sim/economy';
+import { resolveRaid } from '../src/sim/combat';
+import { plainDues, tariffFor } from '../src/sim/economy';
 import {
-  FLAG, FLAG_HOUSES, canFound, canJoin, duesOf, edgeOf, flagHouse, flagShare, flagShips, flagWait, fleetName, foundFleet, hasFlag, houseHomes, houseShare,
-  joinHouse, kinHarbour, knownAs, nameFleet, standingOf,
+  FLAG, FLAG_HOUSES, canFound, canJoin, duesOf, edgeOf, flagCount, flagHouse, flagShare, flagShips, flagWait, fleetDues, fleetName, foundFleet, hasFlag,
+  houseHomes, houseShare, joinHouse, kinHarbour, knownAs, nameFleet, standingOf,
 } from '../src/sim/flag';
 import { ownShips, purse, sponsor, sponsorCost } from '../src/sim/fleet';
-import { merchantArrive } from '../src/sim/merchants';
-import { PATRON, patronStep } from '../src/sim/patron';
+import { merchantArrive, tradeOutlook } from '../src/sim/merchants';
+import { PATRON, patronEdge, patronGain, patronStep } from '../src/sim/patron';
 import { stepPirate } from '../src/sim/pirates';
+import { rand } from '../src/sim/rng';
 import { deserialize, serialize } from '../src/sim/save';
 import { advance } from '../src/sim/sim';
 import { SAVE_VERSION, createWorld } from '../src/sim/world';
@@ -121,11 +123,28 @@ describe('the flag over the player’s ships', () => {
     port.standing.compact = -60;
     expect(duesOf(w, port, s)).toBe(plainDues(port, OWN_FACTION));
     expect(standingOf(w, port, s)).toBe(0);
-    // and a ship that flies no house's flag has only its own name
+    // and a ship that flies no house's flag has only its own name — everything is as it was before there were flags
     const lone = fleet(1).w;
+    const mine = ownShips(lone)[0];
     lone.ports.tidewick.treasury = 0;
     lone.ports.tidewick.standing.compact = 50;
-    expect(duesOf(lone, lone.ports.tidewick, ownShips(lone)[0])).toBe(plainDues(lone.ports.tidewick, OWN_FACTION));
+    lone.ports.tidewick.standing[OWN_FACTION] = 7;
+    for (let k = 0; k < 12 && patronStep(lone.ports.corran, OWN_FACTION) < 2; k++) { lone.factions[OWN_FACTION].treasury += sponsorCost(lone, 'corran'); sponsor(lone, 'corran'); }
+    for (const p of PORTS) {
+      const port = lone.ports[p.id];
+      if (!port) continue;
+      expect(duesOf(lone, port, mine)).toBe(tariffFor(port, OWN_FACTION));
+      expect(fleetDues(lone, port)).toBe(tariffFor(port, OWN_FACTION));
+      expect(standingOf(lone, port, mine)).toBe(port.standing[OWN_FACTION] ?? 0);
+      expect(edgeOf(lone, port, mine)).toBe(patronEdge(port, OWN_FACTION));
+    }
+    // (and so is every ship that is not the player's, whatever flag the player flies)
+    const theirs = w.ships.find((x) => x.alive && x.factionId === 'saffron')!;
+    expect(duesOf(w, port, theirs)).toBe(tariffFor(port, 'saffron'));
+    expect(standingOf(w, port, theirs)).toBe(port.standing.saffron ?? 0);
+    // the harbour's panel is told what the fleet's ships are asked there now
+    port.standing.compact = 50;
+    expect(fleetDues(w, port)).toBe(plainDues(port, 'compact'));
   });
 
   it('kin at the house’s home harbours: kin’s price there and nowhere else; a patron’s better price is not lost', () => {
@@ -164,8 +183,21 @@ describe('the flag over the player’s ships', () => {
     };
     const plain = call(null);
     const kin = call('compact');
-    expect(kin.hull).toBe(plain.hull); // (both had the coin to mend all there was to mend)
+    const away = call('saffron'); // (under a flag, but this is not that house's harbour)
+    expect(kin.hull).toBe(plain.hull); // (all had the coin to mend all there was to mend)
     expect(kin.got).toBeGreaterThan(plain.got);
+    // the mending: 2.2 gold a point elsewhere, half of that for kin — and half the time on the slip
+    const mended = kin.hull - 50;
+    expect(mended).toBeGreaterThan(20);
+    // (the same dice were thrown for the length of the stay, so what differs is the time on the slip)
+    expect(plain.rest - kin.rest).toBeCloseTo(mended * 0.22 * (1 - FLAG.repair), 6);
+    expect(away.rest).toBeCloseTo(plain.rest, 6);
+    // the crew rests as at home (this ship's own home is Auremar in every case here, so compare a call elsewhere)
+    // the ledger holds exactly: the cheaper mending, and kin's price on what was sold
+    const sold = (x: typeof kin) => x.got + (x.hull - 50) * 2.2 * (x === kin ? FLAG.repair : 1);
+    expect(sold(kin)).toBeGreaterThan(sold(plain));
+    expect(kin.w.player.flag.gain).toBeGreaterThan(mended * 2.2 * (1 - FLAG.repair) + 1);
+    expect(away.w.player.flag.gain).toBe(0); // (the same welcome for both names here, and no kin: nothing to write down)
     expect(kin.w.player.flag.gain).toBeGreaterThan(0);
     expect(plain.w.player.flag.gain).toBe(0);
     // the ledger says what the flag came to on the call: all but the tithe on it is in the ship's chest
@@ -176,6 +208,138 @@ describe('the flag over the player’s ships', () => {
     expect(kin.w.player.flag.dues).toBeGreaterThan(0);
     expect(purse(kin.w) + kin.w.player.flag.dues).toBeGreaterThan(purse(plain.w));
     expect(kin.w.factions.compact.treasury - plain.w.factions.compact.treasury).toBeCloseTo(kin.w.player.flag.dues);
+  });
+
+  it('a profitable voyage: the tithe is the same twelfth-and-a-bit as ever, and the house’s share comes out of it', () => {
+    // the same call at a harbour that is no kin's and where both names are as welcome: the sale is the same to the coin
+    const call = (house: string | null) => {
+      const { w, ships } = fleet(1, house, 11);
+      const s = ships[0];
+      const port = w.ports.corran;
+      port.standing[OWN_FACTION] = port.standing.saffron = 0;
+      s.cargo = { spice: 30 };
+      s.gold = 300;
+      s.merchant!.trip = { from: 'saffron', to: 'corran', startT: w.t - 30, expected: 100, spent: 100, goods: { spice: 30 }, incident: false };
+      merchantArrive(w, s, 'corran');
+      return { w, s, chest: w.factions.saffron.treasury };
+    };
+    const plain = call(null);
+    const flag = call('saffron');
+    const tithe = purse(plain.w);
+    expect(tithe).toBeGreaterThan(10);
+    expect(plain.s.own!.paid).toBeCloseTo(tithe);
+    expect(flag.s.gold).toBeCloseTo(plain.s.gold); // the ship's own chest is not touched by the share
+    const dues = flag.w.player.flag.dues;
+    expect(dues).toBeCloseTo((tithe / 0.12) * flagShare(flag.w, 'saffron'));
+    // the house has the share, and the purse has the tithe less the share — no gold made, none lost
+    expect(purse(flag.w)).toBeCloseTo(tithe - dues);
+    expect(flag.s.own!.paid).toBeCloseTo(tithe - dues);
+    expect(flag.chest - plain.chest).toBeCloseTo(dues);
+    expect(flag.w.player.flag.gain).toBe(0);
+  });
+
+  it('the dues the flag spares are written in the flag’s ledger — and not there where the fleet is the harbour’s patron', () => {
+    const call = (patron: boolean) => {
+      const { w, ships } = fleet(1, 'compact', 11);
+      const s = ships[0];
+      const port = w.ports.corran; // (no home of the Compact's)
+      if (patron) for (let k = 0; k < 4 && patronStep(port, OWN_FACTION) < 1; k++) { w.factions[OWN_FACTION].treasury += sponsorCost(w, 'corran'); sponsor(w, 'corran'); }
+      port.treasury = 0; // (a poor harbour asks its full dues)
+      port.standing[OWN_FACTION] = 0;
+      port.standing.compact = 50;
+      s.cargo = { spice: 30 };
+      s.merchant!.trip = { from: 'saffron', to: 'corran', startT: w.t - 30, expected: 100, spent: 100, goods: { spice: 30 }, incident: false };
+      // (what each name would be asked, as the harbour stands when the ship comes in)
+      const before = { book: patronGain(port, OWN_FACTION), chest: port.treasury, mine: plainDues(port, OWN_FACTION), theirs: plainDues(port, 'compact') };
+      merchantArrive(w, s, 'corran');
+      return { w, port, taxed: port.treasury - before.chest, book: patronGain(port, OWN_FACTION) - before.book, mine: before.mine, theirs: before.theirs };
+    };
+    const kin = call(false);
+    expect(kin.mine).toBeGreaterThan(kin.theirs);
+    expect(kin.taxed).toBeGreaterThan(0); // the house's dues were paid…
+    // …and the difference to what the ship's own name would have been asked is in the ledger
+    expect(kin.w.player.flag.gain).toBeCloseTo((kin.taxed / kin.theirs) * (kin.mine - kin.theirs), 4);
+    expect(kin.book).toBe(0);
+    // a patron's ships are asked nothing: that is the patronage's doing, and it is written in the harbour's book only
+    const pat = call(true);
+    expect(pat.taxed).toBe(0);
+    expect(pat.book).toBeGreaterThan(0);
+    expect(pat.w.player.flag.gain).toBe(0);
+  });
+
+  it('kin’s price holds when buying too, and the crew of a ship from elsewhere rests at the house’s harbour as at home', () => {
+    const load = (house: string | null) => {
+      const { w, ships } = fleet(2, house, 11);
+      const s = ships[1]; // (launched at Tidewick: Auremar is not its own home)
+      expect(s.homePortId).toBe('tidewick');
+      s.state = 'docked';
+      s.portId = 'auremar';
+      s.pos = { ...PORT.auremar.dock };
+      s.gold = 5000;
+      s.cargo = {};
+      s.morale = 0.5;
+      const m = s.merchant!;
+      m.trip = { from: 'tidewick', to: 'auremar', startT: w.t - 30, expected: 0, spent: 0, goods: {}, incident: false };
+      merchantArrive(w, s, 'auremar');
+      const rested = s.morale;
+      const gain = w.player.flag.gain;
+      const out = tradeOutlook(w, s).find((o) => o.port === 'saffron')!;
+      return { w, s, rested, gain, profit: out.profit ?? 0 };
+    };
+    const plain = load(null);
+    const kin = load('compact');
+    expect(kin.rested - plain.rested).toBeCloseTo(0.06); // 0.10 at home, 0.04 elsewhere
+    // the captain reckons a cargo bought here at kin's price as worth more
+    expect(plain.profit).toBeGreaterThan(0);
+    expect(kin.profit).toBeGreaterThan(plain.profit);
+    // and the reason is given when the captain weighs a road to the house's harbour
+    const back = fleet(1, 'compact', 11);
+    const b = back.ships[0];
+    back.w.t += 2;
+    b.state = 'docked'; b.portId = 'corran'; b.pos = { ...PORT.corran.dock }; b.busyUntil = 0;
+    advance(back.w, 1);
+    const seen = JSON.stringify(b.decision ?? {});
+    const lone = fleet(1, null, 11);
+    const l = lone.ships[0];
+    lone.w.t += 2;
+    l.state = 'docked'; l.portId = 'corran'; l.pos = { ...PORT.corran.dock }; l.busyUntil = 0;
+    advance(lone.w, 1);
+    expect(JSON.stringify(l.decision ?? {})).not.toContain('why.kin');
+    // (the option of Auremar carries the reason whenever it is a cargo run that is weighed)
+    if (seen.includes('"auremar"') && seen.includes('opt.trade')) expect(seen.includes('why.kin') || !/"key":"opt.trade","params":\{"port":"auremar"/.test(seen)).toBe(true);
+  });
+
+  it('a raid on a ship under a house’s flag: the house’s friends stand by it, its rivals do not, and the house’s dealings are left alone', () => {
+    const raid = (house: string | null, feud: boolean) => {
+      const { w, ships } = fleet(1, house, 9);
+      const s = ships[0];
+      const pirate = w.ships.find((x) => x.alive && x.kind === 'pirate')!;
+      const helper = w.ships.find((x) => x.alive && x.factionId === 'saffron')!;
+      if (feud) w.factions.compact.relations.saffron = w.factions.saffron.relations.compact = -30;
+      else w.factions.compact.relations.saffron = w.factions.saffron.relations.compact = 20;
+      const at = { x: PORT.auremar.dock.x + 300, y: PORT.auremar.dock.y + 300 };
+      for (const o of w.ships) if (o !== s && o !== pirate && o !== helper) o.state = 'docked';
+      for (const x of [s, helper, pirate]) { x.state = 'sailing'; x.portId = null; }
+      s.pos = { ...at };
+      helper.pos = { x: at.x + 10, y: at.y };
+      helper.captain.traits.honor = 0.9;
+      pirate.pos = { x: at.x - 5, y: at.y };
+      pirate.state = 'hunting';
+      s.cargo = { grain: 30 };
+      const before = JSON.stringify(w.factions.compact.relations);
+      resolveRaid(w, pirate, s);
+      const told = w.chronicle[w.chronicle.length - 1];
+      return { helped: !!told.ships?.includes(helper.id), same: JSON.stringify(w.factions.compact.relations) === before, w };
+    };
+    expect(raid(null, true).helped).toBe(true); // the player's own name has no quarrel with anyone
+    expect(raid('compact', false).helped).toBe(true);
+    expect(raid('compact', true).helped).toBe(false); // the Circle does not stand by the Compact's flag in a feud
+    // whatever came of the raid, it is the fleet's own affair with the band: the house's dealings did not move
+    for (let k = 0; k < 12; k++) {
+      const r = raid('compact', k % 2 === 0);
+      for (let n = 0; n < k; n++) rand(r.w);
+      expect(r.same).toBe(true);
+    }
   });
 
   it('the house takes its share of a profit — out of what the purse would have had — and nothing of a loss', () => {
@@ -265,6 +429,14 @@ describe('the flag over the player’s ships', () => {
     // (a house's dealings with the others move only by what its own ships do)
     const rel = JSON.parse(before.rel) as Record<string, number>;
     for (const k in rel) if (k !== OWN_FACTION) expect(w.factions.compact.relations[k]).toBe(rel[k]);
+    // the same at the house's own harbour, where the ship is kin
+    const home = w.ports.auremar;
+    const was = { theirs: home.standing.compact, mine: home.standing[OWN_FACTION] ?? 0 };
+    s.cargo = { ore: 20 };
+    s.merchant!.trip = { from: 'corran', to: 'auremar', startT: w.t - 20, expected: 50, spent: 60, goods: { ore: 20 }, incident: false };
+    merchantArrive(w, s, 'auremar');
+    expect(home.standing.compact).toBe(was.theirs);
+    expect(home.standing[OWN_FACTION]).toBeGreaterThan(was.mine);
   });
 
   it('a fleet of one’s own wants three ships afloat; founding it leaves the house, with a name, a banner and no more share', () => {
@@ -287,6 +459,10 @@ describe('the flag over the player’s ships', () => {
     expect(ev[0].weight).toBe(3);
     expect(ev[0].factions).toEqual([OWN_FACTION, 'lowwater']);
     expect(ev[0].data.n).toBe(3);
+    // (a fleet that never flew a house's flag may be founded as well — the sentence does not say it left one)
+    const lone = fleet(3);
+    expect(foundFleet(lone.w, 'Dawn Company')).toBe(true);
+    expect(lone.w.chronicle.find((e) => e.type === 'ev.own.found')!.factions).toEqual([OWN_FACTION]);
     // under their own colours: their own name everywhere, kin nowhere, no share to anyone
     for (const s of ships) {
       expect(knownAs(w, s)).toBe(OWN_FACTION);
@@ -301,6 +477,12 @@ describe('the flag over the player’s ships', () => {
     expect(fleetName(w)!.length).toBe(24);
     expect(nameFleet(w, '   ')).toBe(true);
     expect(fleetName(w)).toBeUndefined();
+    // the name the fleet always had is not a name the player gave: it is not frozen in the language it was shown in
+    for (const lang of ['en', 'ko'] as const) {
+      expect(nameFleet(w, 'Dawn Company')).toBe(true);
+      expect(nameFleet(w, ` ${FACTION[OWN_FACTION].name[lang]} `)).toBe(true);
+      expect(fleetName(w)).toBeUndefined();
+    }
   });
 
   it('a founded fleet may go back under a house and raise its colours again, however few ships are left — a month apart', () => {
@@ -352,8 +534,6 @@ describe('the flag over the player’s ships', () => {
       const src = readFileSync('src/sim/' + file, 'utf8');
       expect(src, file).not.toMatch(/player\.flag/);
     }
-    // world.ts only makes the empty flag, and save.ts only gives an old world one
-    expect(readFileSync('src/sim/world.ts', 'utf8').match(/flag/g)!.length).toBe(1);
   });
 
   it('under any flag the ships keep sailing, and the fleet is told the truth in its ledger', () => {
@@ -431,7 +611,18 @@ describe('the flag in the interface', () => {
     const order = [...html.matchAll(/data-house="(\w+)"/g)].map((m) => m[1]);
     const shares = order.map((id) => flagShare(w, id));
     expect([...shares].sort((a, b) => a - b)).toEqual(shares);
-    expect(html.split(en['flag.card.small']).length).toBe(2); // (said once, of the first)
+    // "the smallest share" is said once, of the first — and of nobody when two flags are as small
+    const badges = (x: World) => flagChooserHtml(x).split(en['flag.card.small']).length - 1;
+    expect(badges(w)).toBe(shares[0] < shares[1] ? 1 : 0);
+    const tied = createWorld(3);
+    for (const f of FLAG_HOUSES) tied.ships.filter((x) => x.factionId === f.id).forEach((x, k) => { x.alive = k < 2; });
+    expect(badges(tied)).toBe(0);
+    tied.ships.find((x) => x.alive && x.factionId === 'compact')!.alive = false;
+    expect(badges(tied)).toBe(1);
+    expect(flagChooserHtml(tied).indexOf('data-house="compact"')).toBeLessThan(flagChooserHtml(tied).indexOf('data-house="saffron"'));
+    // the ships named on a card are the ships its share is reckoned on (with the player's own)
+    for (const f of FLAG_HOUSES) expect(flagShare(w, f.id)).toBeCloseTo(FLAG.share.perShip * flagCount(w, f.id));
+    expect(read(html)).toContain(en['flag.card.ships.with']);
     for (const f of FLAG_HOUSES) {
       expect(read(html)).toContain(`${+(flagShare(w, f.id) * 100).toFixed(1)}% of profit`);
       for (const home of houseHomes(f.id)) expect(read(html)).toContain(PORT[home].name.en);

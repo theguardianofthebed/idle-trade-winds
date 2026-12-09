@@ -23,5 +23,5 @@ export { tradeOutlook } from './merchants';
 export type { Outlook } from './merchants';
 export {
   FLAG, FLAG_HOUSES, houseHomes, flagHouse, hasFlag, sailsUnder, knownAs, flagShips, flagShare, flagWait, canJoin, joinHouse, canFound, foundFleet,
-  nameFleet, fleetName, duesOf, standingOf,
+  nameFleet, fleetName, duesOf, standingOf, flagCount, fleetDues,
 } from './flag';

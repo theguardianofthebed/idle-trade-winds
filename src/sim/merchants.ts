@@ -7,7 +7,7 @@ import { settleDebts } from './crew';
 import { IDLE_HOURS, ownStandingOrders } from './fleet';
 import { buyCost, priceFor, sellValue, targetStock } from './economy';
 import { portPath, portPathWaters, seaPath, pathLength } from './nav';
-import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, noteEdgeGain, noteFlagGain, plainDuesOf, standingOf } from './flag';
+import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, kinPrice, noteEdgeGain, noteFlagGain, plainDuesOf, standingOf } from './flag';
 import { PATRON, notePatronGain, patronStep } from './patron';
 import { shiftRelation } from './relations';
 import { clamp, dist, gauss, lerp, rand, range } from './rng';
@@ -321,6 +321,7 @@ export function merchantPlan(w: World, s: Ship) {
     if (duty) reasons.push({ key: 'why.duty', params: { port: d.id }, weight: 0.5 });
     if (homeTie > 1.2) reasons.push({ key: 'why.homeTie', params: { port: d.id }, weight: 0.4 });
     if (key === 'opt.trade' && patronStep(w.ports[d.id], s.factionId) >= 1) reasons.push({ key: 'why.patron', params: { port: d.id }, weight: 0.3 });
+    else if (key === 'opt.trade' && kinHarbour(w, s, d.id)) reasons.push({ key: 'why.kin', params: { port: d.id }, weight: 0.25 });
     if (key === 'opt.trade' && tr.greed > 0.7 && days > 2.4) reasons.push({ key: 'why.longHaul', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     else if (key === 'opt.trade' && tr.greed < 0.3 && days < 1.4) reasons.push({ key: 'why.quickTurn', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     if (s.insightUntil > w.t) reasons.push({ key: 'why.insight', weight: 0.6 });
@@ -538,9 +539,10 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   }
   s.cargo = {};
   // (what the patronage came to on this call: the patron's price, and the dues that were not asked)
-  if (dearer) noteEdgeGain(w, port, s, (revenue * dearer) / (1 + dearer));
-  if (patron >= 1) notePatronGain(port, s.factionId, (revenue / (1 + dearer)) * plainDuesOf(w, port, s));
-  // (and what the flag it flies came to: the dues its own name would have been asked, and was not)
+  //  — unless the better price was kin's: that goes into the flag's ledger, with the dues the ship's own name would have been asked
+  const byKin = kinPrice(w, port, s);
+  if (patron >= 1) notePatronGain(port, s.factionId, (byKin ? 0 : (revenue * dearer) / (1 + dearer)) + (revenue / (1 + dearer)) * plainDuesOf(w, port, s));
+  if (byKin) noteFlagGain(w, s, (revenue * dearer) / (1 + dearer));
   noteFlagGain(w, s, duesSpared(w, port, s, revenue));
   const tax = revenue * tariff;
   revenue -= tax;
@@ -631,7 +633,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   // --- repairs, hands, guards
   let rest = range(w, 3, 6.5);
   if (s.hull < 82 && s.gold > 60) {
-    // (a patron's ships are mended at half the price and in half the time; so are a house's, and those under its flag, at home)
+    // (a patron's ships are mended at half the price and in half the time; so are the player's under a house's flag, at the house's home harbours)
     const kin = patron < 1 && kinHarbour(w, s, portId);
     const easy = patron >= 1 ? PATRON.repair : kin ? FLAG.repair : 1;
     const pts = Math.min(100 - s.hull, Math.floor((s.gold - 40) / (2.2 * easy)));

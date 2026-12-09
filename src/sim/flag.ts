@@ -53,7 +53,8 @@ export const FLAG = {
 export const FLAG_HOUSES: FactionDef[] = HOUSES.filter((f) => f.kind === 'merchant');
 const isHouse = (id: string) => FLAG_HOUSES.some((f) => f.id === id);
 
-/** the harbours a house calls home */
+/** the harbours a house calls home: those that count it their own house (PortDef.homeFaction) — not every harbour
+ *  one of its crews happens to be based in */
 export function houseHomes(house: string): string[] {
   return PORTS.filter((p) => p.homeFaction === house).map((p) => p.id);
 }
@@ -86,11 +87,15 @@ export function flagShips(w: World, house: string): number {
   return w.ships.filter((s) => s.alive && s.factionId === house).length + (flagHouse(w) === house ? afloat(w) : 0);
 }
 
+/** the ships the share is reckoned on: those under the flag — and, for a player not yet under it, the ships they
+ *  would bring (at least one), so that a flag is priced as it would be for them */
+export function flagCount(w: World, house: string): number {
+  return flagShips(w, house) + (flagHouse(w) === house ? 0 : Math.max(1, afloat(w)));
+}
+
 /** the share of a voyage's profit the house asks of a ship under its flag (as things stand: it grows with the flag) */
 export function flagShare(w: World, house: string): number {
-  // (a player not yet under this flag is told the share they would pay with the ships they have, and at least one)
-  const n = flagShips(w, house) + (flagHouse(w) === house ? 0 : Math.max(1, afloat(w)));
-  return clamp(FLAG.share.perShip * n, 0, FLAG.share.max);
+  return clamp(FLAG.share.perShip * flagCount(w, house), 0, FLAG.share.max);
 }
 
 // --- what the flag does for a ship (called from merchants.ts, pirates.ts, combat.ts) ----------------------
@@ -125,11 +130,24 @@ export function edgeOf(w: World, port: PortState, s: Ship): number {
   return Math.max(patronEdge(port, s.factionId), kinHarbour(w, s, port.id) ? FLAG.edge : 0);
 }
 
+/** is the better price this ship gets here kin's (the flag's doing), not a patron's? */
+export function kinPrice(w: World, port: PortState, s: Ship): boolean {
+  return kinHarbour(w, s, port.id) && FLAG.edge > patronEdge(port, s.factionId);
+}
+
 /** what that better price came to on a call: written in the harbour's book of its patron, or in the flag's ledger if it was kin's price */
 export function noteEdgeGain(w: World, port: PortState, s: Ship, gold: number) {
   if (gold <= 0) return;
-  if (kinHarbour(w, s, port.id) && FLAG.edge > patronEdge(port, s.factionId)) w.player.flag.gain += gold;
+  if (kinPrice(w, port, s)) w.player.flag.gain += gold;
   else notePatronGain(port, s.factionId, gold);
+}
+
+/** the dues a harbour asks of the player's fleet as things stand (for the harbour's panel: what its ships pay there) */
+export function fleetDues(w: World, port: PortState): number {
+  if (patronStep(port, OWN_FACTION) >= 1) return 0;
+  const mine = plainDues(port, OWN_FACTION);
+  const house = flagHouse(w);
+  return house ? Math.min(mine, plainDues(port, house)) : mine;
 }
 
 /** what the flag has spared this ship on a call (dues not asked, a cheaper repair): kept for the player's ledger */
@@ -188,8 +206,13 @@ export function joinHouse(w: World, house: string): boolean {
   return true;
 }
 
-/** a name the player typed: no control characters or markup, at most 24 characters */
-const cleanName = (name: string) => Array.from(name.replace(/[\u0000-\u001f<>]/g, '').trim()).slice(0, 24).join('').trim();
+/** a name the player typed: no control characters or markup, at most 24 characters. The name the fleet has always
+ *  had (in either language) is no name of the player's: it stays the fleet's own, told in the language of the day. */
+function cleanName(name: string): string {
+  const clean = Array.from(name.replace(/[\u0000-\u001f<>]/g, '').trim()).slice(0, 24).join('').trim();
+  const own = FACTION[OWN_FACTION].name;
+  return clean === own.en || clean === own.ko ? '' : clean;
+}
 
 export function canFound(w: World): { ok: boolean; why?: string } {
   const f = w.player.flag;

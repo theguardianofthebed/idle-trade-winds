@@ -326,7 +326,7 @@ function housesTab(w: World): string {
       const v = w.factions[a.id].relations[b.id] ?? 0;
       const lvl = relLevel(v);
       const note = w.factions[a.id].relationNotes.find((n) => n.other === b.id);
-      const tip = `${L(a.name)} ↔ ${L(b.name)}: ${t('rel.' + lvl)} (${Math.round(v)})` + (note ? ` — ${tx(note.key, note.params ?? {}).replace(/<[^>]+>/g, '')}` : '');
+      const tip = `${factionName(a.id)} ↔ ${factionName(b.id)}: ${t('rel.' + lvl)} (${Math.round(v)})` + (note ? ` — ${tx(note.key, note.params ?? {}).replace(/<[^>]+>/g, '')}` : '');
       rows += `<td class="rc rel${lvl}" title="${esc(tip)}">${Math.round(v)}</td>`;
     }
     rows += `</tr>`;

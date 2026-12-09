@@ -1,7 +1,7 @@
 // The flag over the player's ships in the interface: the houses to choose from, what the flag in use gives and
 // takes, and founding a fleet of one's own (the rules are in sim/flag.ts).
 import { FACTION, FACTIONS, OWN_FACTION } from '../sim/data';
-import { FLAG, FLAG_HOUSES, canFound, canJoin, flagHouse, flagShare, flagShips, flagWait, hasFlag, houseHomes } from '../sim/flag';
+import { FLAG, FLAG_HOUSES, canFound, canJoin, flagCount, flagHouse, flagShare, flagWait, hasFlag, houseHomes } from '../sim/flag';
 import { relation } from '../sim/relations';
 import type { World } from '../sim/types';
 import { L, ent, esc, factionName, fmt, t } from './i18n';
@@ -16,7 +16,7 @@ export interface FlagUi {
 }
 
 /** a share as a percent without trailing zeros (0.045 → "4.5") */
-const pct = (x: number) => String(+(x * 100).toFixed(1));
+const pct = (x: number) => String(+(x * 100).toFixed(2));
 const gold = (x: number) => `<b>${fmt(Math.round(x))}</b>`;
 /** a relation at which a band of pirates lets a house's ships pass (pirates.ts) */
 const PACT = 22;
@@ -40,7 +40,8 @@ export function flagChooserHtml(w: World): string {
     const on = now === f.id;
     const facts = [
       `<li><span>${t('flag.card.homes')}</span><b>${houseHomes(f.id).map((id) => ent('port', id)).join(', ')}</b></li>`,
-      `<li><span>${t('flag.card.ships')}</span><b>${t('flag.card.ships.n', { n: flagShips(w, f.id) })}</b></li>`,
+      // (the ships the share is reckoned on: with the player's own, as it would be under this flag)
+      `<li><span>${t(on ? 'flag.card.ships' : 'flag.card.ships.with')}</span><b>${t('flag.card.ships.n', { n: flagCount(w, f.id) })}</b></li>`,
       `<li><span>${t('flag.card.share')}</span><b>${t('flag.card.share.v', { pct: pct(flagShare(w, f.id)) })}</b></li>`,
     ].join('');
     const pact = pacts(w, f.id).map((band) => `<p class="note">${t('flag.card.pact', { band: esc(factionName(band)) })}</p>`).join('');
@@ -48,7 +49,7 @@ export function flagChooserHtml(w: World): string {
     const btn = on
       ? `<span class="flag-now">${t('flag.join.now')}</span>`
       : `<button class="deed" data-own="flag-join" data-house="${f.id}" ${can.ok ? '' : 'disabled'} title="${esc(tip)}"><span class="deed-name">${t('flag.join')}</span></button>`;
-    out += `<div class="flag-card${on ? ' on' : ''}" style="--fc:${f.color}"><div class="flag-head">${crestSvg(f.id, 40)}<div><b>${esc(factionName(f.id))}</b>${i === 0 ? `<em>${t('flag.card.small')}</em>` : ''}<small>“${esc(L(f.motto))}”</small></div></div><ul class="flag-facts">${facts}</ul>${pact}<div class="deeds">${btn}</div></div>`;
+    out += `<div class="flag-card${on ? ' on' : ''}" style="--fc:${f.color}"><div class="flag-head">${crestSvg(f.id, 40)}<div><b>${esc(factionName(f.id))}</b>${i === 0 && flagShare(w, f.id) < flagShare(w, houses[1].id) ? `<em>${t('flag.card.small')}</em>` : ''}<small>“${esc(L(f.motto))}”</small></div></div><ul class="flag-facts">${facts}</ul>${pact}<div class="deeds">${btn}</div></div>`;
   });
   out += `</div>`;
   if (wait > 0) out += `<p class="note">${t('flag.wait', { days: wait })}</p>`;
@@ -77,7 +78,7 @@ export function flagHtml(w: World, ui: FlagUi): string {
     out += `<li class="ok"><i>✓</i><span>${esc(t('flag.perk.name'))}</span></li>`;
     out += `<li class="ok"><i>✓</i><span>${t('flag.perk.kin', { ports: houseHomes(house).map((id) => ent('port', id)).join(', '), edge: pct(FLAG.edge), pct: pct(1 - FLAG.repair) })}</span></li>`;
     out += `<li class="ok"><i>✓</i><span>${esc(t('flag.perk.pact'))}</span></li>`;
-    out += `<li class="no"><i>−</i><span>${esc(t('flag.perk.share', { pct: pct(share), n: flagShips(w, house), per: pct(FLAG.share.perShip) }))}</span></li>`;
+    out += `<li class="no"><i>−</i><span>${esc(t('flag.perk.share', { pct: pct(share), n: flagCount(w, house), per: pct(FLAG.share.perShip) }))}</span></li>`;
     out += `</ul>`;
   } else {
     out += `<p class="flag-line" style="--fc:${FACTION[OWN_FACTION].color}">${crestSvg(OWN_FACTION, 30)}<span>${t('flag.now.own', { name: `<b>${esc(factionName(OWN_FACTION))}</b>` })}</span></p>`;

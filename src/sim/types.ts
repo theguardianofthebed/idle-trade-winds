@@ -649,7 +649,7 @@ export interface Flag {
   since: number;
   /** everything the ships have paid to houses as the house's share */
   dues: number;
-  /** what a house's name has saved the ships: harbour dues not asked, cheaper repairs */
+  /** what a house's flag has come to for the ships: harbour dues not asked, kin's price and cheaper repairs at its home harbours */
   gain: number;
 }
 

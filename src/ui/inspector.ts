@@ -12,7 +12,7 @@ import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, dayLabel, ent, esc, eventHtml, factionName, fmt, goodChip, t, tx } from './i18n';
 import { crestSvg, portEmblem, portraitSvg } from './portrait';
-import { flagHouse, knownAs } from '../sim/flag';
+import { fleetDues, flagHouse, knownAs } from '../sim/flag';
 import { flagKicker } from './flag';
 import { deedTipParams, keeperHtml, newFleetUi, ownBoonHtml, ownBuildHtml, ownCaptainHtml, ownOrdersHtml, portFleetHtml, shownFactions, type FleetUi } from './fleet';
 
@@ -370,7 +370,7 @@ function portInspector(w: World, id: string, ui: FleetUi): string {
 
   out += blk(t('port.inHarbour'), shipsBlk);
 
-  const standing = shownFactions(w).filter((f) => f.kind === 'merchant').map((f) => `<li><span>${ent('faction', f.id)}</span>${biMeter((port.standing[f.id] ?? 0) / 100)}<b>${Math.round(tariffFor(port, f.id) * 100)}%</b></li>`).join('');
+  const standing = shownFactions(w).filter((f) => f.kind === 'merchant').map((f) => `<li><span>${ent('faction', f.id)}</span>${biMeter((port.standing[f.id] ?? 0) / 100)}<b>${Math.round((f.player ? fleetDues(w, port) : tariffFor(port, f.id)) * 100)}%</b></li>`).join('');
   out += blk(t('port.standing'), `<ul class="kv">${standing}</ul>`);
   out += blk(t('port.events'), logHtml(w, port.log, 8));
   return out;
