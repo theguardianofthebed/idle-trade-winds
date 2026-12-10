@@ -174,7 +174,7 @@ describe('the flag over the player’s ships', () => {
       const port = w.ports.auremar;
       port.standing[OWN_FACTION] = port.standing.compact = 0;
       s.hull = 50;
-      s.gold = 2000;
+      s.gold = 1200; // (enough to mend it all, and too little for the call to leave a surplus that goes on to the purse)
       s.cargo = { spice: 30 };
       s.merchant!.trip = { from: 'saffron', to: 'auremar', startT: w.t - 30, expected: 100, spent: 100, goods: { spice: 30 }, incident: false };
       const before = s.gold;

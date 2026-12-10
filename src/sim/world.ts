@@ -72,7 +72,7 @@ export function makeTraits(w: World, bias: Partial<Traits>): Traits {
 
 const TITLES: Record<ShipKind, LText[]> = {
   merchant: [
-    { en: 'Master', ko: '선주' }, { en: 'Captain', ko: '선장' }, { en: 'Factor', ko: '상무' }, { en: 'Skipper', ko: '키잡이' },
+    { en: 'Master', ko: '선주' }, { en: 'Captain', ko: '선장' }, { en: 'Factor', ko: '행수' }, { en: 'Skipper', ko: '키잡이' },
   ],
   pirate: [{ en: 'Captain', ko: '두목' }, { en: 'Reaver', ko: '약탈자' }],
   warden: [{ en: 'Warden-Captain', ko: '수호대장' }],

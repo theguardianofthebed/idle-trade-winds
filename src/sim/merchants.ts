@@ -531,11 +531,16 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     revenue += val;
     units += q;
     if (val > topVal) { topVal = val; topGood = g; }
-    const prev = port.lastSale?.[g];
-    if (prev && prev.f !== s.factionId && w.t - prev.t < 20 && FACTION[prev.f]?.kind === 'merchant' && rand(w) < 0.5) {
-      shiftRelation(w, s.factionId, prev.f, -1.5, 'rel.undercut', { port: portId, good: g });
+    // (the player's ships stand outside the houses' quarrels over price: they neither undercut nor are undercut,
+    //  and leave no mark for the next seller — else a fleet of five is at feud with every house within a year
+    //  through no choice of its owner, and a sea of many players' ships would turn every house against them)
+    if (!s.own) {
+      const prev = port.lastSale?.[g];
+      if (prev && prev.f !== s.factionId && w.t - prev.t < 20 && FACTION[prev.f]?.kind === 'merchant' && rand(w) < 0.5) {
+        shiftRelation(w, s.factionId, prev.f, -1.5, 'rel.undercut', { port: portId, good: g });
+      }
+      (port.lastSale ||= {})[g] = { f: s.factionId, t: w.t };
     }
-    (port.lastSale ||= {})[g] = { f: s.factionId, t: w.t };
   }
   s.cargo = {};
   // (what the patronage came to on this call: the patron's price, and the dues that were not asked)
@@ -656,8 +661,10 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
       emit(w, { type: 'ev.hireGuards', tag: 'crew', weight: 1, ships: [s.id], portId, pos: def.dock, data: {} });
     }
   }
-  if (s.gold > 3200 && portId === s.homePortId && port.works < 5) {
+  if (s.gold > 3200 && portId === s.homePortId && port.works < 5 && !s.own) {
     // a rich captain gives back: endowing the home harbour is how wealth re-enters the towns
+    // (not a captain of the player's: their surplus is the purse's, and what a harbour is given is for the player
+    //  to choose — patronage, fleet.ts)
     s.gold -= 1600;
     port.works = Math.min(5, port.works + 0.25);
     port.prosperity = clamp(port.prosperity + 0.05, 0, 1);
