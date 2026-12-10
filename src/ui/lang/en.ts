@@ -114,7 +114,7 @@ export const en: Record<string, string> = {
   // --- intro
   'intro.line1': 'Somewhere past the edge of the old charts lies the Lantern Reach — twelve harbours, a scatter of islands, and a sea that hums with small winds.',
   'intro.line2': 'Merchants, pirates and wardens live their own lives here. They weigh their chances, remember their bruises and change their minds.',
-  'intro.line3': 'You are the Keeper of the Little Winds. Watch. Listen. And now and then, lean on the world — gently.',
+  'intro.line3': 'You are the Keeper of the Little Winds. Launch a ship of your own on this sea; look in now and then to set its course and lend it your Favour. Leave it be, and it trades and grows on its own.',
   'intro.begin': 'Open the chronicle',
   'intro.continue': 'Continue the chronicle — Day {n}',
   'intro.fresh': 'Begin a new world',
