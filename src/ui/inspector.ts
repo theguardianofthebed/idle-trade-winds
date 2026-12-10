@@ -168,7 +168,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   </div>
   <div class="bar-row"><span>${t('insp.hull')}</span>${meter(s.hull / 100, s.hull < 40 ? 'bad' : s.hull < 70 ? 'warn' : 'good')}<b>${Math.round(s.hull)}%</b></div>
   <div class="bar-row"><span>${t('insp.morale')}</span>${meter(s.morale, s.morale < 0.3 ? 'bad' : s.morale < 0.5 ? 'warn' : 'good')}<b>${Math.round(s.morale * 100)}%</b></div>`;
-  if (s.debt > 0) status += `<div class="bar-row"><span>${t('insp.debt')}</span><b class="neg">${fmt(s.debt)}</b></div>`;
+  if (s.debt > 0) status += `<div class="bar-row"><span>${t(s.own ? 'insp.debt.own' : 'insp.debt')}</span><b class="neg">${fmt(s.debt)}</b></div>`;
   if (s.own) status += ownBuildHtml(s);
   if (s.kind !== 'warden') status += `<h5>${t('insp.cargo')}</h5>${cargoHtml(s)}`;
   if (s.stats.worth.length > 2) status += `<h5>${t('insp.worth')}</h5><div class="spark-row">${spark(s.stats.worth, 250, 36, f.color)}<b>${fmt(netWorth(w, s))}</b></div>`;

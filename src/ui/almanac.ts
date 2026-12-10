@@ -9,7 +9,7 @@ import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, clock, dayLabel, ent, esc, eventHtml, factionName, fmt, t, tx } from './i18n';
 import { dangerLevel, findEvent, portStatusChips, rankLabel, relLevel } from './inspector';
-import { shownFactions } from './fleet';
+import { liveDecision, shownFactions } from './fleet';
 import { ownKicker } from './flag';
 import { crestSvg } from './portrait';
 
@@ -22,7 +22,8 @@ export interface ChronFilter {
   notable: boolean;
 }
 
-const doing = (s: Ship) => tx(s.decision?.key ?? 'goal.none', s.decision?.params ?? {});
+// (a ship of the player's counts its hours as of now, as its own panel does: fleet.ts)
+const doing = (w: World, s: Ship) => { const d = s.own ? liveDecision(w, s) : s.decision; return tx(d?.key ?? 'goal.none', d?.params ?? {}); };
 const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 
 // --- the chart ---------------------------------------------------------------
@@ -280,11 +281,11 @@ function crewsTab(w: World): string {
   const alive = w.ships.filter((s) => s.alive);
   const nameCell = (s: Ship) => `<td>${ent('ship', s.id)}<small class="cap">${esc(L(s.captain.name))}</small></td><td>${ent('faction', s.factionId)}</td>`;
   const mer = alive.filter((s) => s.kind === 'merchant').sort((a, b) => netWorth(w, b) - netWorth(w, a));
-  let out = `<section class="card"><h3>${t('alm.merchants')} <em>${mer.length}</em></h3><table class="tbl"><thead><tr><th>#</th><th>${t('alm.col.ship')}</th><th>${t('alm.col.house')}</th><th class="num">${t('alm.col.worth')}</th><th>${t('alm.col.trend')}</th><th class="num">${t('alm.col.profit')}</th><th class="num">${t('alm.col.trips')}</th><th>${t('alm.col.doing')}</th></tr></thead><tbody>${mer.map((s, i) => `<tr><td class="rank">${i + 1}</td>${nameCell(s)}<td class="num"><b>${fmt(netWorth(w, s))}</b></td><td>${spark(s.stats.worth.length > 1 ? s.stats.worth : [0, 0], 70, 18, FACTION[s.factionId].color, false)}</td><td class="num ${s.stats.profit >= 0 ? 'pos' : 'neg'}">${fmt(s.stats.profit)}</td><td class="num">${s.stats.trips}</td><td class="doing">${doing(s)}</td></tr>`).join('')}</tbody></table></section>`;
+  let out = `<section class="card"><h3>${t('alm.merchants')} <em>${mer.length}</em></h3><table class="tbl"><thead><tr><th>#</th><th>${t('alm.col.ship')}</th><th>${t('alm.col.house')}</th><th class="num">${t('alm.col.worth')}</th><th>${t('alm.col.trend')}</th><th class="num">${t('alm.col.profit')}</th><th class="num">${t('alm.col.trips')}</th><th>${t('alm.col.doing')}</th></tr></thead><tbody>${mer.map((s, i) => `<tr><td class="rank">${i + 1}</td>${nameCell(s)}<td class="num"><b>${fmt(netWorth(w, s))}</b></td><td>${spark(s.stats.worth.length > 1 ? s.stats.worth : [0, 0], 70, 18, FACTION[s.factionId].color, false)}</td><td class="num ${s.stats.profit >= 0 ? 'pos' : 'neg'}">${fmt(s.stats.profit)}</td><td class="num">${s.stats.trips}</td><td class="doing">${doing(w, s)}</td></tr>`).join('')}</tbody></table></section>`;
   const pir = alive.filter((s) => s.kind === 'pirate').sort((a, b) => b.stats.loot - a.stats.loot);
-  out += `<div class="two"><section class="card"><h3>${t('alm.pirates')} <em>${pir.length}</em></h3><table class="tbl"><thead><tr><th>${t('alm.col.ship')}</th><th>${t('alm.col.house')}</th><th class="num">${t('alm.col.loot')}</th><th class="num">${t('alm.col.raids')}</th><th>${t('alm.col.doing')}</th></tr></thead><tbody>${pir.map((s) => `<tr>${nameCell(s)}<td class="num neg">${fmt(s.stats.loot)}</td><td class="num">${s.stats.raidsWon}</td><td class="doing">${doing(s)}</td></tr>`).join('')}</tbody></table></section>`;
+  out += `<div class="two"><section class="card"><h3>${t('alm.pirates')} <em>${pir.length}</em></h3><table class="tbl"><thead><tr><th>${t('alm.col.ship')}</th><th>${t('alm.col.house')}</th><th class="num">${t('alm.col.loot')}</th><th class="num">${t('alm.col.raids')}</th><th>${t('alm.col.doing')}</th></tr></thead><tbody>${pir.map((s) => `<tr>${nameCell(s)}<td class="num neg">${fmt(s.stats.loot)}</td><td class="num">${s.stats.raidsWon}</td><td class="doing">${doing(w, s)}</td></tr>`).join('')}</tbody></table></section>`;
   const war = alive.filter((s) => s.kind === 'warden').sort((a, b) => b.stats.captures - a.stats.captures);
-  out += `<section class="card"><h3>${t('alm.wardens')} <em>${war.length}</em></h3><table class="tbl"><thead><tr><th>${t('alm.col.ship')}</th><th class="num">${t('alm.col.captures')}</th><th>${t('alm.col.doing')}</th></tr></thead><tbody>${war.map((s) => `<tr><td>${ent('ship', s.id)}<small class="cap">${esc(L(s.captain.name))}</small></td><td class="num">${s.stats.captures}</td><td class="doing">${doing(s)}</td></tr>`).join('')}</tbody></table>`;
+  out += `<section class="card"><h3>${t('alm.wardens')} <em>${war.length}</em></h3><table class="tbl"><thead><tr><th>${t('alm.col.ship')}</th><th class="num">${t('alm.col.captures')}</th><th>${t('alm.col.doing')}</th></tr></thead><tbody>${war.map((s) => `<tr><td>${ent('ship', s.id)}<small class="cap">${esc(L(s.captain.name))}</small></td><td class="num">${s.stats.captures}</td><td class="doing">${doing(w, s)}</td></tr>`).join('')}</tbody></table>`;
   const gone = w.graveyard.slice(0, 10); // newest first
   out += `<h3 class="sub">${t('alm.graveyard')}</h3>` + (gone.length ? `<ul class="grave">${gone.map((g) => `<li><span class="k-${g.kind}">${esc(L(g.name))}</span><small>${esc(L(g.captain))} · ${t('alm.fate.' + g.fate)} · ${t('ui.day', { n: g.day + 1 })}</small></li>`).join('')}</ul>` : `<p class="muted">${t('ui.none')}</p>`);
   out += `</section></div>`;

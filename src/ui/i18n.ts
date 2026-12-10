@@ -134,15 +134,15 @@ export const waterName = (id: string) => (WATER[id] ? L(WATER[id].name) : id);
  * A house's name. The player's own fleet goes by the name they gave it, if they gave it one (sim/flag.ts) — and
  * until it is founded it is no fleet and has no name: it is "my ships".
  */
-export const factionName = (id: string) =>
-  id === OWN_FACTION && world ? (ownFounded(world) ? fleetName(world) || L(FACTION[id].name) : text('own.group')) : FACTION[id] ? L(FACTION[id].name) : id;
+export const factionName = (id: string, inSentence = false) =>
+  id === OWN_FACTION && world ? (ownFounded(world) ? fleetName(world) || L(FACTION[id].name) : text(inSentence ? 'own.group.in' : 'own.group')) : FACTION[id] ? L(FACTION[id].name) : id;
 export const goodName = (id: string) => (GOOD[id as GoodId] ? L(GOOD[id as GoodId].name) : id);
 
 export type EntKind = 'ship' | 'port' | 'water' | 'faction';
 /** a clickable name */
-export function ent(kind: EntKind, id: string, label?: string): string {
+export function ent(kind: EntKind, id: string, label?: string, inSentence = false): string {
   if (!id) return '';
-  const name = label ?? (kind === 'ship' ? shipName(id) : kind === 'port' ? portName(id) : kind === 'water' ? waterName(id) : factionName(id));
+  const name = label ?? (kind === 'ship' ? shipName(id) : kind === 'port' ? portName(id) : kind === 'water' ? waterName(id) : factionName(id, inSentence));
   let cls = `ent ent-${kind}`;
   let style = '';
   if (kind === 'ship') {
@@ -175,7 +175,8 @@ export function tx(key: string, given: Record<string, string | number> = {}): st
     const v = params[k];
     if (v == null || v === '') return k === 'good' ? '—' : '';
     if (k === 'good') return goodChip(String(v));
-    if (ENT_PARAMS[k] && typeof v === 'string') return ent(ENT_PARAMS[k], v);
+    // (inside a sentence the player's ships, not yet a fleet, are "your ships" — the narrator speaks to the player)
+    if (ENT_PARAMS[k] && typeof v === 'string') return ent(ENT_PARAMS[k], v, undefined, true);
     if (typeof v === 'number') return fmt(v);
     return esc(String(v));
   });
@@ -205,11 +206,11 @@ export function eventHtml(ev: ChronicleEvent): string {
     const sm = /^s(\d)$/.exec(k);
     if (sm) return ev.ships?.[+sm[1]] ? ent('ship', ev.ships[+sm[1]]) : '';
     const fm = /^f(\d)$/.exec(k);
-    if (fm) return ev.factions?.[+fm[1]] ? ent('faction', ev.factions[+fm[1]]) : '';
+    if (fm) return ev.factions?.[+fm[1]] ? ent('faction', ev.factions[+fm[1]], undefined, true) : '';
     const v = p[k];
     if (v == null || v === '') return k === 'good' ? (lang === 'ko' ? '화물' : 'cargo') : '';
     if (k === 'good') return goodChip(String(v));
-    if (ENT_PARAMS[k] && typeof v === 'string') return ent(ENT_PARAMS[k], v);
+    if (ENT_PARAMS[k] && typeof v === 'string') return ent(ENT_PARAMS[k], v, undefined, true);
     // a harbour's rank is stored as a number and spoken as a word
     if (k === 'rank' && typeof v === 'number') return esc(DICT[lang]['rank.' + v] ?? DICT.en['rank.' + v] ?? String(v));
     // …and so is a step of patronage

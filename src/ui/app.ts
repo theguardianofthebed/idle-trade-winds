@@ -17,7 +17,7 @@ import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, helpLines, liveDecisi
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
 import { ICON } from './icons';
-import { L, bindWorld, clock, ent, esc, eventHtml, factionName, fmt, getLang, setLang, t, tx, type Lang } from './i18n';
+import { L, bindWorld, clock, ent, esc, eventHtml, factionName, fmt, getLang, ownFounded, setLang, t, tx, type Lang } from './i18n';
 import { dangerLevel, findEvent, inspectorHtml, portStatusChips } from './inspector';
 import { Sound, type Sky } from './audio';
 import { parseSeed, type SlotMeta } from '../saves';
@@ -1244,7 +1244,9 @@ export class App {
     // (while the opening page is up the news waits: it is told when the player is looking at the sea)
     if (before === false && can && this.introOpen) return;
     this.foundSeen = { w, can };
-    if (before !== false || !can) return;
+    // (told once, to a player who has never raised colours of their own: whoever has founded a fleet before and
+    //  sails under a house again knows the way back, and need not be told at the end of every wait)
+    if (before !== false || !can || ownFounded(w)) return;
     this.toast(t('flag.found.ready', { dock: t('own.dock.title'), flag: t('flag.title'), found: t('flag.found') }), 'good', 9000);
     if (SPEEDS[this.speedIdx] < 24) this.sound.chime('player', 3);
   }

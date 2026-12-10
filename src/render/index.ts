@@ -6,6 +6,7 @@
 import { ResGovernor } from './governor';
 import * as THREE from 'three';
 import { FACTION, PORT, PORTS, WATER, waterAt } from '../sim/data';
+import { awaitsWord } from '../sim/fleet';
 import type { Selection, Ship, Vec2, World } from '../sim/types';
 import { CameraRig } from './camera';
 import { U, createEnv, updateEnv, type Env } from './env';
@@ -421,7 +422,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
         if (!s.alive || !s.own) continue;
         const pose = ships.pose(s.id);
         if (!pose) continue;
-        const alert = !s.own.auto && s.state === 'docked' && !s.own.order;
+        const alert = awaitsWord(s);
         const beat = 0.5 + 0.5 * Math.sin(env.time * 2.4 + i * 2.1);
         decals.add(pose.x, 1.1, pose.z, pose.r * 1.3 + 2.6 * zoomK + beat * 1.2, alert ? MINE_ALERT : MINE, 0.5 + 0.25 * beat, DECAL_RING, 0.08, 0, 1.2);
         const chosen = !!selection && selection.kind === 'ship' && selection.id === s.id;

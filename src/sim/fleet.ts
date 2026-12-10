@@ -105,6 +105,16 @@ export function inTheRed(w: World, s: Ship): boolean {
   return netWorth(w, s) + s.debt < 0;
 }
 
+/**
+ * Is this ship of the player's waiting in harbour for their word? The one place that says so — the dock's line,
+ * the notice, the ship's panel and the ring on the chart all ask here. A ship told to wait counts as waiting from
+ * the moment it is in harbour, also while it is still unloading (`waitT` 0: the captain has not yet looked for
+ * word), and stops counting once the captain has given up waiting and is choosing for himself (`waitT` below 0).
+ */
+export function awaitsWord(s: Ship): boolean {
+  return !!s.own && s.alive && !s.own.auto && s.state === 'docked' && !s.own.order && s.own.waitT >= 0;
+}
+
 export function ownShips(w: World): Ship[] {
   return w.ships.filter((s) => s.alive && !!s.own);
 }

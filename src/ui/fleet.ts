@@ -2,7 +2,7 @@
 // orders block in a ship's panel, and the fleet lines in harbour and house panels.
 import { BOON, FAVOR_DAILY, blessed, informed } from '../sim/boon';
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
-import { AWAIT_HOURS, DIALS, HULL_PRICE, IDLE_HOURS, OWN_FLOAT, OWN_MAX, RULE_IDS, STRATEGY_IDS, canLaunch, canOrderSail, canSponsor, cheapestHull, inTheRed, launchCost, ownShips, purse, sponsorCost, type Pay } from '../sim/fleet';
+import { AWAIT_HOURS, awaitsWord, DIALS, HULL_PRICE, IDLE_HOURS, OWN_FLOAT, OWN_MAX, RULE_IDS, STRATEGY_IDS, canLaunch, canOrderSail, canSponsor, cheapestHull, inTheRed, launchCost, ownShips, purse, sponsorCost, type Pay } from '../sim/fleet';
 import { tradeOutlook, type Outlook } from '../sim/merchants';
 import { FLAG, flagHouse, fleetDues, hasFlag } from '../sim/flag';
 import { netWorth } from '../sim/world';
@@ -111,13 +111,8 @@ export function shownFactions(w: World): FactionDef[] {
 }
 
 const isMine = (s: Ship) => !!s.own && s.alive;
-/**
- * Waiting in harbour for the player's word. The one place that says so: the dock's line, the notice, the order line
- * in the ship's panel and its alert all ask here. A ship told to wait counts as waiting from the moment it is in
- * harbour — also while it is still unloading (`waitT` 0: the captain has not yet looked for word) — and stops
- * counting once the captain has given up waiting and is choosing for himself (`waitT` below 0: fleet.ts).
- */
-export const awaiting = (s: Ship) => isMine(s) && !s.own!.auto && s.state === 'docked' && !s.own!.order && s.own!.waitT >= 0;
+/** waiting in harbour for the player's word (the rule is the simulation's, so that the chart's ring asks there too: sim/fleet.ts) */
+export const awaiting = awaitsWord;
 
 /** hours until a waiting ship's captain chooses for himself (as fleet.ts reckons it; the wait begins when the unloading is done) */
 export function awaitHours(w: World, s: Ship): number {
