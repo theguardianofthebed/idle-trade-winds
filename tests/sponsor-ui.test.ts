@@ -1,13 +1,15 @@
 // Patronage in the interface: the block in a harbour's panel, the list on the fleet page, and the sentences.
 import { afterEach, describe, expect, it } from 'vitest';
-import { OWN_FACTION, PORT } from '../src/sim/data';
+import { FACTION, OWN_FACTION, PORT } from '../src/sim/data';
 import { emit } from '../src/sim/chronicle';
 import { canSponsor, dailyPatronage, setPledge, sponsor, sponsorCost } from '../src/sim/fleet';
 import { PATRON, PATRON_STEPS, daysToFade, giftSize, notePatronGain, patronGain, patronGifts, patronGiven, patronPledge, patronPoints, patronStep } from '../src/sim/patron';
 import { createWorld } from '../src/sim/world';
 import type { World } from '../src/sim/types';
 import { keeperHtml, newFleetUi, portFleetHtml } from '../src/ui/fleet';
-import { eventHtml, setLang, tx } from '../src/ui/i18n';
+import { bindWorld, eventHtml, setLang, tx } from '../src/ui/i18n';
+import { FLAG, fleetDues, houseHomes, joinHouse } from '../src/sim/flag';
+import { tariffFor } from '../src/sim/economy';
 import { inspectorHtml } from '../src/ui/inspector';
 import { en } from '../src/ui/lang/en';
 import { ko } from '../src/ui/lang/ko';
@@ -353,5 +355,77 @@ const rows = [...page.matchAll(/<li class="(ok|no)"><a class="ent ent-port" data
       for (const k of ['own.endow', 'own.endow.tip', 'own.endowed.toast']) expect(k in dict, k).toBe(false);
     }
     expect(PATRON_STEPS).toBe(3); // (a fourth step would need a name)
+  });
+
+  it('at a home of the flag’s house the block says what the flag gives already, and what a gift would really add', () => {
+    for (const [lang, dict] of [['ko', ko], ['en', en]] as const) {
+      setLang(lang);
+      const w = afloat();
+      bindWorld(w);
+      expect(joinHouse(w, 'lowwater')).toBe(true);
+      const home = houseHomes('lowwater')[0];
+      const port = w.ports[home];
+      fill(w);
+      const rows = (id: string) => [...(/<ul class="checks perks">([^]*?)<\/ul>/.exec(portFleetHtml(w, id, ui))?.[1] ?? '').matchAll(/<li class="(\w+)"><i>(.)<\/i><span>([^<]*)<\/span>/g)].map((m) => ({ cls: m[1], mark: m[2], text: m[3] }));
+      // (the flag's repair is as good as a patron's, and a patron's price better than kin's: what the lines below rest on)
+      expect(FLAG.repair).toBeLessThanOrEqual(PATRON.repair);
+      expect(PATRON.edge[2]).toBeGreaterThan(FLAG.edge);
+      // the harbour asks dues of the house's ships just now: the first step would add that, and only that
+      port.standing.lowwater = port.standing[OWN_FACTION] = 0;
+      const dues = Math.round(fleetDues(w, port) * 100);
+      expect(dues).toBeGreaterThan(0);
+      let got = rows(home);
+      expect(got).toHaveLength(PATRON_STEPS);
+      expect(got[0]).toEqual({ cls: 'no', mark: '·', text: dict['own.patron.perk.1.kin'].replace('{dues}', String(dues)) });
+      expect(got[0].text).not.toBe(dict['own.patron.perk.1'].replace('{pct}', pct(1 - PATRON.repair)));
+      // a patron's price takes the place of kin's — it is not added to it
+      expect(got[1].text).toBe(dict['own.patron.perk.2.kin'].replace(/\{pct\}/g, pct(PATRON.edge[2])).replace('{kin}', pct(FLAG.edge)));
+      expect(got[2].text).toBe(dict['own.patron.perk.more.kin'].replace(/\{pct\}/g, pct(PATRON.edge[3])).replace('{kin}', pct(FLAG.edge)));
+      const block = portFleetHtml(w, home, ui);
+      expect(read(block)).toContain(read(dict['own.patron.kin']).replace('{house}', FACTION.lowwater.name[lang]));
+      expect(read(block)).not.toMatch(raw);
+      // the house is welcome enough to be asked nothing: then the flag covers the whole first step, and the row is ticked in the flag's colour
+      port.standing.lowwater = 100;
+      expect(fleetDues(w, port)).toBe(0);
+      got = rows(home);
+      expect(got[0]).toEqual({ cls: 'kin', mark: '✓', text: dict['own.patron.perk.1.kin.free'] });
+      // a patron in earnest: the step is had, and told as any patron's
+      sponsorTo(w, home, 1);
+      got = rows(home);
+      expect(got[0]).toEqual({ cls: 'ok', mark: '✓', text: dict['own.patron.perk.1'].replace('{pct}', pct(1 - PATRON.repair)) });
+      expect(got[1].text).toBe(dict['own.patron.perk.2.kin'].replace(/\{pct\}/g, pct(PATRON.edge[2])).replace('{kin}', pct(FLAG.edge)));
+      sponsorTo(w, home, 2);
+      expect(rows(home)[1]).toEqual({ cls: 'ok', mark: '✓', text: dict['own.patron.perk.2'].replace(/\{pct\}/g, pct(PATRON.edge[2])) });
+      // a harbour that is no home of the flag's house: the lines are the plain ones, and nothing is said of the flag
+      const away = portFleetHtml(w, 'tidewick', ui);
+      expect(away).not.toContain('patron-kin');
+      expect(rows('tidewick').map((r) => r.text)).toEqual([
+        dict['own.patron.perk.1'].replace('{pct}', pct(1 - PATRON.repair)),
+        dict['own.patron.perk.2'].replace(/\{pct\}/g, pct(PATRON.edge[2])),
+        dict['own.patron.perk.more'].replace(/\{pct\}/g, pct(PATRON.edge[3])),
+      ]);
+    }
+  });
+
+  it('harbour dues go by one name, and the figure beside each house is said to be the dues its ships pay', () => {
+    // one word for one thing: no "tariff" beside "harbour dues"
+    for (const [k, v] of Object.entries(ko)) expect(v, k).not.toContain('관세');
+    for (const [k, v] of Object.entries(en)) expect(v, k).not.toMatch(/tariff/i);
+    for (const [lang, dict] of [['ko', ko], ['en', en]] as const) {
+      setLang(lang);
+      const w = afloat();
+      bindWorld(w);
+      const port = w.ports.tidewick;
+      const panel = inspectorHtml(w, { kind: 'port', id: 'tidewick' }, false, ui);
+      // the headline figure is the full rate; the list says what its two columns are, and how the dues come down from that rate
+      expect(panel).toContain(`<span>${dict['port.tariff']}</span><b>${Math.round(port.tariff * 100)}%</b>`);
+      expect(read(panel)).toContain(dict['port.standing']);
+      expect(panel).toContain(`<div class="kv-head"><span>${dict['port.welcome']}</span><b>${dict['port.dues']}</b></div>`);
+      expect(read(panel)).toContain(dict['port.standing.hint'].replace('{pct}', String(Math.round(port.tariff * 100))));
+      expect(panel).toMatch(new RegExp(`data-sel="faction:compact"[^]*?<b title="[^"]*">${Math.round(tariffFor(port, 'compact') * 100)}%</b>`));
+      // "in harbour now" heads the block once, not twice in a row
+      expect(panel.split(dict['port.inHarbour']).length - 1).toBe(1);
+      expect(read(panel)).not.toMatch(raw);
+    }
   });
 });

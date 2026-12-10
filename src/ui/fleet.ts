@@ -2,17 +2,34 @@
 // orders block in a ship's panel, and the fleet lines in harbour and house panels.
 import { BOON, FAVOR_DAILY, blessed, informed } from '../sim/boon';
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
-import { AWAIT_HOURS, DIALS, HULL_PRICE, IDLE_HOURS, OWN_MAX, RULE_IDS, STRATEGY_IDS, canLaunch, canOrderSail, canSponsor, cheapestHull, inTheRed, launchCost, ownShips, purse, sponsorCost, type Pay } from '../sim/fleet';
-import { tradeOutlook } from '../sim/merchants';
-import { hasFlag } from '../sim/flag';
+import { AWAIT_HOURS, DIALS, HULL_PRICE, IDLE_HOURS, OWN_FLOAT, OWN_MAX, RULE_IDS, STRATEGY_IDS, canLaunch, canOrderSail, canSponsor, cheapestHull, inTheRed, launchCost, ownShips, purse, sponsorCost, type Pay } from '../sim/fleet';
+import { tradeOutlook, type Outlook } from '../sim/merchants';
+import { FLAG, flagHouse, fleetDues, hasFlag } from '../sim/flag';
+import { netWorth } from '../sim/world';
 import { DEEDS, canDeed, type DeedId } from '../sim/player';
 import { PATRON, PATRON_STEPS, daysToFade, patronGain, patronGifts, patronGiven, patronPledge, patronPoints, patronStep } from '../sim/patron';
 import { BUILD_STATS, DESIGN_IDS, buildBars, buildVerdict, yardHull } from '../sim/yard';
-import type { DesignId, FactionDef, PortState, Ship, World } from '../sim/types';
+import type { Decision, DesignId, FactionDef, PortState, Ship, World } from '../sim/types';
 import { ICON, goodIcon } from './icons';
 import { L, ent, esc, fmt, portName, t } from './i18n';
 import { firstFlagHtml, flagHtml, type FlagUi } from './flag';
 import { portraitSvg } from './portrait';
+
+/** the lines of the menu's help, in the order they are shown: what one does in this game first, the keys last */
+export const HELP_KEYS = ['game', 'fleet', 'flag', 'purse', 'deeds', 'select', 'camera', 'time', 'overlays', 'almanac', 'keys'];
+/**
+ * The menu's help. It speaks of the game's buttons by the very names the buttons wear: the names are filled in from
+ * the keys the buttons themselves use, so the help cannot fall behind when a button is renamed.
+ */
+export function helpLines(): string[] {
+  const names: Record<string, string | number> = {
+    n: FLAG.foundShips, max: OWN_MAX,
+    launch: t('own.launch'), strategy: t('own.strategy'), pick: t('own.pick'), dest: t('own.dest'), dock: t('own.dock.title'), mine: t('ui.mine'),
+    flag: t('flag.title'), change: t('flag.choose.change'), found: t('flag.found'), sponsor: t('own.sponsor'), pledge: t('own.pledge'),
+    boon: t('own.boon'), whisper: t('deed.whisper'), bless: t('deed.bless'), deeds: t('insp.deeds'), relief: t('deed.relief'), fairwind: t('deed.fairwind'), ward: t('deed.ward'),
+  };
+  return HELP_KEYS.map((k) => t('help.' + k, names));
+}
 
 /** what the panel needs to know about the interface's own state */
 export interface FleetUi extends FlagUi {
@@ -33,10 +50,17 @@ export interface FleetUi extends FlagUi {
   facePage: number;
   /** the shipyard in a harbour's panel is unfolded */
   yard: boolean;
+  /**
+   * The list of harbours as it was first shown: whose list it is, and the harbours in the order they stood in.
+   * The list is kept in that order for as long as it stays open on that ship, so that a click lands on the row the
+   * player was looking at (the captain's reckoning shifts with every hour, and at speed the rows would trade places
+   * under the pointer). Forgotten when the list is closed or another panel is opened.
+   */
+  destOrder?: { ship: string; ports: string[] } | null;
 }
 
 /** a fresh state for the fleet's part of the interface */
-export const newFleetUi = (): FleetUi => ({ destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, faces: null, facePage: 0, yard: false, flags: false, founding: false });
+export const newFleetUi = (): FleetUi => ({ destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, faces: null, facePage: 0, yard: false, flags: false, founding: false, destOrder: null });
 
 /**
  * A hull as the player is allowed to see it: three bars and a line of words, never the figures.
@@ -87,8 +111,36 @@ export function shownFactions(w: World): FactionDef[] {
 }
 
 const isMine = (s: Ship) => !!s.own && s.alive;
-/** waiting in harbour for the player's word */
-export const awaiting = (s: Ship) => isMine(s) && !s.own!.auto && s.state === 'docked' && !s.own!.order;
+/**
+ * Waiting in harbour for the player's word. The one place that says so: the dock's line, the notice, the order line
+ * in the ship's panel and its alert all ask here. A ship told to wait counts as waiting from the moment it is in
+ * harbour — also while it is still unloading (`waitT` 0: the captain has not yet looked for word) — and stops
+ * counting once the captain has given up waiting and is choosing for himself (`waitT` below 0: fleet.ts).
+ */
+export const awaiting = (s: Ship) => isMine(s) && !s.own!.auto && s.state === 'docked' && !s.own!.order && s.own!.waitT >= 0;
+
+/** hours until a waiting ship's captain chooses for himself (as fleet.ts reckons it; the wait begins when the unloading is done) */
+export function awaitHours(w: World, s: Ship): number {
+  const o = s.own!;
+  const patience = Math.max(8, AWAIT_HOURS / (1 + 2 * o.unbidden));
+  const since = o.waitT > 0 ? o.waitT : Math.max(w.t, s.busyUntil);
+  return Math.max(1, Math.ceil(since + patience - w.t - 1e-6));
+}
+/** hours a ship told to stay still has to stay */
+const holdHours = (w: World, s: Ship) => Math.max(1, Math.ceil((s.own!.order?.until ?? 0) - w.t - 1e-6));
+
+/**
+ * What a ship is doing, with the hours counted as of now. The captain writes down "sails in 69 h" when he last
+ * thought about it, up to three hours ago; the order line above counts from the clock. Both must name the same
+ * moment, so the figure in the captain's line is brought up to date here.
+ */
+export function liveDecision(w: World, s: Ship): Decision | null {
+  const d = s.decision;
+  if (!d || !isMine(s) || s.state !== 'docked') return d;
+  if (d.key === 'goal.awaitOrders' && awaiting(s)) return { ...d, params: { ...d.params, hours: awaitHours(w, s) } };
+  if (d.key === 'goal.holdOrder' && s.own!.order?.kind === 'hold') return { ...d, params: { ...d.params, hours: holdHours(w, s) } };
+  return d;
+}
 
 function shipLine(s: Ship): string {
   const o = s.own!;
@@ -152,11 +204,10 @@ function orderNow(w: World, s: Ship): string {
   const o = s.own!;
   const ord = o.order;
   if (ord?.kind === 'sail') return t(s.state === 'docked' ? 'own.now.sailSoon' : 'own.now.sail', { port: portName(ord.port ?? '') });
-  if (ord?.kind === 'hold') return t('own.now.hold', { hours: Math.max(1, Math.ceil((ord.until ?? 0) - w.t)) });
-  if (!o.auto && s.state === 'docked') {
-    if (o.waitT > 0) return t('own.now.await', { hours: Math.max(1, Math.ceil(Math.max(8, AWAIT_HOURS / (1 + 2 * o.unbidden)) - (w.t - o.waitT))) });
-    return t('own.now.unbidden');
-  }
+  if (ord?.kind === 'hold') return t('own.now.hold', { hours: holdHours(w, s) });
+  if (awaiting(s)) return t('own.now.await', { hours: awaitHours(w, s) });
+  // (told to wait, in harbour, and not waiting: the captain has given up on word and is choosing this voyage himself)
+  if (!o.auto && s.state === 'docked') return t('own.now.unbidden');
   return t(o.auto ? 'own.now.auto' : 'own.now.manualSea');
 }
 
@@ -183,6 +234,24 @@ function strategyHtml(s: Ship, ui: FleetUi): string {
   return out;
 }
 
+/**
+ * The harbours a ship may be sent to, for the list in its panel: the captain's best first when the list is opened,
+ * and in that same order for as long as it stays open (see FleetUi.destOrder). A harbour that opens meanwhile is
+ * added at the end.
+ */
+export function destRows(w: World, s: Ship, ui: FleetUi): Outlook[] {
+  const look = tradeOutlook(w, s).filter((x) => canOrderSail(w, s.id, x.port).ok);
+  const kept = ui.destOrder?.ship === s.id ? ui.destOrder.ports : null;
+  if (kept) {
+    const at = (id: string) => { const i = kept.indexOf(id); return i < 0 ? kept.length : i; };
+    // (Array.sort is stable: harbours not in the kept order stay in the captain's order, after the others)
+    look.sort((a, b) => at(a.port) - at(b.port));
+  }
+  // (a harbour that could not be sailed to when the list was opened — the one the ship lay in — keeps its place if it comes back)
+  ui.destOrder = { ship: s.id, ports: kept ? [...kept, ...look.map((x) => x.port).filter((id) => !kept.includes(id))] : look.map((x) => x.port) };
+  return look;
+}
+
 /** the orders block at the top of one of the player's ships */
 export function ownOrdersHtml(w: World, s: Ship, ui: FleetUi): string {
   const o = s.own!;
@@ -193,9 +262,10 @@ export function ownOrdersHtml(w: World, s: Ship, ui: FleetUi): string {
   if (inTheRed(w, s)) out += `<p class="note own-red">${t('own.red')}</p>`;
   out += `<h5>${t('own.order')}</h5><p class="order-now${awaiting(s) ? ' alert' : ''}">${esc(orderNow(w, s))}${o.order ? ` <button class="link" data-own="cancel" data-ship="${s.id}">${t('own.cancel')}</button>` : ''}</p>`;
   const picking = ui.picking === s.id;
+  if (!ui.destOpen) ui.destOrder = null;
   out += `<div class="deeds"><button class="deed ${picking ? 'on' : ''}" data-own="pick" data-ship="${s.id}" title="${esc(t('own.pick.tip'))}">${ICON.target}<span class="deed-name">${t(picking ? 'own.pick.on' : 'own.pick')}</span></button><button class="deed ${ui.destOpen ? 'on' : ''}" data-own="dest" title="${esc(t('own.dest.tip'))}"><span class="deed-name">${t('own.dest')}</span><span class="caret">${ui.destOpen ? ICON.up : ICON.down}</span></button>${docked ? `<button class="deed" data-own="hold" data-ship="${s.id}" title="${esc(t('own.hold.tip'))}"><span class="deed-name">${t('own.hold')}</span></button>` : ''}</div>`;
   if (ui.destOpen) {
-    const look = tradeOutlook(w, s).filter((x) => canOrderSail(w, s.id, x.port).ok);
+    const look = destRows(w, s, ui);
     out += `<div class="seg own-load"><button data-own="load" data-v="1" class="${ui.load ? 'on' : ''}" title="${esc(t('own.load.tip'))}">${t('own.load')}</button><button data-own="load" data-v="0" class="${ui.load ? '' : 'on'}" title="${esc(t('own.noload.tip'))}">${t('own.noload')}</button></div>`;
     out += `<table class="outlook"><thead><tr><th>${t('own.col.port')}</th><th>${t('own.col.days')}</th><th>${t('own.col.profit')}</th><th>${t('own.col.risk')}</th></tr></thead><tbody>`;
     for (const x of look) {
@@ -215,6 +285,21 @@ export function ownOrdersHtml(w: World, s: Ship, ui: FleetUi): string {
   return out;
 }
 
+/** the gold the purse lacks for this design (0 when it can pay) */
+const shortOf = (w: World, design: DesignId) => Math.max(0, Math.ceil(launchCost(w, design).gold - purse(w)));
+
+/**
+ * What the player is asked before a ship is paid off: the price paid for the hull does not come back (only what the
+ * ship holds beyond its float: fleet.ts, retireOwn), and what a new ship in its place would cost as prices stand.
+ */
+export function retireAsk(w: World, s: Ship): string {
+  const back = Math.max(0, Math.round(netWorth(w, s)) - OWN_FLOAT);
+  // (the yard's price with this ship gone: the same reckoning as the yard's, on the fleet as it would be)
+  const after = { ...w, ships: w.ships.filter((x) => x.id !== s.id) } as World;
+  const last = ownShips(after).length === 0;
+  return t(last ? 'own.retire.confirm.last' : 'own.retire.confirm', { ship: L(s.name), back: fmt(back), gold: fmt(cheapestHull(after)), favor: launchCost(after).favor });
+}
+
 function launchBtn(w: World, portId: string, pay: Pay, design: DesignId): string {
   const can = canLaunch(w, portId, pay, design);
   const cost = launchCost(w, design);
@@ -224,15 +309,23 @@ function launchBtn(w: World, portId: string, pay: Pay, design: DesignId): string
 
 /** the shipyard of a harbour: the four hulls it would build now, each as bars and a line of words */
 function yardHtml(w: World, portId: string): string {
+  // which harbour this yard is in, and that a ship built here is at home here: said in words at the top (the panel
+  // is scrolled to the yard, and the harbour's name is then out of view)
+  const where = `<p class="yard-where">${ICON.ship}<span>${t('own.yard.where', { port: `<b>${esc(portName(portId))}</b>` })}</span></p>`;
   // (a new player chooses a flag before the first hull: sim/flag.ts)
-  if (!hasFlag(w)) return firstFlagHtml(w);
+  if (!hasFlag(w)) return where + firstFlagHtml(w);
   const afloat = ownShips(w).length;
-  let out = `<div class="yard">`;
+  // the purse the hulls are paid from, so that a greyed button explains itself
+  let out = `${where}<p class="yard-purse"><span>${t('own.purse')}</span><b class="${purse(w) < 0 ? 'neg' : ''}">${ICON.coin}${fmt(Math.round(purse(w)))}</b></p><div class="yard">`;
   for (const d of DESIGN_IDS) {
     const hull = yardHull(w, portId, d);
     // the first ship comes of Favour (the purse is still empty), and Favour launches the plain trader only
-    const pays = `${launchBtn(w, portId, 'gold', d)}${d === 'trader' && !afloat ? launchBtn(w, portId, 'favor', d) : ''}`;
-    out += `<div class="hull-card"><div class="hull-head"><b>${t('own.design.' + d)}</b><small>${t('own.design.' + d + '.tip')}</small></div>${buildHtml(hull)}<div class="deeds">${pays}</div></div>`;
+    const byFavor = d === 'trader' && !afloat;
+    const pays = `${launchBtn(w, portId, 'gold', d)}${byFavor ? launchBtn(w, portId, 'favor', d) : ''}`;
+    // a hull the purse cannot pay for says so in words, and by how much (money, not a figure of the ship)
+    const lacks = canLaunch(w, portId, 'gold', d).why === 'own.noGold' && !(byFavor && canLaunch(w, portId, 'favor', d).ok) ? shortOf(w, d) : 0;
+    const short = lacks > 0 ? `<p class="yard-short">${ICON.coin}${t('own.yard.short', { gold: fmt(lacks) })}</p>` : '';
+    out += `<div class="hull-card"><div class="hull-head"><b>${t('own.design.' + d)}</b><small>${t('own.design.' + d + '.tip')}</small></div>${buildHtml(hull)}<div class="deeds">${pays}</div>${short}</div>`;
   }
   out += `</div>`;
   if (afloat) out += `<p class="hint">${t('own.yard.dear', { n: afloat + 1, times: HULL_PRICE.step })}</p>`;
@@ -259,10 +352,24 @@ function patronBar(port: PortState): string {
   return `<div class="patron-bar" role="img" aria-label="${esc(t('own.patron.bar', { step: stepName(step), n: step, max: PATRON_STEPS }))}"><i style="width:${(got * 100).toFixed(1)}%"></i>${ticks}</div>`;
 }
 
-/** what each step of patronage grants the fleet's ships in the harbour (step 1 … PATRON_STEPS) */
-function perkLine(step: number): string {
-  if (step === 1) return t('own.patron.perk.1', { pct: pct(1 - PATRON.repair) });
-  return t(step === 2 ? 'own.patron.perk.2' : 'own.patron.perk.more', { pct: pct(PATRON.edge[step]) });
+/** is this harbour a home of the house whose flag the player's ships fly? (There the flag already gives much of what a patron is given.) */
+const kinPort = (w: World, portId: string) => !!flagHouse(w) && PORT[portId]?.homeFaction === flagHouse(w);
+
+/**
+ * What each step of patronage grants the fleet's ships in the harbour (step 1 … PATRON_STEPS).
+ * `kin`: the harbour is a home of the flag's house and this step is not reached yet. The flag gives the cheap repair
+ * and the crew's rest there already, and kin's price; a patron's price takes the place of kin's (the better of the
+ * two counts: sim/flag.ts, edgeOf), so the line says what the gift would really add. `dues`: what the ships pay there now.
+ */
+function perkLine(step: number, kin = false, dues = 0): string {
+  if (step === 1) {
+    // (only while the flag's repair is as good as a patron's: the figures are tuned)
+    if (kin && FLAG.repair <= PATRON.repair) return dues > 0 ? t('own.patron.perk.1.kin', { dues: pct(dues) }) : t('own.patron.perk.1.kin.free');
+    return t('own.patron.perk.1', { pct: pct(1 - PATRON.repair) });
+  }
+  const key = step === 2 ? 'own.patron.perk.2' : 'own.patron.perk.more';
+  if (kin && PATRON.edge[step] > FLAG.edge) return t(key + '.kin', { pct: pct(PATRON.edge[step]), kin: pct(FLAG.edge) });
+  return t(key, { pct: pct(PATRON.edge[step]) });
 }
 
 /** in a harbour's panel: what the fleet is to this harbour, what that grants its ships, and the gift that keeps it so */
@@ -285,8 +392,17 @@ function patronHtml(w: World, portId: string): string {
   } else if (step) out += `<p class="patron-fade">${esc(fadeLine(port, 'own.patron.fade'))}</p>`;
   // the harbour's books: what the gifts have come to, so the player can judge whether this patronage pays
   if (patronGiven(port, OWN_FACTION) > 0) out += `<p class="patron-books"><span>${t('own.patron.given', { gold: gold(patronGiven(port, OWN_FACTION)) })}</span><span>${t('own.patron.gain', { gold: gold(patronGain(port, OWN_FACTION)) })}</span></p>`;
+  // at a home of the flag's house the flag already gives part of this: say so, and mark what a gift would really add
+  const kin = kinPort(w, portId);
+  if (kin) out += `<p class="note patron-kin">${t('own.patron.kin', { house: ent('faction', flagHouse(w)!) })}</p>`;
+  // (what the ships pay here now, in whole percent: the same figure as in the harbour's list of dues)
+  const dues = Math.round(fleetDues(w, port) * 100) / 100;
   out += `<ul class="checks perks">`;
-  for (let k = 1; k <= PATRON_STEPS; k++) out += `<li class="${step >= k ? 'ok' : 'no'}"><i>${step >= k ? '✓' : '·'}</i><span>${esc(perkLine(k))}</span><b>${esc(stepName(k))}</b></li>`;
+  for (let k = 1; k <= PATRON_STEPS; k++) {
+    // (a first step the flag already covers whole is ticked, in the flag's colour and not the patron's)
+    const byFlag = kin && k === 1 && step < 1 && dues <= 0 && FLAG.repair <= PATRON.repair;
+    out += `<li class="${step >= k ? 'ok' : byFlag ? 'kin' : 'no'}"><i>${step >= k || byFlag ? '✓' : '·'}</i><span>${esc(perkLine(k, kin && step < k, dues))}</span><b>${esc(stepName(k))}</b></li>`;
+  }
   out += `</ul>`;
   out += `<div class="deeds"><button class="deed" data-own="sponsor" data-port="${portId}" ${can.ok ? '' : 'disabled'} title="${esc(t('own.sponsor.tip') + (can.ok ? '' : ' — ' + t(can.why!)))}"><span class="deed-name">${t('own.sponsor')}</span><span class="deed-cost">${ICON.coin}${fmt(sponsorCost(w, portId))}</span></button>`;
   // (only a patron has a step to keep; a pledge that is on can always be taken back)
@@ -367,6 +483,9 @@ export function keeperHtml(w: World, ui: FlagUi = { flags: false, founding: fals
       out += `<div class="next-hull"><div class="next-hull-head"><span>${t('own.next.bar')}</span><b>${fmt(Math.max(0, Math.round(p)))} / ${fmt(next)}</b></div><div class="next-bar" role="img" aria-label="${esc(t('own.next.bar'))}: ${Math.floor(got * 100)}%"><i style="width:${(got * 100).toFixed(1)}%"></i></div></div>`;
       out += `<p class="hint">${t(p >= next ? 'own.next.ready' : 'own.next', { n: mine.length + 1, gold: fmt(next), times: HULL_PRICE.step })}</p>`;
     } else out += `<p class="hint">${t('own.next.first', { favor: cost.favor, gold: fmt(next) })}</p>`;
+  } else {
+    // every berth taken: said where the bar towards the next ship used to be (the buttons that build a ship are gone)
+    out += `<p class="note fleet-full">${ICON.ship}<span>${t('own.full.note', { n: mine.length, max: OWN_MAX })}</span></p>`;
   }
   // (only once there has been a ship: a newcomer is not told of gifts before they have a purse)
   if (w.player.launched > 0) out += patronsHtml(w);

@@ -9,8 +9,11 @@ import {
 import { dailyCrews } from '../src/sim/crew';
 import { DESIGNS } from '../src/sim/yard';
 import { grantShip } from '../scripts/grant';
-import { fleetDockHtml, keeperHtml, newFleetUi, ownOrdersHtml, portFleetHtml } from '../src/ui/fleet';
+import { awaitHours, awaiting, destRows, fleetDockHtml, keeperHtml, liveDecision, newFleetUi, ownOrdersHtml, portFleetHtml, retireAsk } from '../src/ui/fleet';
 import { bindWorld, eventHtml, setLang } from '../src/ui/i18n';
+import { inspectorHtml } from '../src/ui/inspector';
+import { cheapestHull } from '../src/sim/fleet';
+import { DESIGN_IDS } from '../src/sim/yard';
 import { ko } from '../src/ui/lang/ko';
 import { FACES_PER_PAGE, faceChoices } from '../src/ui/fleet';
 import { portraitSvg } from '../src/ui/portrait';
@@ -449,5 +452,187 @@ describe('the player’s own ships', () => {
     // and the player's ships earned an ordinary living, not a fortune
     for (const s of mine) expect(s.stats.profit).toBeLessThan(60000);
     expect(mine.filter((s) => s.alive).length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('the player’s own ships in the interface', () => {
+  afterEach(() => setLang('en'));
+  const read = (html: string) => html.replace(/<[^>]*>/g, '');
+
+  it('a ship told to wait says so in one voice: the dock, the notice, the order line and the captain agree', () => {
+    setLang('ko');
+    const { w, s } = withShip();
+    bindWorld(w);
+    const ui = newFleetUi();
+    const order = () => read(/<p class="order-now[^>]*>([^]*?)<\/p>/.exec(ownOrdersHtml(w, s, ui))![1]);
+    const waitLine = ko['own.line.await'].replace('{port}', PORT.auremar.name.ko);
+    // trading by itself: not waiting anywhere
+    expect(awaiting(s)).toBe(false);
+    expect(fleetDockHtml(w, null)).not.toContain(waitLine);
+    // told to wait while still unloading (the captain has not looked for word yet): it counts as waiting at once —
+    // the order line must not say "no word came, the captain is choosing" beside a dock that says "awaiting orders"
+    setAuto(w, s.id, false);
+    expect(s.own!.waitT).toBe(0);
+    expect(s.busyUntil).toBeGreaterThan(w.t);
+    expect(awaiting(s)).toBe(true);
+    expect(fleetDockHtml(w, null)).toContain(waitLine);
+    expect(ownOrdersHtml(w, s, ui)).toContain('order-now alert');
+    expect(order()).not.toContain(ko['own.now.unbidden']);
+    expect(order()).toBe(ko['own.now.await'].replace('{hours}', String(awaitHours(w, s))));
+    // (the wait is counted from the end of the unloading)
+    expect(awaitHours(w, s)).toBe(Math.ceil(s.busyUntil - w.t + AWAIT_HOURS - 1e-6));
+    // once the captain waits in earnest, the hours in the order line and in "what it is doing" are the same hours,
+    // whenever the panel is drawn (the captain's own note of them is up to three hours old)
+    expect(until(w, () => s.own!.waitT > 0, 24)).toBe(true);
+    let stale = 0;
+    for (let k = 0; k < 40 && awaiting(s); k++) {
+      advance(w, 0.7);
+      if (!awaiting(s)) break;
+      expect(s.decision!.key).toBe('goal.awaitOrders');
+      const hours = awaitHours(w, s);
+      expect(order()).toBe(ko['own.now.await'].replace('{hours}', String(hours)));
+      const now = /<p class="goal">([^]*?)<\/p>/.exec(inspectorHtml(w, { kind: 'ship', id: s.id }, false, ui))![1];
+      expect(read(now)).toContain(`${hours}시간 뒤에는 스스로 떠납니다`);
+      expect(liveDecision(w, s)!.params.hours).toBe(hours);
+      if (s.decision!.params.hours !== hours) stale++;
+    }
+    expect(stale).toBeGreaterThan(0); // (the test saw the case it is about)
+    // the captain has given up waiting and is choosing for himself: no longer "awaiting", and the order line says why
+    s.own!.waitT = -1;
+    expect(awaiting(s)).toBe(false);
+    expect(order()).toBe(ko['own.now.unbidden']);
+    expect(fleetDockHtml(w, null)).not.toContain(waitLine);
+    expect(ownOrdersHtml(w, s, ui)).not.toContain('order-now alert');
+    // an order given ends the waiting everywhere too
+    s.own!.waitT = 0;
+    orderHold(w, s.id);
+    expect(awaiting(s)).toBe(false);
+    expect(order()).toContain(ko['own.now.hold'].replace('{hours}', String(AWAIT_HOURS)));
+  });
+
+  it('the list of harbours keeps the order it was opened in, so that a click lands on the row that was read', () => {
+    const { w, s } = withShip();
+    bindWorld(w);
+    s.busyUntil = w.t + 1e6; // (the ship lies in harbour for the whole test)
+    const ui = { ...newFleetUi(), destOpen: true };
+    const rows = () => [...ownOrdersHtml(w, s, ui).matchAll(/<tr data-own="sail" data-ship="[^"]+" data-port="(\w+)"/g)].map((m) => m[1]);
+    const captain = () => tradeOutlook(w, s).map((x) => x.port);
+    const first = rows();
+    expect(first).toEqual(captain());
+    expect(first.length).toBeGreaterThan(5);
+    // the markets move, and the captain's reckoning with them…
+    let moved = false;
+    for (let k = 0; k < 200 && !moved; k++) { advance(w, 6); moved = captain().join() !== first.join(); }
+    expect(moved).toBe(true);
+    // …but the rows stay where the player saw them (the figures in them are of the hour)
+    expect(rows()).toEqual(first);
+    expect(destRows(w, s, ui).map((x) => x.port)).toEqual(first);
+    // closed and opened again, the list is in the captain's order of the day
+    ui.destOpen = false;
+    ownOrdersHtml(w, s, ui);
+    expect(ui.destOrder).toBeNull();
+    ui.destOpen = true;
+    expect(rows()).toEqual(captain());
+    // and another ship's list is its own
+    const other = grantShip(w, 'tidewick')!;
+    other.busyUntil = w.t + 1e6;
+    const theirs = [...ownOrdersHtml(w, other, ui).matchAll(/data-own="sail" data-ship="[^"]+" data-port="(\w+)"/g)].map((m) => m[1]);
+    expect(theirs).toEqual(tradeOutlook(w, other).map((x) => x.port));
+  });
+
+  it('the yard says which harbour it is in and what the purse holds, and a hull the purse cannot pay for says by how much', () => {
+    for (const [lang, dict] of [['en', en], ['ko', ko]] as const) {
+      setLang(lang);
+      const w = createWorld(3);
+      bindWorld(w);
+      w.player.favor = 100;
+      w.player.flag.house = 'lowwater';
+      const yardUi = { ...newFleetUi(), yard: true };
+      const money = (n: number) => n.toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-US');
+      const short = (d: (typeof DESIGN_IDS)[number]) => dict['own.yard.short'].replace('{gold}', money(launchCost(w, d).gold - purse(w)));
+      // before the first ship: the plain trader can be had for Favour, so only the other three are out of reach
+      let html = portFleetHtml(w, 'tidewick', yardUi);
+      expect(read(html)).toContain(read(dict['own.yard.where']).replace('{port}', PORT.tidewick.name[lang]));
+      expect(html).toContain('yard-purse');
+      expect((html.match(/class="yard-short"/g) ?? []).length).toBe(3);
+      expect(read(html)).not.toContain(short('trader'));
+      launchOwn(w, 'auremar', 'favor');
+      // a second ship, and a purse of 1,000: every hull says how much is missing, in words on the card
+      w.factions[OWN_FACTION].treasury = 1000;
+      html = portFleetHtml(w, 'tidewick', yardUi);
+      expect(read(html)).toContain(money(1000));
+      for (const d of DESIGN_IDS) {
+        expect(html).toMatch(new RegExp(`data-pay="gold" data-design="${d}" disabled`));
+        expect(read(html)).toContain(short(d));
+      }
+      // the purse can pay for the cheapest only: that card has no such line, the others still do
+      w.factions[OWN_FACTION].treasury = cheapestHull(w);
+      html = portFleetHtml(w, 'tidewick', yardUi);
+      expect((html.match(/class="yard-short"/g) ?? []).length).toBe(DESIGN_IDS.length - 1);
+      w.factions[OWN_FACTION].treasury = 1e7;
+      expect(portFleetHtml(w, 'tidewick', yardUi)).not.toContain('yard-short');
+      expect(read(portFleetHtml(w, 'tidewick', yardUi))).not.toMatch(/\{\w+\}|own\.yard/);
+      // a new player's yard (the flags to choose from) names its harbour as well
+      const fresh = createWorld(3);
+      bindWorld(fresh);
+      expect(read(portFleetHtml(fresh, 'corran', yardUi))).toContain(read(dict['own.yard.where']).replace('{port}', PORT.corran.name[lang]));
+    }
+  });
+
+  it('five ships afloat: the fleet page says the fleet is full where the bar towards the next ship was', () => {
+    for (const [lang, dict] of [['en', en], ['ko', ko]] as const) {
+      setLang(lang);
+      const w = createWorld(3);
+      bindWorld(w);
+      for (const port of ['auremar', 'tidewick', 'corran', 'saffron']) grantShip(w, port);
+      expect(keeperHtml(w)).toContain('next-bar');
+      expect(keeperHtml(w)).not.toContain('fleet-full');
+      grantShip(w, 'mistral');
+      const html = keeperHtml(w);
+      expect(html).not.toContain('next-bar');
+      expect(read(html)).toContain(dict['own.full.note'].replace(/\{max\}/g, String(OWN_MAX)).replace('{n}', String(OWN_MAX)));
+    }
+  });
+
+  it('paying a ship off is asked with the price in plain sight: the hull’s price does not come back, and what a new ship would cost', () => {
+    for (const lang of ['ko', 'en'] as const) {
+      setLang(lang);
+      const money = (n: number) => n.toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-US');
+      const w = createWorld(3);
+      bindWorld(w);
+      const ships = ['auremar', 'tidewick', 'corran'].map((p) => grantShip(w, p)!);
+      const s = ships[2];
+      s.gold = OWN_FLOAT + 750;
+      const ask = retireAsk(w, s);
+      expect(ask).toContain(s.name[lang]);
+      expect(ask).toContain(lang === 'ko' ? '돌아오지 않습니다' : 'does not come back');
+      expect(ask).not.toMatch(/\{\w+\}|\[|own\.retire/);
+      // what comes back, and what the yard would ask for a ship in its place — the very sums the game then deals in
+      const now = cheapestHull(w);
+      const twin = deserialize(serialize(w))!;
+      const before = purse(twin);
+      expect(retireOwn(twin, s.id)).toBe(true);
+      expect(ask).toContain(money(purse(twin) - before));
+      expect(purse(twin) - before).toBe(750);
+      expect(ask).toContain(money(cheapestHull(twin)));
+      expect(cheapestHull(twin)).toBeLessThan(now); // (the place it leaves is cheaper than a further ship would have been)
+      expect(ask).not.toContain(String(FIRST_FAVOR));
+      // the asking changes nothing
+      expect(ownShips(w)).toHaveLength(3);
+      // the last ship afloat: after it Favour launches a plain trader again, and the asking says so
+      retireOwn(w, ships[0].id);
+      retireOwn(w, ships[1].id);
+      const last = retireAsk(w, s);
+      expect(last).toContain(String(FIRST_FAVOR));
+      expect(last).toContain(money(HULL_PRICE.first * Math.min(...DESIGN_IDS.map((d) => DESIGNS[d].price))));
+      expect(last).not.toMatch(/\{\w+\}|\[|own\.retire/);
+      // with five afloat a ship in its place costs what the fifth did
+      const full = createWorld(3);
+      bindWorld(full);
+      const five = ['auremar', 'tidewick', 'corran', 'saffron', 'mistral'].map((p) => grantShip(full, p)!);
+      const fifth = deserialize(serialize(full))!;
+      retireOwn(fifth, five[4].id);
+      expect(retireAsk(full, five[4])).toContain(money(cheapestHull(fifth)));
+    }
   });
 });

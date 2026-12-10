@@ -19,8 +19,8 @@ import { advance } from '../src/sim/sim';
 import { SAVE_VERSION, createWorld } from '../src/sim/world';
 import { grantShip } from '../scripts/grant';
 import type { Ship, World } from '../src/sim/types';
-import { firstFlagHtml, flagChooserHtml, flagHtml } from '../src/ui/flag';
-import { keeperHtml, newFleetUi, portFleetHtml } from '../src/ui/fleet';
+import { firstFlagHtml, flagChooserHtml, flagHtml, foundBlocks, foundingOpen } from '../src/ui/flag';
+import { fleetDockHtml, keeperHtml, newFleetUi, portFleetHtml } from '../src/ui/fleet';
 import { bindWorld, eventHtml, factionName, setLang } from '../src/ui/i18n';
 import { inspectorHtml } from '../src/ui/inspector';
 import { en } from '../src/ui/lang/en';
@@ -677,7 +677,9 @@ describe('the flag in the interface', () => {
     expect(html).toContain('data-own-fleet');
     expect(html).toContain('data-own="found-ok"');
     expect(read(html)).toContain(String(FLAG.changeDays));
-    expect(factionName(OWN_FACTION)).toBe(FACTION[OWN_FACTION].name.ko);
+    // (not founded yet: no fleet, so no fleet's name — and the name offered in the field is the one a fleet would have)
+    expect(factionName(OWN_FACTION)).toBe(ko['own.group']);
+    expect(html).toContain(`value="${FACTION[OWN_FACTION].name.ko}"`);
     foundFleet(w, '새벽 "상회" & 벗');
     expect(factionName(OWN_FACTION)).toBe('새벽 "상회" & 벗');
     html = keeperHtml(w, ui);
@@ -722,6 +724,174 @@ describe('the flag in the interface', () => {
       }
       whole(flagHtml(w, { flags: true, founding: false }));
       whole(flagHtml(w, { flags: false, founding: true }));
+    }
+  });
+
+  it('until a fleet is founded the player’s ships are not called one — and a fleet from before the flags keeps its name', () => {
+    for (const [lang, dict, word] of [['ko', ko, /선단/], ['en', en, /fleet/i]] as const) {
+      setLang(lang);
+      const { w, ships } = fleet(2, 'compact');
+      bindWorld(w);
+      sponsor(w, 'tidewick') || (w.factions[OWN_FACTION].treasury += sponsorCost(w, 'tidewick'), sponsor(w, 'tidewick'));
+      advance(w, 24 * 3); // (some days of trade: the chronicle and the fleet's worth have something to show)
+      const group = dict['own.group'];
+      const fleetsName = FACTION[OWN_FACTION].name[lang];
+      expect(factionName(OWN_FACTION)).toBe(group);
+      // the ship's panel, the harbour's panel (yard open, patronage, the list of dues) and the dock: no fleet anywhere
+      const ship = inspectorHtml(w, { kind: 'ship', id: ships[0].id }, false, ui);
+      const port = inspectorHtml(w, { kind: 'port', id: 'tidewick' }, false, { ...ui, yard: true });
+      const dock = fleetDockHtml(w, null);
+      // (what a person reads: the text and the tips; a tip that greys out a button may name the fleet to be founded)
+      const seen = (html: string) => read(html.replace(/ title="([^"]*)"/g, '>$1<'));
+      for (const html of [ship, port, dock]) {
+        expect(seen(html)).not.toContain(fleetsName);
+        expect(seen(html)).not.toMatch(word);
+        whole(html);
+      }
+      expect(read(/<div class="kicker">([^]*?)<\/div>/.exec(ship)![1])).toBe(`${dict['own.kicker.ship']} · ${read(dict['flag.under'].replace('{house}', FACTION.compact.name[lang]))}`);
+      expect(read(port)).toContain(group); // (the row of dues the player's ships pay)
+      // the page of the ships themselves: titled "my ships"; the only fleet spoken of is the one that may be founded
+      const page = inspectorHtml(w, { kind: 'faction', id: OWN_FACTION }, false, ui);
+      expect(page).toContain(`<h2>${group}</h2>`);
+      expect(read(page)).not.toContain(fleetsName);
+      const founding = [dict['flag.found'], dict['flag.fewShips'].replace('{n}', String(FLAG.foundShips))];
+      expect(founding.reduce((text, said) => text.split(said).join(''), read(page))).not.toMatch(word);
+      whole(page);
+      // every line of the chronicle about the player's ships
+      for (const e of w.chronicle.filter((x) => x.factions?.includes(OWN_FACTION))) expect(read(eventHtml(e)), e.type).not.toMatch(word);
+      // founded: a fleet, by its name, wherever the ships were "my ships"
+      grantShip(w, 'corran');
+      days(w, FLAG.changeDays);
+      expect(foundFleet(w)).toBe(true);
+      expect(factionName(OWN_FACTION)).toBe(fleetsName);
+      expect(inspectorHtml(w, { kind: 'faction', id: OWN_FACTION }, false, ui)).toContain(`<h2>${fleetsName}</h2>`);
+      expect(read(inspectorHtml(w, { kind: 'ship', id: ships[0].id }, false, ui))).toContain(fleetsName);
+      expect(read(keeperHtml(w, ui))).toContain(dict['own.purse']);
+      expect(dict['own.purse.loose']).toBeTruthy();
+      // a fleet from before there were flags was the player's own from the first day: it looks as it always did
+      const old = JSON.parse(serialize(fleet(1).w));
+      old.version = 10;
+      delete old.player.flag;
+      const up = deserialize(JSON.stringify(old))!;
+      bindWorld(up);
+      expect(factionName(OWN_FACTION)).toBe(fleetsName);
+      expect(read(keeperHtml(up, ui))).toContain(dict['own.purse']);
+      const mine = ownShips(up)[0];
+      expect(read(/<div class="kicker">([^]*?)<\/div>/.exec(inspectorHtml(up, { kind: 'ship', id: mine.id }, false, ui))![1])).toBe(`${dict['kind.merchant']} · ${fleetsName}`);
+    }
+  });
+
+  it('the player’s own page is not a merchant house’s: nothing said twice, and no "merchant house · home"', () => {
+    setLang('en');
+    const { w } = fleet(2, 'compact');
+    bindWorld(w);
+    advance(w, 24 * 4);
+    const page = inspectorHtml(w, { kind: 'faction', id: OWN_FACTION }, false, ui);
+    const kicker = (html: string) => read(/<div class="kicker">([^]*?)<\/div>/.exec(html)![1]);
+    expect(kicker(page)).toBe(read(en['flag.under'].replace('{house}', FACTION.compact.name.en)));
+    for (const k of ['fkind.merchant', 'fac.home', 'fac.treasury', 'fac.worth', 'fac.crews']) expect(read(page), k).not.toContain(en[k]);
+    // the purse and the ships are said once, in the fleet's own block…
+    expect(page.split(`<span>${en['own.purse.loose']}</span>`).length - 1).toBe(1);
+    for (const s of ownShips(w)) expect(page.split(`<a class="ent ent-ship mine" data-sel="ship:${s.id}"`).length - 1).toBe(1);
+    expect(page).not.toContain('<li class="k-merchant">'); // (the house's list of crews: the same ships a second time)
+    // …and what the house's blocks had beyond that is kept: the worth of purse and ships over time, how it stands with others, its news
+    expect(w.factions[OWN_FACTION].worth.length).toBeGreaterThan(1);
+    expect(read(page)).toContain(en['own.worth']);
+    expect(read(page)).toContain(en['fac.relations']);
+    expect(read(page)).toContain(en['fac.events']);
+    // a founded fleet under its own colours says so; back under a house, both
+    grantShip(w, 'corran');
+    days(w, FLAG.changeDays);
+    foundFleet(w, 'Dawn Company');
+    expect(kicker(inspectorHtml(w, { kind: 'faction', id: OWN_FACTION }, false, ui))).toBe(en['own.kicker.fleet']);
+    days(w, FLAG.changeDays);
+    joinHouse(w, 'saffron');
+    expect(kicker(inspectorHtml(w, { kind: 'faction', id: OWN_FACTION }, false, ui))).toBe(`${en['own.kicker.fleet']} · ${read(en['flag.under'].replace('{house}', FACTION.saffron.name.en))}`);
+    // a merchant house's page is as it was
+    const house = inspectorHtml(w, { kind: 'faction', id: 'compact' }, false, ui);
+    for (const k of ['fkind.merchant', 'fac.home', 'fac.treasury', 'fac.worth', 'fac.crews', 'fac.relations']) expect(read(house), k).toContain(en[k]);
+  });
+
+  it('the ledger is told as sums over the whole game, and under the player’s own colours as a thing of the past', () => {
+    for (const [lang, dict] of [['ko', ko], ['en', en]] as const) {
+      setLang(lang);
+      const { w, ships } = fleet(3, 'compact');
+      bindWorld(w);
+      houseShare(w, ships[0], 4000);
+      w.player.flag.gain = 77;
+      const books = (html: string) => read(/<p class="patron-books">([^]*?)<\/p>/.exec(html)![1]);
+      const sum = (key: string, gold: number) => dict[key].replace('{gold}', String(Math.round(gold)));
+      expect(books(flagHtml(w, ui))).toBe(sum('flag.books.dues', w.player.flag.dues) + sum('flag.books.gain', 77));
+      expect(dict['flag.books.dues']).toMatch(lang === 'ko' ? /지금까지/ : /so far/);
+      days(w, FLAG.changeDays);
+      foundFleet(w);
+      // "no share to anyone" stands right above: the sums below it are what was paid while under houses' flags
+      const html = flagHtml(w, ui);
+      expect(read(html)).toContain(dict['flag.own.perk']);
+      expect(books(html)).toBe(sum('flag.books.dues.past', w.player.flag.dues) + sum('flag.books.gain.past', 77));
+      expect(books(html)).not.toContain(sum('flag.books.dues', w.player.flag.dues));
+      // a fleet that has no name of the player's is not introduced as "my fleet, the Keeper's fleet"
+      const line = (x: World) => read(/<p class="flag-line"[^>]*>([^]*?)<\/p>/.exec(flagHtml(x, ui))![1]);
+      const own = FACTION[OWN_FACTION].name[lang];
+      expect(line(w)).toBe(dict['flag.now.own.plain'].replace('{name}', own));
+      if (lang === 'ko') expect(line(w)).not.toMatch(/선단.*선단/);
+      nameFleet(w, 'Dawn Company');
+      expect(line(w)).toBe(dict['flag.now.own'].replace('{name}', 'Dawn Company'));
+      nameFleet(w, ''); // (the name cleared again)
+      expect(line(w)).toBe(dict['flag.now.own.plain'].replace('{name}', own));
+    }
+  });
+
+  it('every reason that keeps a fleet from being founded is said in words, not only the first', () => {
+    for (const [lang, dict] of [['ko', ko], ['en', en]] as const) {
+      setLang(lang);
+      const { w } = fleet(2, 'compact');
+      bindWorld(w);
+      const few = `${dict['flag.fewShips'].replace('{n}', String(FLAG.foundShips))} ${dict['flag.fewShips.now'].replace('{have}', '2')}`;
+      const wait = (key: string, n = FLAG.changeDays) => dict[key].replace('{days}', String(n));
+      // two ships, the flag free to change: too few ships is the only reason
+      expect(foundBlocks(w)).toEqual([few]);
+      expect(foundingOpen(w)).toBe(false);
+      // the one free change of flag used up: now the wait stands in the way as well, and both are said
+      expect(joinHouse(w, 'saffron')).toBe(true);
+      expect(joinHouse(w, 'lowwater')).toBe(false);
+      days(w, 1);
+      w.player.flag.since = w.t; // (as after any later change of flag)
+      expect(foundBlocks(w)).toEqual([few, wait('flag.found.wait')]);
+      let html = flagHtml(w, ui);
+      expect(html).toMatch(/data-own="found" disabled/);
+      for (const said of [few, wait('flag.found.wait'), wait('flag.wait')]) expect(read(html)).toContain(said);
+      // the third ship: the wait is still said (it was the reason that vanished from the page)
+      grantShip(w, 'corran');
+      expect(canFound(w)).toEqual({ ok: false, why: 'flag.tooSoon' });
+      expect(foundBlocks(w)).toEqual([wait('flag.found.wait')]);
+      expect(foundingOpen(w)).toBe(false); // (three ships, but the wait still stands in the way)
+      html = flagHtml(w, ui);
+      expect(html).toMatch(/data-own="found" disabled/);
+      expect(read(html)).toContain(wait('flag.found.wait'));
+      expect(read(html)).not.toContain(dict['flag.fewShips'].replace('{n}', String(FLAG.foundShips)));
+      days(w, 10);
+      expect(foundBlocks(w)).toEqual([wait('flag.found.wait', FLAG.changeDays - 10)]);
+      // nothing in the way: nothing said, and the button is live
+      days(w, FLAG.changeDays);
+      expect(foundBlocks(w)).toEqual([]);
+      expect(flagHtml(w, ui)).not.toContain('found-why');
+      expect(flagHtml(w, ui)).not.toMatch(/data-own="found" disabled/);
+      // the asking says what the wait is on: going back under a house — the name may be changed at any time
+      const ask = read(/<p class="note">([^]*?)<\/p>/.exec(flagHtml(w, { ...ui, founding: true }))![1]);
+      expect(ask).toBe(dict['flag.found.ask'].replace('{days}', String(FLAG.changeDays)));
+      expect(ask).toMatch(lang === 'ko' ? /이름은 언제든/ : /name can be changed/);
+      expect(ask).toMatch(lang === 'ko' ? /상단의 깃발 아래로 돌아갈 수 없습니다/ : /back under a house/);
+      // (this is the moment the interface announces: founding has become possible — and only the first time)
+      expect(foundingOpen(w)).toBe(true);
+      // founded, then back under a house: raising the fleet's own colours again waits too, and says so in its own words
+      foundFleet(w);
+      expect(foundingOpen(w)).toBe(false);
+      expect(foundBlocks(w)).toEqual([]);
+      days(w, FLAG.changeDays);
+      joinHouse(w, 'compact');
+      expect(foundBlocks(w)).toEqual([wait('flag.again.wait')]);
+      expect(read(flagHtml(w, ui))).toContain(wait('flag.again.wait'));
     }
   });
 });

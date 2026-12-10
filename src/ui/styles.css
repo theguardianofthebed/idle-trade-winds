@@ -270,6 +270,11 @@ small { font-size: 0.82em; color: var(--muted); }
 .kv li { display: flex; align-items: center; gap: 10px; padding: 3px 0; font-size: 12px; flex-wrap: wrap; }
 .kv li > span:first-child { flex: 0 0 46%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kv b { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 11.5px; }
+/* what the two columns of a list are (the harbour's welcome, and the dues asked) */
+.kv-head { display: flex; align-items: baseline; gap: 10px; font-size: 10px; letter-spacing: 0.06em; color: var(--muted); padding: 0 0 2px; }
+.kv-head span { flex: 1; text-align: center; padding-left: 46%; }
+.kv-head b { font-weight: 600; white-space: nowrap; }
+.kv + .hint { margin: 6px 0 0; }
 .kv2 .duo { flex: 1; display: grid; gap: 3px; }
 .legend { font-size: 10.5px; color: var(--muted); margin-top: 6px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: -4px; }
@@ -676,6 +681,18 @@ b.rel1, b.rel2 { color: var(--good); }
 .next-bar { height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
 .next-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #b98a3a, var(--gold-hi)); transition: width 0.4s var(--ease); }
 .next-hull + .hint { margin: 0 0 8px; }
+/* the yard says where it is and what the purse holds; a hull the purse cannot pay for says by how much */
+.yard-where { display: flex; align-items: flex-start; gap: 7px; margin: 8px 0 0; font-size: 12.5px; color: #d9cdee; word-break: keep-all; }
+.yard-where .ico { flex: none; width: 15px; height: 15px; margin-top: 1px; color: var(--mine); }
+.yard-where b { color: var(--mine-hi); font-weight: 600; }
+.yard-purse { display: flex; justify-content: space-between; align-items: baseline; margin: 7px 0 0; padding: 5px 10px; border-radius: 9px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line-soft); font-size: 12px; color: var(--muted); }
+.yard-purse b { display: inline-flex; align-items: center; gap: 4px; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.yard-purse b.neg { color: var(--amber); }
+.yard-purse .ico, .yard-short .ico { width: 12px; height: 12px; }
+.yard-short { display: flex; align-items: center; gap: 4px; margin: 5px 0 0; font-size: 11.5px; color: var(--amber); }
+/* five of five: where the bar towards the next ship was */
+.note.fleet-full { display: flex; align-items: flex-start; gap: 7px; margin: 10px 0 8px; font-style: normal; color: #d9cdee; word-break: keep-all; }
+.note.fleet-full .ico { flex: none; width: 15px; height: 15px; margin-top: 1px; color: var(--mine); }
 /* patronage: what the fleet is to a harbour (harbour panel), and the harbours it has befriended (fleet page) */
 /* (Korean breaks between words here, not inside them: the lines are short and a split word reads badly) */
 .patron, .patrons, .patron-books { word-break: keep-all; }
@@ -697,6 +714,10 @@ b.rel1, b.rel2 { color: var(--good); }
 .perks li b { font-size: 11px; white-space: nowrap; }
 .perks li.ok i { color: var(--mine); }
 .perks li.ok b { color: var(--mine-hi); }
+/* (a step the flag already gives at its house's home: ticked, but not in the patron's colour) */
+.perks li.kin { color: #b9c6d6; }
+.perks li.kin i { color: var(--teal); }
+.note.patron-kin { margin: 8px 0 0; font-style: normal; }
 /* (one grid for the whole list, so that the bars of every harbour are the same length) */
 .patrons { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px 10px; }
 .patrons li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; row-gap: 4px; align-items: center; font-size: 12.5px; }

@@ -39,10 +39,21 @@ function hasBatchim(ch: string, forRo: boolean): boolean {
   if (/[a-z]/i.test(ch)) return forRo ? /[mnbkpt]/i.test(ch) : /[lmnrbkpt]/i.test(ch);
   return false;
 }
-/** resolve [이/가]-style markers against the visible character before them */
+/** of each pair, the form that follows a final consonant (the other follows a vowel) */
+const AFTER_CONSONANT = new Set(['이', '을', '은', '과', '으로', '이나', '아', '이여']);
+/**
+ * Resolve [이/가]-style markers against the visible character before them. A marker is written with the form
+ * that follows a final consonant first — [이/가] [을/를] [은/는] [과/와] [으로/로] — but a pair written the other
+ * way round ([와/과] is the one people get wrong) is read just the same: which form follows a consonant is known
+ * here, not taken from the order.
+ */
 export function josa(s: string): string {
   if (s.indexOf('[') < 0) return s;
-  return s.replace(/\[([^\]/]*)\/([^\]]*)\]/g, (m, a: string, b: string, off: number) => {
+  return s.replace(/\[([^\]/]*)\/([^\]]*)\]/g, (m, first: string, second: string, off: number) => {
+    // a = after a final consonant, b = after a vowel
+    const swapped = AFTER_CONSONANT.has(second) && !AFTER_CONSONANT.has(first);
+    const a = swapped ? second : first;
+    const b = swapped ? first : second;
     let i = off - 1;
     // skip closing tags and quotes to find the last visible character
     for (;;) {
@@ -58,8 +69,47 @@ export function josa(s: string): string {
   });
 }
 
+/** has the player founded a fleet of their own? (Until then their ships are not called one: sim/flag.ts) */
+export const ownFounded = (w: World | null | undefined) => !!w?.player.flag?.founded;
+
+/**
+ * The sentence behind a key. Before the player has founded a fleet, a sentence that speaks of "the fleet" has a
+ * sibling ending in ".loose" that speaks of "your ships" instead, and that one is used (tests/text.test.ts sees to
+ * it that every such sentence has one).
+ */
+function text(key: string): string {
+  if (world && !ownFounded(world)) {
+    const s = DICT[lang][key + '.loose'] ?? DICT.en[key + '.loose'];
+    if (s != null) return s;
+  }
+  return DICT[lang][key] ?? DICT.en[key] ?? key;
+}
+
+/**
+ * Some sentences read badly with some figures ("fish is -1% against its usual price", "paid 0 gold in tribute"):
+ * the simulation leaves one key and the figures, and which wording suits them is chosen here.
+ */
+function variant(key: string, p: Record<string, string | number>, factions?: string[]): string {
+  if (key === 'why.cheapHere' && typeof p.pct === 'number') {
+    const pct = p.pct;
+    p.pct = Math.abs(pct);
+    return pct <= -NEAR_PAR ? key : pct >= NEAR_PAR ? 'why.cheapHere.dear' : 'why.cheapHere.par';
+  }
+  // a small loss reads better as its own sentence than as "a profit of -25"
+  if (key === 'ev.trade' && typeof p.profit === 'number' && p.profit < 0) return 'ev.tradeFlat';
+  // …a standing that has faded to nothing has no step left to name
+  if (key === 'ev.own.patronFade' && !p.step) return 'ev.own.patronFade.gone';
+  // …a ship stopped with nothing aboard worth taking paid no "0 gold"
+  if ((key === 'ev.tribute' || key === 'ev.plunder') && typeof p.loot === 'number' && p.loot < 0.5) return key + '.none';
+  // …and a ship of the player's is bailed out by the purse, not by a house
+  if (key === 'ev.bailout' && factions?.[0] === OWN_FACTION) return 'ev.bailout.own';
+  return key;
+}
+/** a price within this many percent of the usual one is "about the usual price" */
+const NEAR_PAR = 3;
+
 export function t(key: string, params?: Record<string, string | number>): string {
-  let s = DICT[lang][key] ?? DICT.en[key] ?? key;
+  let s = text(key);
   if (params) s = s.replace(/\{(\w+)\}/g, (m, k: string) => (params[k] != null ? String(params[k]) : m));
   return lang === 'ko' ? josa(s) : s;
 }
@@ -80,8 +130,12 @@ export function captainName(id: string): string {
 }
 export const portName = (id: string) => (PORT[id] ? L(PORT[id].name) : id);
 export const waterName = (id: string) => (WATER[id] ? L(WATER[id].name) : id);
-/** a house's name; the player's own fleet goes by the name they gave it, if they gave it one (sim/flag.ts) */
-export const factionName = (id: string) => (id === OWN_FACTION && world && fleetName(world)) || (FACTION[id] ? L(FACTION[id].name) : id);
+/**
+ * A house's name. The player's own fleet goes by the name they gave it, if they gave it one (sim/flag.ts) — and
+ * until it is founded it is no fleet and has no name: it is "my ships".
+ */
+export const factionName = (id: string) =>
+  id === OWN_FACTION && world ? (ownFounded(world) ? fleetName(world) || L(FACTION[id].name) : text('own.group')) : FACTION[id] ? L(FACTION[id].name) : id;
 export const goodName = (id: string) => (GOOD[id as GoodId] ? L(GOOD[id as GoodId].name) : id);
 
 export type EntKind = 'ship' | 'port' | 'water' | 'faction';
@@ -114,8 +168,9 @@ function cap(s: string): string {
 const ENT_PARAMS: Record<string, EntKind> = { port: 'port', from: 'port', target: 'port', dest: 'port', rival: 'port', mother: 'port', site: 'port', water: 'water', ship: 'ship', faction: 'faction' };
 
 /** format a keyed sentence whose params may name entities; returns HTML */
-export function tx(key: string, params: Record<string, string | number> = {}): string {
-  let s = DICT[lang][key] ?? DICT.en[key] ?? key;
+export function tx(key: string, given: Record<string, string | number> = {}): string {
+  const params = { ...given };
+  let s = text(variant(key, params));
   s = s.replace(/\{(\w+)\}/g, (m, k: string) => {
     const v = params[k];
     if (v == null || v === '') return k === 'good' ? '—' : '';
@@ -138,11 +193,8 @@ export function eventHtml(ev: ChronicleEvent): string {
   const p: Record<string, string | number> = { ...ev.data };
   if (ev.portId) p.port = ev.portId;
   if (ev.waterId) p.water = ev.waterId;
-  // a small loss reads better as its own sentence than as "a profit of -25"
-  // …and a standing that has faded to nothing has no step left to name
-  const key = ev.type === 'ev.trade' && typeof p.profit === 'number' && p.profit < 0 ? 'ev.tradeFlat'
-    : ev.type === 'ev.own.patronFade' && !p.step ? 'ev.own.patronFade.gone' : ev.type;
-  let s = DICT[lang][key] ?? DICT.en[key] ?? key;
+  // (which wording suits the figures: a loss, a toll of nothing, …)
+  let s = text(variant(ev.type, p, ev.factions));
   if (typeof p.profit === 'number' && p.profit < 0) p.profit = Math.abs(p.profit);
   if (lang === 'ko') {
     if (p.stormKo) p.storm = p.stormKo;

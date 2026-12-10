@@ -12,7 +12,8 @@ import { tradeOutlook } from '../sim/merchants';
 import { FLAG, canFound, canJoin, flagHouse, foundFleet, hasFlag, joinHouse, nameFleet } from '../sim/flag';
 import { patronStep } from '../sim/patron';
 import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
-import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, newFleetUi, type FleetUi } from './fleet';
+import { foundingOpen } from './flag';
+import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, helpLines, liveDecision, newFleetUi, retireAsk, type FleetUi } from './fleet';
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
 import { ICON } from './icons';
@@ -248,7 +249,7 @@ export class App {
           <div class="menu-row"><div class="seg">${(['clear', 'rain', 'fog', 'storm'] as const).map((k) => `<button data-listen-sky="${k}" class="${pv?.sky === k ? 'on' : ''}">${t('ui.sky.' + k)}</button>`).join('')}</div><button class="btn ${pv ? '' : 'on'}" data-act="listen-auto">${t('ui.listen.auto')}</button></div>
         </details>
         <h3>${t('help.title')}</h3>
-        <ul class="help">${['camera', 'select', 'time', 'overlays', 'deeds', 'fleet', 'almanac', 'keys'].map((k) => `<li>${t('help.' + k)}</li>`).join('')}</ul>
+        <ul class="help">${helpLines().map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
         <div class="menu-row"><span class="muted">${t('guide.again.hint')}</span><button class="btn" data-act="guide-again">${t('guide.again')}</button></div>
       </div></div>
       <div class="overlay intro ${this.introOpen ? 'open' : ''}"><div class="intro-card">
@@ -618,6 +619,7 @@ export class App {
       // a different panel: nothing half-typed or half-picked carries over
       this.fleetUi.renaming = this.fleetUi.naming = this.fleetUi.faces = null;
       this.fleetUi.founding = this.fleetUi.flags = false;
+      this.fleetUi.destOrder = null; // (the list of harbours is put in the captain's order afresh)
       // the shipyard folds away when the panel leaves the harbours (it stays open from one harbour to the next: looking round the yards)
       if (!sel || sel.kind !== 'port') this.fleetUi.yard = false;
       if (this.fleetUi.picking && !(sel && sel.kind === 'ship' && sel.id === this.fleetUi.picking)) this.setPicking(null);
@@ -672,7 +674,8 @@ export class App {
     if (sel.kind === 'ship') {
       const s = w.ships.find((x) => x.id === sel.id);
       if (!s) return '';
-      return `<b>${esc(L(s.name))}</b><small>${t('kind.' + s.kind)} · ${esc(L(s.captain.name))}</small><p>${tx(s.decision?.key ?? 'goal.none', s.decision?.params ?? {})}</p>`;
+      const d = s.own ? liveDecision(w, s) : s.decision;
+      return `<b>${esc(L(s.name))}</b><small>${t('kind.' + s.kind)} · ${esc(L(s.captain.name))}</small><p>${tx(d?.key ?? 'goal.none', d?.params ?? {})}</p>`;
     }
     if (sel.kind === 'port') {
       const p = PORT[sel.id];
@@ -826,7 +829,7 @@ export class App {
       case 'sail': this.sendShip(shipId, portId); return;
       case 'hold': if (orderHold(w, shipId)) this.toast(t('own.held'), 'good'); break;
       case 'cancel': cancelOrder(w, shipId); break;
-      case 'dest': ui.destOpen = !ui.destOpen; break;
+      case 'dest': ui.destOpen = !ui.destOpen; ui.destOrder = null; break;
       case 'load': ui.load = n.dataset.v === '1'; break;
       case 'pick': this.setPicking(ui.picking === shipId ? null : shipId); return;
       case 'pick-cancel': this.setPicking(null); return;
@@ -862,7 +865,8 @@ export class App {
       case 'face': setCaptainFace(w, shipId, +n.dataset.face!); break;
       case 'retire': {
         const s = w.ships.find((x) => x.id === shipId);
-        if (!s || !window.confirm(t('own.retire.confirm', { ship: L(s.name) }))) return;
+        // (asked with the price in plain sight: the hull's price does not come back, and the next ship is dearer still)
+        if (!s || !s.own || !window.confirm(retireAsk(w, s))) return;
         if (retireOwn(w, shipId)) { this.toast(t('own.retired.toast', { ship: L(s.name) }), ''); this.select(null); }
         break;
       }
@@ -970,13 +974,14 @@ export class App {
       <p class="guide-hint">${t(all ? 'guide.done' : 'guide.' + next + '.hint')}</p>`);
   }
 
-  toast(msg: string, tone = '') {
+  /** `hold`: milliseconds the notice stays (longer for news the player should not miss) */
+  toast(msg: string, tone = '', hold = 2600) {
     const d = document.createElement('div');
     d.className = `toast ${tone}`;
     d.textContent = msg;
     this.el.toasts.appendChild(d);
-    setTimeout(() => d.classList.add('out'), 2600);
-    setTimeout(() => d.remove(), 3200);
+    setTimeout(() => d.classList.add('out'), hold);
+    setTimeout(() => d.remove(), hold + 600);
   }
 
   // --- rendering ---------------------------------------------------------------
@@ -1224,6 +1229,24 @@ export class App {
       }
       this.fleetSeen[s.id] = now;
     }
+    this.checkFounding();
+  }
+  /**
+   * Tell the player, once, when a fleet of their own can first be founded (the third ship is afloat, and the wait
+   * after a change of flag is over): until now nothing said so unless they happened to open the fleet's page.
+   * Not on loading a world in which it already can be.
+   */
+  private foundSeen: { w: World; can: boolean } | null = null;
+  private checkFounding() {
+    const w = this.w;
+    const can = foundingOpen(w);
+    const before = this.foundSeen?.w === w ? this.foundSeen.can : null;
+    // (while the opening page is up the news waits: it is told when the player is looking at the sea)
+    if (before === false && can && this.introOpen) return;
+    this.foundSeen = { w, can };
+    if (before !== false || !can) return;
+    this.toast(t('flag.found.ready', { dock: t('own.dock.title'), flag: t('flag.title'), found: t('flag.found') }), 'good', 9000);
+    if (SPEEDS[this.speedIdx] < 24) this.sound.chime('player', 3);
   }
 
   private refreshAll() {

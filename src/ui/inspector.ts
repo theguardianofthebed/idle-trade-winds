@@ -10,11 +10,12 @@ import { cargoUnits, netWorth } from '../sim/world';
 import type { ChronicleEvent, Decision, GoodId, PortState, Selection, Ship, Traits, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
-import { L, dayLabel, ent, esc, eventHtml, factionName, fmt, goodChip, t, tx } from './i18n';
+import { L, dayLabel, ent, esc, eventHtml, factionName, fmt, goodChip, ownFounded, t, tx } from './i18n';
 import { crestSvg, portEmblem, portraitSvg } from './portrait';
 import { fleetDues, flagHouse, knownAs } from '../sim/flag';
-import { flagKicker } from './flag';
-import { deedTipParams, keeperHtml, newFleetUi, ownBoonHtml, ownBuildHtml, ownCaptainHtml, ownOrdersHtml, portFleetHtml, shownFactions, type FleetUi } from './fleet';
+import { flagKicker, ownKicker } from './flag';
+import { deedTipParams, keeperHtml, liveDecision, newFleetUi, ownBoonHtml, ownBuildHtml, ownCaptainHtml, ownOrdersHtml, portFleetHtml, shownFactions, type FleetUi } from './fleet';
+import { OWN_FACTION } from '../sim/data';
 
 export function findEvent(w: World, id: number): ChronicleEvent | undefined {
   const a = w.chronicle;
@@ -132,7 +133,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   let out = `<header class="insp-head" style="--fc:${f.color}">
     <div class="insp-portrait">${s.own && s.alive ? `<button class="portrait-btn" data-own="faces" data-ship="${s.id}" title="${esc(t('own.face'))}">${portraitSvg(s.captain, look, s.kind, 92)}</button>` : portraitSvg(s.captain, s.factionId, s.kind, 92)}</div>
     <div class="insp-id">
-      <div class="kicker">${t('kind.' + s.kind)} · ${ent('faction', s.factionId)}${s.own && s.alive ? flagKicker(w) : ''}</div>
+      <div class="kicker">${s.own && s.alive && !ownFounded(w) ? ent('faction', OWN_FACTION, t('own.kicker.ship')) : `${t('kind.' + s.kind)} · ${ent('faction', s.factionId)}`}${s.own && s.alive ? flagKicker(w) : ''}</div>
       <h2>${esc(L(s.name))}</h2>
       <div class="sub">${esc(L(s.captain.title))} <b>${esc(L(s.captain.name))}</b> · ${t('insp.age', { n: s.captain.age })}</div>
       <div class="where">${shipWhere(w, s)}</div>
@@ -150,7 +151,8 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   // one of the player's ships: what Favour is for comes first (the two blessings), then the orders
   if (s.own && s.alive) out += blk(t('own.boon'), ownBoonHtml(w, s), 'blk-boon');
   if (s.own) out += blk(t('own.orders'), ownOrdersHtml(w, s, ui), 'blk-orders');
-  out += blk(t('insp.now'), decisionHtml(s.decision), 'blk-now');
+  // (one of the player's ships counts its hours of waiting from the clock, as the order line above does)
+  out += blk(t('insp.now'), decisionHtml(s.own ? liveDecision(w, s) : s.decision), 'blk-now');
   // (other ships: the old deeds, the two blessings among them, until the owner says whether they stay)
   if (!s.own) {
     const deeds: DeedId[] = s.kind === 'merchant' ? ['bless', 'whisper'] : s.kind === 'pirate' ? ['omen'] : ['bless'];
@@ -315,7 +317,8 @@ function portInspector(w: World, id: string, ui: FleetUi): string {
 
   const here = w.ships.filter((s) => s.alive && s.state === 'docked' && s.portId === id);
   const bound = w.ships.filter((s) => s.alive && s.state !== 'docked' && s.destPortId === id);
-  const shipsBlk = `<h5>${t('port.inHarbour')}</h5>` + (here.length ? `<div class="ent-list">${here.map((s) => ent('ship', s.id)).join('')}</div>` : `<p class="muted">${t('port.inHarbour.none')}</p>`) + (bound.length ? `<h5>${t('port.bound')}</h5><div class="ent-list">${bound.map((s) => ent('ship', s.id)).join('')}</div>` : '');
+  // (the block is headed "in harbour now": the list under it needs no second heading that says the same)
+  const shipsBlk = (here.length ? `<div class="ent-list">${here.map((s) => ent('ship', s.id)).join('')}</div>` : `<p class="muted">${t('port.inHarbour.none')}</p>`) + (bound.length ? `<h5>${t('port.bound')}</h5><div class="ent-list">${bound.map((s) => ent('ship', s.id)).join('')}</div>` : '');
 
   if (def.hidden) {
     out += `<p class="note">${t('port.hidden')}</p>`;
@@ -370,8 +373,9 @@ function portInspector(w: World, id: string, ui: FleetUi): string {
 
   out += blk(t('port.inHarbour'), shipsBlk);
 
-  const standing = shownFactions(w).filter((f) => f.kind === 'merchant').map((f) => `<li><span>${ent('faction', f.id)}</span>${biMeter((port.standing[f.id] ?? 0) / 100)}<b>${Math.round((f.player ? fleetDues(w, port) : tariffFor(port, f.id)) * 100)}%</b></li>`).join('');
-  out += blk(t('port.standing'), `<ul class="kv">${standing}</ul>`);
+  const standing = shownFactions(w).filter((f) => f.kind === 'merchant').map((f) => `<li><span>${ent('faction', f.id)}</span>${biMeter((port.standing[f.id] ?? 0) / 100)}<b title="${esc(t('port.dues'))}">${Math.round((f.player ? fleetDues(w, port) : tariffFor(port, f.id)) * 100)}%</b></li>`).join('');
+  // the figure beside each house is the dues its ships pay here: the column says so, and the line under it how that comes about
+  out += blk(t('port.standing'), `<div class="kv-head"><span>${t('port.welcome')}</span><b>${t('port.dues')}</b></div><ul class="kv">${standing}</ul><p class="hint">${t('port.standing.hint', { pct: Math.round(port.tariff * 100) })}</p>`);
   out += blk(t('port.events'), logHtml(w, port.log, 8));
   return out;
 }
@@ -429,16 +433,40 @@ function factionInspector(w: World, id: string, ui: FleetUi): string {
   let out = `<header class="insp-head" style="--fc:${f.color}">
     <div class="insp-portrait">${crestSvg(id, 88)}</div>
     <div class="insp-id">
-      <div class="kicker">${t('fkind.' + f.kind)} · ${t('fac.home')}: ${ent('port', f.homePortId)}</div>
+      <div class="kicker">${f.player ? ownKicker(w) : `${t('fkind.' + f.kind)} · ${t('fac.home')}: ${ent('port', f.homePortId)}`}</div>
       <h2>${esc(factionName(id))}</h2>
       <div class="sub"><i>“${esc(L(f.motto))}”</i></div>
     </div>
   </header>
   <p class="blurb">${f.player && flagHouse(w) ? t('flag.blurb', { house: ent('faction', flagHouse(w)!) }) : esc(L(f.blurb))}</p>`;
+  if (f.player) {
+    // The player's own page is not a merchant house's: the fleet block already gives the purse, the ships and what
+    // each is doing, so the house's "treasury · crews" and its list of crews are not said a second time. What the
+    // house's blocks have beyond that is kept: how the worth of purse and ships together has gone.
+    out += blk(t('own.fleet'), keeperHtml(w, ui), 'blk-orders');
+    if (fs.worth.length > 1) out += blk(t('own.worth'), `<div class="spark-row">${spark(fs.worth, 250, 36, f.color)}<b>${fmt(fs.worth[fs.worth.length - 1])}</b></div>`);
+  } else {
+    out += houseBlocks(w, id);
+  }
+  out += relationsBlocks(w, id);
+  return out;
+}
+
+/** a house's wealth and its crews */
+function houseBlocks(w: World, id: string): string {
+  const f = FACTION[id];
+  const fs = w.factions[id];
   const crews = w.ships.filter((s) => s.alive && s.factionId === id);
-  if (f.player) out += blk(t('own.fleet'), keeperHtml(w, ui), 'blk-orders');
+  let out = '';
   out += blk(t('fac.worth'), `<div class="stats"><div class="stat"><span>${t('fac.treasury')}</span><b>${fmt(fs.treasury)}</b></div><div class="stat"><span>${t('fac.crews')}</span><b>${crews.length}</b></div></div><div class="spark-row">${spark(fs.worth, 250, 36, f.color)}</div>${fs.respawnAt.length ? `<p class="note">${t('fac.replacing', { n: fs.respawnAt.length })}</p>` : ''}`);
   out += blk(t('fac.crews'), `<ul class="here">${crews.map((s) => `<li class="k-${s.kind}">${ent('ship', s.id)}<small>${esc(L(s.captain.name))} · ${tx(s.decision?.key ?? 'goal.none', s.decision?.params ?? {})}</small></li>`).join('')}</ul>`);
+  return out;
+}
+
+/** how a house (or the player's ships) stands with the others, and what has lately happened to it */
+function relationsBlocks(w: World, id: string): string {
+  const fs = w.factions[id];
+  let out = '';
   const rel = shownFactions(w).filter((o) => o.id !== id).map((o) => {
     const v = fs.relations[o.id] ?? 0;
     const note = fs.relationNotes.find((n) => n.other === o.id);

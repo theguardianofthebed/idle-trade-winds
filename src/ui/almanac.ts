@@ -10,6 +10,7 @@ import { ICON, goodIcon, iconFor } from './icons';
 import { L, clock, dayLabel, ent, esc, eventHtml, factionName, fmt, t, tx } from './i18n';
 import { dangerLevel, findEvent, portStatusChips, rankLabel, relLevel } from './inspector';
 import { shownFactions } from './fleet';
+import { ownKicker } from './flag';
 import { crestSvg } from './portrait';
 
 export type AlmTab = 'glance' | 'trade' | 'crews' | 'waters' | 'houses' | 'ports' | 'chronicle';
@@ -346,12 +347,12 @@ function housesTab(w: World): string {
     else if (!pirateSide && v <= -60) pacts.push(`<li class="bad">${fill('alm.feud')}</li>`);
     else if (bothPir && v <= -60) pacts.push(`<li class="bad">${fill('alm.feud')}</li>`);
   }
-  for (const inc of w.incidents) if (inc.kind === 'dispute' && inc.portId && inc.factionA) pacts.push(`<li class="warn">${t('port.status.dispute', { faction: '' }).replace(/\s*$/, '')} ${ent('faction', inc.factionA)} ↔ ${ent('port', inc.portId)}</li>`);
+  for (const inc of w.incidents) if (inc.kind === 'dispute' && inc.portId && inc.factionA) pacts.push(`<li class="warn">${t('alm.dispute', { f0: ent('faction', inc.factionA), port: ent('port', inc.portId) })}</li>`);
   out += `<div class="two"><section class="card"><h3>${t('alm.feuds')}</h3>${pacts.length ? `<ul class="pacts">${pacts.join('')}</ul>` : `<p class="muted">${t('alm.feuds.none')}</p>`}</section>`;
   out += `<section class="card"><h3>${t('fac.worth')}</h3><ul class="houses">${FS.map((f) => {
     const fs = w.factions[f.id];
     const n = w.ships.filter((s) => s.alive && s.factionId === f.id).length;
-    return `<li data-sel="faction:${f.id}">${crestSvg(f.id, 34)}<div><b>${esc(factionName(f.id))}</b><small>${t('fkind.' + f.kind)} · ${t('fac.crews')} ${n}</small></div>${spark(fs.worth.length > 1 ? fs.worth : [0, 0], 110, 26, f.color)}<b class="num">${fmt(fs.worth[fs.worth.length - 1] ?? fs.treasury)}</b></li>`;
+    return `<li data-sel="faction:${f.id}">${crestSvg(f.id, 34)}<div><b>${esc(factionName(f.id))}</b><small>${f.player ? [ownKicker(w, false), `${t('own.ships')} ${n}`].filter(Boolean).join(' · ') : `${t('fkind.' + f.kind)} · ${t('fac.crews')} ${n}`}</small></div>${spark(fs.worth.length > 1 ? fs.worth : [0, 0], 110, 26, f.color)}<b class="num">${fmt(fs.worth[fs.worth.length - 1] ?? fs.treasury)}</b></li>`;
   }).join('')}</ul></section></div>`;
   return out;
 }

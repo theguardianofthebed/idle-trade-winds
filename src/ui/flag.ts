@@ -1,10 +1,11 @@
 // The flag over the player's ships in the interface: the houses to choose from, what the flag in use gives and
 // takes, and founding a fleet of one's own (the rules are in sim/flag.ts).
 import { FACTION, FACTIONS, OWN_FACTION } from '../sim/data';
-import { FLAG, FLAG_HOUSES, canFound, canJoin, flagCount, flagHouse, flagShare, flagWait, hasFlag, houseHomes } from '../sim/flag';
+import { FLAG, FLAG_HOUSES, canFound, canJoin, flagCount, flagHouse, flagShare, flagWait, fleetName, hasFlag, houseHomes } from '../sim/flag';
+import { ownShips } from '../sim/fleet';
 import { relation } from '../sim/relations';
 import type { World } from '../sim/types';
-import { L, ent, esc, factionName, fmt, t } from './i18n';
+import { L, ent, esc, factionName, fmt, ownFounded, t } from './i18n';
 import { crestSvg } from './portrait';
 
 /** what the flag's part of the interface remembers between two drawings of the panel */
@@ -61,6 +62,29 @@ export function firstFlagHtml(w: World): string {
   return `<div class="flag-first"><h5>${t('flag.choose')}</h5><p class="hint">${t('flag.choose.hint', { n: FLAG.foundShips })}</p>${flagChooserHtml(w)}</div>`;
 }
 
+/**
+ * May the player found a fleet of their own for the first time, now? (The interface tells them when this turns
+ * true — the third ship is afloat and no wait after a change of flag stands in the way — since nothing else does.)
+ * Not true of a fleet already founded once: raising its colours again is no news.
+ */
+export const foundingOpen = (w: World) => !w.player.flag.founded && !!flagHouse(w) && canFound(w).ok;
+
+/**
+ * Why a fleet of the player's own cannot be founded just now (or its colours raised again): every reason that
+ * stands in the way, each as a sentence — too few ships, and the wait after a change of flag. Empty when nothing does.
+ */
+export function foundBlocks(w: World): string[] {
+  const f = w.player.flag;
+  if (!flagHouse(w)) return [];
+  const out: string[] = [];
+  const have = ownShips(w).length;
+  // (a fleet once founded may raise its colours again however few ships are left of it: sim/flag.ts)
+  if (!f.founded && have < FLAG.foundShips) out.push(`${t('flag.fewShips', { n: FLAG.foundShips })} ${t('flag.fewShips.now', { have })}`);
+  const wait = flagWait(w);
+  if (wait > 0) out.push(t(f.founded ? 'flag.again.wait' : 'flag.found.wait', { days: wait }));
+  return out;
+}
+
 /** on the fleet page: the flag the ships fly, what it gives and takes, and the ways to change it */
 export function flagHtml(w: World, ui: FlagUi): string {
   const f = w.player.flag;
@@ -81,15 +105,18 @@ export function flagHtml(w: World, ui: FlagUi): string {
     out += `<li class="no"><i>−</i><span>${esc(t('flag.perk.share', { pct: pct(share), n: flagCount(w, house), per: pct(FLAG.share.perShip) }))}</span></li>`;
     out += `</ul>`;
   } else {
-    out += `<p class="flag-line" style="--fc:${FACTION[OWN_FACTION].color}">${crestSvg(OWN_FACTION, 30)}<span>${t('flag.now.own', { name: `<b>${esc(factionName(OWN_FACTION))}</b>` })}</span></p>`;
+    out += `<p class="flag-line" style="--fc:${FACTION[OWN_FACTION].color}">${crestSvg(OWN_FACTION, 30)}<span>${t(fleetName(w) ? 'flag.now.own' : 'flag.now.own.plain', { name: `<b>${esc(factionName(OWN_FACTION))}</b>` })}</span></p>`;
     out += `<ul class="checks perks flag-perks"><li class="ok"><i>✓</i><span>${esc(t('flag.own.perk'))}</span></li></ul>`;
   }
-  // the ledger: what the houses have taken, and what their name has been worth (so the player can judge the flag)
-  if (f.dues > 0 || f.gain > 0) out += `<p class="patron-books"><span>${t('flag.books.dues', { gold: gold(f.dues) })}</span><span>${t('flag.books.gain', { gold: gold(f.gain) })}</span></p>`;
+  // the ledger: what the houses have taken, and what their name has been worth (so the player can judge the flag).
+  // These are sums over the whole game: said so, and under the player's own colours told as a thing of the past
+  // (or "no share to anyone" just above would seem to be contradicted).
+  const books = house ? '' : '.past';
+  if (f.dues > 0 || f.gain > 0) out += `<p class="patron-books"><span>${t('flag.books.dues' + books, { gold: gold(f.dues) })}</span><span>${t('flag.books.gain' + books, { gold: gold(f.gain) })}</span></p>`;
   if (ui.founding) {
     // (a fleet already founded is only being renamed; one being founded is asked its name first)
     const naming = f.founded && !house;
-    out += `<div class="own-captain"><p class="note">${t(naming ? 'flag.rename.ask' : 'flag.found.ask', { days: FLAG.changeDays })}</p><div class="own-rename"><input type="text" maxlength="24" value="${esc(f.name ?? factionName(OWN_FACTION))}" data-own-fleet aria-label="${esc(t('flag.rename.ask'))}"><button class="btn" data-own="found-ok">${t(naming ? 'own.rename.ok' : 'flag.found.ok')}</button><button class="btn ghost" data-own="found-no">${t('ui.cancel')}</button></div></div>`;
+    out += `<div class="own-captain"><p class="note">${t(naming ? 'flag.rename.ask' : 'flag.found.ask', { days: FLAG.changeDays })}</p><div class="own-rename"><input type="text" maxlength="24" value="${esc(f.name ?? L(FACTION[OWN_FACTION].name))}" data-own-fleet aria-label="${esc(t('flag.rename.ask'))}"><button class="btn" data-own="found-ok">${t(naming ? 'own.rename.ok' : 'flag.found.ok')}</button><button class="btn ghost" data-own="found-no">${t('ui.cancel')}</button></div></div>`;
   } else {
     out += `<div class="deeds">`;
     if (house) {
@@ -98,11 +125,12 @@ export function flagHtml(w: World, ui: FlagUi): string {
       out += `<button class="deed" data-own="found" ${can.ok ? '' : 'disabled'} title="${esc(tip)}"><span class="deed-name">${t(f.founded ? 'flag.found.again' : 'flag.found')}</span></button>`;
     } else out += `<button class="deed" data-own="found"><span class="deed-name">${t('flag.rename')}</span></button>`;
     out += `<button class="deed ${ui.flags ? 'on' : ''}" data-own="flags" aria-expanded="${ui.flags}"><span class="deed-name">${t(house ? 'flag.choose.change' : 'flag.choose.join')}</span></button></div>`;
-    // (why the fleet cannot be founded yet is said in words, not only in a tip that needs the mouse)
-    if (house && !f.founded && !canFound(w).ok && wait <= 0) out += `<p class="hint">${t('flag.fewShips', { n: FLAG.foundShips })}</p>`;
+    // (when the flag may be changed again: the chooser says it itself when it is open)
+    if (wait > 0 && !ui.flags) out += `<p class="note">${t('flag.wait', { days: wait })}</p>`;
+    // why the fleet cannot be founded yet is said in words, not only in a tip that needs the mouse — every reason, not only the first
+    for (const why of foundBlocks(w)) out += `<p class="hint found-why">${esc(why)}</p>`;
   }
   if (ui.flags && !ui.founding) out += flagChooserHtml(w);
-  else if (wait > 0) out += `<p class="note">${t('flag.wait', { days: wait })}</p>`;
   return out + `</div>`;
 }
 
@@ -110,4 +138,16 @@ export function flagHtml(w: World, ui: FlagUi): string {
 export function flagKicker(w: World): string {
   const house = flagHouse(w);
   return house ? ` · ${t('flag.under', { house: ent('faction', house) })}` : '';
+}
+
+/**
+ * The small line above the title of the player's own page (and beside it in lists), in place of "merchant house ·
+ * home: …", which is true of the houses and not of the player: a fleet once it is founded, and whose flag the ships
+ * fly. `link`: the house's name can be clicked.
+ */
+export function ownKicker(w: World, link = true): string {
+  const house = flagHouse(w);
+  const name = (id: string) => (link ? ent('faction', id) : esc(factionName(id)));
+  const under = house ? t('flag.under', { house: name(house) }) : '';
+  return ownFounded(w) ? t('own.kicker.fleet') + (under ? ` · ${under}` : '') : under;
 }
