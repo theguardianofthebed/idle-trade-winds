@@ -1,6 +1,7 @@
 // Daily life aboard: wages, morale, desertion, mutiny, bankruptcy, new crews.
 import { CALMED, turnsAside } from './boon';
 import { bury, emit, forgetShip, fx } from './chronicle';
+import { note } from './daybook';
 import { FACTION, FACTIONS, PORT, WATERS, openPorts } from './data';
 import { OWN_OVERDRAFT, dialsOf, settleAshore } from './fleet';
 import { CHARTER_MAX } from './growth';
@@ -36,6 +37,7 @@ export function settleDebts(w: World, s: Ship): boolean {
     fac.treasury -= need;
     s.gold += need;
     s.debt += need;
+    note(w, s, 'bail', need);
     emit(w, { type: 'ev.bailout', tag: 'crew', weight: 1, ships: [s.id], portId: s.portId ?? undefined, factions: [s.factionId], pos: { ...s.pos }, data: { gold: need } });
     return true;
   }
@@ -104,7 +106,7 @@ export function dailyCrews(w: World) {
       for (const k in m.danger) m.danger[k] = Math.max(0.03, m.danger[k] * 0.975);
       // --- bankruptcy
       if (s.gold < -380 && s.state === 'docked' && cargoUnits(s) === 0 && !settleDebts(w, s)) continue;
-      if (s.debt > 0 && s.gold > 500) { const pay = Math.min(s.debt, 120); s.gold -= pay; s.debt -= pay; w.factions[s.factionId].treasury += pay; }
+      if (s.debt > 0 && s.gold > 500) { const pay = Math.min(s.debt, 120); s.gold -= pay; s.debt -= pay; w.factions[s.factionId].treasury += pay; note(w, s, 'repaid', pay); }
     }
 
     // --- crew tension
@@ -125,11 +127,13 @@ export function dailyCrews(w: World) {
         s.captain = makeCaptain(w, s.kind, FACTION[s.factionId].bias);
         if (s.own) Object.assign(s.captain.traits, dials); // the new captain takes up the same standing orders (the switches stay with the ship)
         s.morale = 0.55;
+        note(w, s, 'crew');
         emit(w, { type: 'ev.mutiny', tag: 'crew', weight: 3, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId], data: { old: old.en, oldKo: old.ko } });
       } else {
         const n = Math.min(s.crew - 3, irange(w, 1, 3));
         s.crew -= n;
         s.morale = clamp(s.morale + 0.08, 0, 1);
+        note(w, s, 'crew');
         emit(w, { type: 'ev.desertion', tag: 'crew', weight: 1, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId], data: { n } });
       }
     }

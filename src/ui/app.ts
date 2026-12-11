@@ -13,6 +13,7 @@ import { FLAG, canFound, canJoin, flagHouse, foundFleet, hasFlag, joinHouse, nam
 import { patronStep } from '../sim/patron';
 import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { foundingOpen } from './flag';
+import { awayHtml, markNow, wasAway, type AwayMark } from './daybook';
 import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, helpLines, liveDecision, newFleetUi, retireAsk, type FleetUi } from './fleet';
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
@@ -55,6 +56,8 @@ export interface Settings {
   gazette: boolean;
   /** petitions arrive as open cards (off: only a small lantern with a count) */
   petCards: boolean;
+  /** a player who comes back after leaving the game to itself is shown what their ships did meanwhile */
+  away: boolean;
   sound: boolean;
   /** 0..1 */
   musicVol: number;
@@ -153,6 +156,15 @@ export class App {
   /** a button of the ship's strategy was just pressed with the keyboard */
   private ruleByKey = false;
   private fleetUi: FleetUi = newFleetUi();
+  /** how the player's ships stood when the player was last seen at the game (what "while you were away" is told from) */
+  private seen: AwayMark | null = null;
+  /** when the player was last seen, and when the mark above was last taken (ms of real time) */
+  private seenAt = performance.now();
+  private markAt = 0;
+  /** the window has been hidden or out of focus since the player was last seen */
+  private unseen = false;
+  /** "while you were away" is open: the two marks it tells of */
+  private awayCard: { from: AwayMark; back: AwayMark } | null = null;
 
   constructor(root: HTMLElement, host: AppHost) {
     this.root = root;
@@ -222,6 +234,7 @@ export class App {
       <aside class="insp panel"><button class="x" data-act="insp-close" title="${t('ui.close')} (Esc)">${ICON.close}</button><div class="insp-body"></div></aside>
       <div class="petitions"></div>
       <div class="gazette panel"></div>
+      <div class="gazette awaycard panel"></div>
       <div class="toasts"></div>
       <div class="tip"></div>
       <section class="almanac panel">
@@ -237,7 +250,7 @@ export class App {
         <div class="menu-row vol ${s.sound ? '' : 'dim'}"><span>${t('ui.music')}</span><input type="range" min="0" max="100" step="5" value="${Math.round(s.musicVol * 100)}" data-vol="music" aria-label="${t('ui.music')}"><output>${Math.round(s.musicVol * 100)}</output></div>
         <div class="menu-row vol ${s.sound ? '' : 'dim'}"><span>${t('ui.sfx')}</span><input type="range" min="0" max="100" step="5" value="${Math.round(s.sfxVol * 100)}" data-vol="sfx" aria-label="${t('ui.sfx')}"><output>${Math.round(s.sfxVol * 100)}</output></div>
         <h3>${t('notify.title')}</h3>
-        ${(['gazette', 'petCards'] as const).map((k) => `<div class="menu-row"><span>${t('notify.' + k)}<small class="hint">${t('notify.' + k + '.hint')}</small></span><div class="seg"><button data-notify="${k}" data-on="1" class="${s[k] ? 'on' : ''}">${t('ui.on')}</button><button data-notify="${k}" data-on="0" class="${s[k] ? '' : 'on'}">${t('ui.off')}</button></div></div>`).join('')}
+        ${(['gazette', 'away', 'petCards'] as const).map((k) => `<div class="menu-row"><span>${t('notify.' + k)}<small class="hint">${t('notify.' + k + '.hint')}</small></span><div class="seg"><button data-notify="${k}" data-on="1" class="${s[k] ? 'on' : ''}">${t('ui.on')}</button><button data-notify="${k}" data-on="0" class="${s[k] ? '' : 'on'}">${t('ui.off')}</button></div></div>`).join('')}
         <h3>${t('save.title')}</h3>
         <p class="muted">${t('save.hint')}</p>
         <ul class="slots"></ul>
@@ -269,7 +282,7 @@ export class App {
       ui: q('.ltw-ui'), day: q('.r-day'), season: q('.r-season'), clock: q('.r-clock'), tod: q('.r-tod'), sky: q('.r-sky'), skyIco: q('.r-sky-ico'),
       orbit: q('.dial-orbit'), dialSky: q('.dial-sky'), favorBar: q('.favor-bar i'), favorN: q('.favor-n'), favor: q('.favor'),
       feed: q('.feed'), feedChips: q('.feed-chips'), feedList: q('.feed-list'), insp: q('.insp'), inspBody: q('.insp-body'),
-      petitions: q('.petitions'), gazette: q('.gazette'), toasts: q('.toasts'), tip: q('.tip'), almanac: q('.almanac'), almBody: q('.alm-body'),
+      petitions: q('.petitions'), gazette: q('.gazette'), away: q('.awaycard'), toasts: q('.toasts'), tip: q('.tip'), almanac: q('.almanac'), almBody: q('.alm-body'),
       menu: q('.overlay.menu'), intro: q('.overlay.intro'), banner: q('.banner'), speeds: q('.speeds'), toggles: q('.toggles'),
       dock: q('.fleet-dock'), pickbar: q('.pickbar'), slots: q('.slots'), guide: q('.guide'),
     };
@@ -330,6 +343,10 @@ export class App {
       }
     });
     window.addEventListener('keydown', (e) => this.onKey(e));
+    // any sign of the player: they are here (and if they have been away, they are told what they missed)
+    const here = () => this.present();
+    for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focus'] as const) window.addEventListener(ev, here, { passive: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) here(); });
     const touch = () => (this.inputAt = performance.now());
     window.addEventListener('wheel', touch, { passive: true });
     window.addEventListener('keydown', (e) => { if ('wasdqeWASDQE'.includes(e.key) || e.key.startsWith('Arrow')) touch(); });
@@ -371,6 +388,7 @@ export class App {
     else if (k === 'Escape') {
       if (this.fleetUi.picking) this.setPicking(null);
       else if (this.menuOpen) this.toggleMenu();
+      else if (this.awayCard) this.closeAway();
       else if (this.almOpen) this.toggleAlmanac();
       else if (this.sel) this.select(null);
     } else if (k === 'f' || k === 'F') this.toggleFollow();
@@ -390,7 +408,7 @@ export class App {
     if (e.detail > 0) (target.closest?.(STRATEGY_CONTROLS) as HTMLElement | null)?.blur();
     if ((n = hit('data-deed'))) { this.deed(n.dataset.deed as DeedId, n.dataset.target!); return; }
     if ((n = hit('data-pet'))) { this.petition(+n.dataset.pet!, n.dataset.choice!); return; }
-    if ((n = hit('data-notify'))) { this.setNotify(n.dataset.notify as 'gazette' | 'petCards', n.dataset.on === '1'); return; }
+    if ((n = hit('data-notify'))) { this.setNotify(n.dataset.notify as 'gazette' | 'petCards' | 'away', n.dataset.on === '1'); return; }
     if ((n = hit('data-filter'))) { this.setFilter(n.closest('[data-scope]')?.getAttribute('data-scope') === 'alm' ? this.almFilter : this.feedFilter, n.dataset.filter!); return; }
     if ((n = hit('data-tab'))) { this.almTab = n.dataset.tab as AlmTab; this.el.almBody.scrollTop = 0; this.renderAlmanac(true); return; }
     if ((n = hit('data-speed'))) { this.setSpeed(+n.dataset.speed!); return; }
@@ -429,6 +447,9 @@ export class App {
       case 'tgl-mine': this.toggleSetting('mine'); break;
       case 'gazette-close': this.timers.gazette = 0; this.el.gazette.classList.remove('open'); break;
       case 'gazette-off': this.setNotify('gazette', false); this.toast(t('gazette.off.done'), ''); break;
+      case 'away-close': this.closeAway(); break;
+      case 'away-off': this.setNotify('away', false); this.toast(t('away.off.done'), ''); break;
+      case 'away-fleet': this.closeAway(); this.select({ kind: 'faction', id: OWN_FACTION }, true); break;
       case 'pets-peek': this.petsPeek = !this.petsPeek; this.renderPetitions(); break;
       case 'banner': if (this.bannerEv) this.focusEvent(this.bannerEv.id); break;
       case 'saves': if (!this.menuOpen) this.toggleMenu(); this.el.slots.scrollIntoView({ block: 'center' }); break;
@@ -454,6 +475,10 @@ export class App {
     this.el.ui.classList.remove('intro-on');
     this.renderSpeeds();
     this.renderGuide();
+    // (the player is here now: what they are told on coming back is reckoned from this moment)
+    this.seen = markNow(this.w);
+    this.seenAt = this.markAt = performance.now();
+    this.unseen = false;
   }
   togglePause() {
     this.paused = !this.paused;
@@ -571,12 +596,13 @@ export class App {
     this.host.saveSettings();
   }
   /** switch one kind of notice on or off (the menu's "Notices", or "stop showing this" on the Dawn Ledger itself) */
-  private setNotify(k: 'gazette' | 'petCards', on: boolean) {
+  private setNotify(k: 'gazette' | 'petCards' | 'away', on: boolean) {
     this.host.settings[k] = on;
     this.host.saveSettings();
     this.el.menu.querySelectorAll<HTMLElement>(`[data-notify="${k}"]`).forEach((b) => b.classList.toggle('on', (b.dataset.on === '1') === on));
     if (k === 'gazette' && !on) { this.timers.gazette = 0; this.el.gazette.classList.remove('open'); }
     if (k === 'petCards') { this.petsPeek = false; this.renderPetitions(); }
+    if (k === 'away' && !on) this.closeAway();
   }
   private applyOverlays() {
     const s = this.host.settings;
@@ -600,6 +626,7 @@ export class App {
     this.el.insp.classList.toggle('open', !!this.sel);
     this.applyOverlays();
     this.refreshAll();
+    this.renderAway();
   }
   private setFilter(f: ChronFilter, v: string) {
     if (v === 'all') f.tags.clear();
@@ -1170,12 +1197,42 @@ export class App {
   }
 
   private dawn() {
-    if (!this.host.settings.gazette) return;
+    // (the card that tells a returning player of the days they missed is not pushed aside by one more morning)
+    if (!this.host.settings.gazette || this.awayCard) return;
     const html = gazetteHtml(this.w);
     if (!html) return;
     this.el.gazette.innerHTML = html;
     this.el.gazette.classList.add('open');
     this.timers.gazette = SPEEDS[this.speedIdx] >= 24 ? 7 : 14;
+  }
+
+  /**
+   * The player has shown a sign of life. If they have been away long enough for the sea to have moved on, they are
+   * met with what their ships did meanwhile; either way, this is now the moment they were last seen.
+   */
+  private present() {
+    const now = performance.now();
+    const w = this.w;
+    const back = markNow(w);
+    if (this.seen && !this.introOpen && this.host.settings.away && wasAway(w, this.seen, back, (now - this.seenAt) / 1000, this.unseen)) {
+      this.awayCard = { from: this.seen, back };
+      this.renderAway();
+    }
+    this.seenAt = now;
+    this.unseen = false;
+    // (the pointer says "here" many times a second: the mark need not be taken afresh more often than once a second)
+    if (!this.seen || now - this.markAt > 1000) { this.seen = back; this.markAt = now; }
+  }
+  private renderAway() {
+    if (!this.awayCard) { this.el.away.classList.remove('open'); return; }
+    this.timers.gazette = 0;
+    this.el.gazette.classList.remove('open');
+    this.el.away.innerHTML = awayHtml(this.w, this.awayCard.from, this.awayCard.back);
+    this.el.away.classList.add('open');
+  }
+  private closeAway() {
+    this.awayCard = null;
+    this.el.away.classList.remove('open');
   }
 
   /** let the camera wander to wherever something is happening */
@@ -1309,6 +1366,7 @@ export class App {
       this.lastDay = day;
       this.dawn();
     }
+    if (!this.unseen && (document.hidden || !document.hasFocus())) this.unseen = true;
     if (this.timers.gazette > 0 && !this.gazetteHover) {
       this.timers.gazette -= dt;
       if (this.timers.gazette <= 0) this.el.gazette.classList.remove('open');

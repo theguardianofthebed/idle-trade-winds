@@ -14,6 +14,7 @@
 //    orders, takes up its own trade again after a few days.
 // ---------------------------------------------------------------------------
 import { bury, emit, fx } from './chronicle';
+import { note } from './daybook';
 import { OWN_FACTION, PORT, openPorts } from './data';
 import { sailByOrder, waitsOutStorms } from './merchants';
 import { worksNeeded } from './growth';
@@ -168,7 +169,10 @@ export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnPrese
   if (pay === 'favor') {
     w.player.favor -= cost.favor;
     w.player.spent += cost.favor;
-  } else w.factions[OWN_FACTION].treasury -= cost.gold;
+  } else {
+    w.factions[OWN_FACTION].treasury -= cost.gold;
+    note(w, null, 'hulls', cost.gold);
+  }
   const s = makeShip(w, OWN_FACTION, portId);
   // the hull is the yard's, not a roll of the world's dice; the rest is the same for every ship of the player's
   s.capacity = hull.capacity;
@@ -183,6 +187,7 @@ export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnPrese
   applyStrategy(s, strategy);
   w.ships.push(s);
   w.player.launched++;
+  note(w, s, 'launched');
   emit(w, { type: 'ev.own.launch', tag: 'player', weight: 2, ships: [s.id], portId, factions: [OWN_FACTION], pos: PORT[portId].dock, data: { n: ownShips(w).length } });
   fx(w, { kind: 'spawn', pos: PORT[portId].dock, shipId: s.id });
   fx(w, { kind: 'bless', pos: PORT[portId].dock, shipId: s.id, power: 0.8 });
@@ -381,6 +386,7 @@ export function retireOwn(w: World, shipId: string): boolean {
   // hull: a ship launched and paid off at once must leave the purse no fuller than it was.
   const back = Math.max(0, Math.round(netWorth(w, s)) - OWN_FLOAT);
   w.factions[OWN_FACTION].treasury += back;
+  note(w, s, 'back', back);
   s.alive = false;
   s.state = 'sunk';
   s.busyUntil = w.t;
@@ -414,6 +420,7 @@ export function settleAshore(w: World, s: Ship) {
   s.alive = false;
   s.state = 'sunk';
   s.busyUntil = w.t; // gone at once: it did not sink
+  note(w, s, 'lost');
   bury(w, s, 'settled');
 }
 
@@ -449,6 +456,7 @@ export function sponsor(w: World, portId: string, held = 0): boolean {
   const before = Math.max(held, patronStep(port, OWN_FACTION));
   w.factions[OWN_FACTION].treasury -= gold;
   port.treasury += gold;
+  note(w, null, 'gifts', gold);
   const mine = (port.patron[OWN_FACTION] ||= { pts: 0, given: 0, gain: 0 });
   mine.pts = Math.min(PATRON.cap, mine.pts + 1);
   mine.given += gold;

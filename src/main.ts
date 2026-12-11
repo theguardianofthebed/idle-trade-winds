@@ -44,6 +44,7 @@ function loadSettings(): Settings {
     guideOff: false,
     gazette: true,
     petCards: true,
+    away: true,
     sound: true,
     musicVol: 0.7,
     sfxVol: 0.7,

@@ -2,6 +2,7 @@
 // Merchant crews: imperfect knowledge, scored options, learning from results.
 // ---------------------------------------------------------------------------
 import { dayOf, emit, fx } from './chronicle';
+import { note, noteVoyage } from './daybook';
 import { FACTION, GOOD, GOOD_IDS, PORT, WATER, openPorts } from './data';
 import { settleDebts } from './crew';
 import { IDLE_HOURS, ownStandingOrders } from './fleet';
@@ -562,6 +563,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     s.stats.profit += profit;
     s.stats.trips++;
     m.ledger.unshift({ from: trip.from, to: portId, day: dayOf(w.t), profit: Math.round(profit), expected: Math.round(trip.expected), good: topGood });
+    noteVoyage(w, s, profit);
     if (m.ledger.length > 12) m.ledger.pop();
 
     // --- learning: the route's habit weight follows how the trip actually went
@@ -587,7 +589,11 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
       // (never more than the tithe: FLAG.share.max is below it)
       const share = houseShare(w, s, profit);
       w.factions[s.factionId].treasury += tithe - share;
-      if (s.own) s.own.paid += tithe - share;
+      if (s.own) {
+        s.own.paid += tithe - share;
+        note(w, s, 'earned', tithe - share);
+        note(w, s, 'share', share);
+      }
       s.morale = clamp(s.morale + clamp(profit / 900, 0, 0.14), 0, 1);
     } else {
       s.morale = clamp(s.morale + clamp(profit / 700, -0.16, 0), 0, 1);
@@ -675,7 +681,10 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     const gift = (s.gold - 2400) * 0.5;
     s.gold -= gift;
     w.factions[s.factionId].treasury += gift;
-    if (s.own) s.own.paid += gift;
+    if (s.own) {
+      s.own.paid += gift;
+      note(w, s, 'earned', gift);
+    }
   }
   // (a ship of the player's told not to enlarge itself keeps the coin, and the surplus goes to the fleet's purse)
   // (and each of the player's hulls can only be widened so far: a runner never becomes a hauler)

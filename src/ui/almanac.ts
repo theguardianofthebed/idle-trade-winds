@@ -6,6 +6,7 @@ import { portPath } from '../sim/nav';
 import { netWorth } from '../sim/world';
 import type { ChronicleEvent, DaySummary, Ship, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
+import { gazetteFleetHtml } from './daybook';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, clock, dayLabel, ent, esc, eventHtml, factionName, fmt, t, tx } from './i18n';
 import { dangerLevel, findEvent, portStatusChips, rankLabel, relLevel } from './inspector';
@@ -423,7 +424,7 @@ export function gazetteHtml(w: World): string {
   if (!d) return '';
   const heads = d.headlines.map((id) => findEvent(w, id)).filter((e): e is ChronicleEvent => !!e && e.type !== 'ev.petition').sort((a, b) => b.weight - a.weight).slice(0, 4);
   return `<header><span class="gz-ico">${ICON.book}</span><div><h3>${t('gazette.title')}</h3><small>${t('gazette.sub', { n: d.day + 1 })}</small></div><button class="x" data-act="gazette-close" title="${t('ui.close')}">${ICON.close}</button></header>
-  <p class="gz-line">${daySummaryLine(d) || t('alm.quietDay')}</p>
+  ${gazetteFleetHtml(w)}<p class="gz-line">${daySummaryLine(d) || t('alm.quietDay')}</p>
   ${heads.length ? `<ul class="log">${heads.map((e) => headlineRow(e, false)).join('')}</ul>` : `<p class="muted">${t('alm.quietDay')}</p>`}
   <div class="gz-foot"><button class="link" data-act="almanac">${t('gazette.open')} →</button><button class="link quiet" data-act="gazette-off">${t('gazette.off')}</button></div>`;
 }

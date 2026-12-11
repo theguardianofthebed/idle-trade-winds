@@ -635,6 +635,63 @@ export interface Player {
   launched: number;
   /** whose flag the player's ships fly (see flag.ts) */
   flag: Flag;
+  /** what the player's ships have done, day by day (see daybook.ts) */
+  book: Daybook;
+}
+
+/**
+ * The count of what the player's ships have done and met with (daybook.ts). Every figure only ever grows: what
+ * happened over some days is the count at their end less the count at their beginning.
+ */
+export interface FleetTally {
+  /** gold the ships have paid into the purse: a share of each voyage's profit, and whatever a ship had to spare */
+  earned: number;
+  /** gold the ships have paid back of what the purse once lent them to stay afloat */
+  repaid: number;
+  /** gold that came back to the purse when a ship was paid off */
+  back: number;
+  /** gold the purse has lent to ships that could not pay their way */
+  bail: number;
+  /** gold the purse has given to harbours */
+  gifts: number;
+  /** gold the purse has paid for hulls */
+  hulls: number;
+  /** gold a house has taken as its share (under a house's flag; never out of the purse: out of what would have reached it) */
+  share: number;
+  /** voyages brought to an end, those among them that lost money, and what all of them made */
+  voyages: number;
+  losing: number;
+  profit: number;
+  /** times pirates ran one of the ships down, the times the ship (or a neighbour) beat them off, and what was taken (gold and cargo) */
+  raids: number;
+  beaten: number;
+  robbed: number;
+  /** times a storm left one of the ships badly knocked about */
+  storms: number;
+  /** misfortunes a blessing turned aside */
+  spared: number;
+  /** times hands slipped away or the crew rose against its captain */
+  crew: number;
+  /** small strokes of luck met at sea */
+  finds: number;
+  /** ships put to sea, and ships lost (sunk, or their crews gone ashore for good; not those the player paid off) */
+  launched: number;
+  lost: number;
+}
+
+/** one closed day of the daybook: the count as it stood at the end of that day, the purse and the ships afloat then */
+export interface DaybookPage {
+  day: number;
+  purse: number;
+  ships: number;
+  tally: FleetTally;
+}
+
+export interface Daybook {
+  /** the count as it stands now */
+  total: FleetTally;
+  /** the last days' closing pages, oldest first (kept only once the player has put a ship to sea) */
+  days: DaybookPage[];
 }
 
 /** The flag over the player's ships: a merchant house's, or their own once they have founded a fleet (flag.ts). */

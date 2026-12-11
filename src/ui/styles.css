@@ -360,6 +360,35 @@ b.rel1, b.rel2 { color: var(--good); }
 .gz-foot { display: flex; align-items: baseline; justify-content: space-between; }
 .link.quiet { color: var(--muted); font-size: 11.5px; }
 .link.quiet:hover { color: var(--cream); }
+/* --- the daybook of the player's ships (Dawn Ledger, fleet panel, "while you were away") --- */
+.bk { padding: 2px 12px 6px; font-size: 12.5px; line-height: 1.5; }
+.insp .bk { padding: 2px 0 6px; }
+.bk h4, .bk-h { font-family: var(--ltw-font-display); font-size: 13.5px; color: #cdb7f2; margin: 2px 0 4px; letter-spacing: 0.02em; }
+.bk-h { padding: 4px 12px 0; }
+.bk-dawn { border-bottom: 1px solid var(--line-soft); margin-bottom: 6px; padding-bottom: 8px; }
+.bk-line { display: grid; grid-template-columns: 18px 1fr; gap: 6px; align-items: baseline; color: var(--text); margin: 1px 0; }
+.bk-line .ico { width: 13px; height: 13px; color: var(--gold); align-self: center; }
+.bk-line b { color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.bk-line small { color: var(--muted); }
+.bk-sub { color: #b4c2d2; margin: 3px 0 0; font-size: 12px; }
+.bk-sub > span:first-child, .bk-purse > span:first-child { color: var(--muted); margin-right: 4px; }
+.bk-sub b { color: var(--cream); font-weight: 600; }
+.bk .neg, .bk-sub b.neg { color: #f0a08c; }
+.bk .pos { color: #a9d8a6; }
+.bk-days { color: var(--muted); font-size: 11.5px; margin-bottom: 3px; }
+.bk-purse { color: var(--text); font-size: 13px; margin: 0 0 2px; font-variant-numeric: tabular-nums; }
+.bk-purse b { color: var(--gold-hi); }
+.bk-purse small { margin-left: 4px; }
+.bk-away .bk-line:first-of-type { margin-top: 6px; }
+.bk-next { margin-top: 8px; }
+.bk-next + .next-bar { margin-top: 4px; }
+.bk-bars { display: flex; align-items: flex-end; gap: 4px; height: 38px; margin: 10px 0 2px; padding: 0 1px; border-bottom: 1px solid var(--line-soft); }
+.bk-bars i { flex: 1; min-width: 6px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, var(--gold-hi), #b98a3a); opacity: 0.9; }
+.bk-bars i.nil { background: rgba(255, 255, 255, 0.14); }
+.bk-bars + .hint { margin: 2px 0 0; font-size: 11px; }
+.awaycard { width: 380px; max-height: calc(100vh - 190px); overflow-y: auto; z-index: 6; border-color: rgba(190, 160, 240, 0.45); }
+.awaycard .log-row { grid-template-columns: auto 1fr; }
+.awaycard .log-day { display: inline; color: var(--muted); font-size: 11.5px; }
 .menu-row .hint { display: block; margin-top: 2px; font-size: 11px; line-height: 1.35; color: var(--muted); }
 
 /* --- almanac -------------------------------------------------------------------- */

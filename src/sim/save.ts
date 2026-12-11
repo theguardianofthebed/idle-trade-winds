@@ -1,5 +1,6 @@
 // Save / load: the world is plain JSON.
 import { BOON } from './boon';
+import { newDaybook } from './daybook';
 import { SAVE_VERSION, makePortState } from './world';
 import { FACTION, FACTIONS, FRONTIER_PORTS, OWN_FACTION, PORT } from './data';
 import { STRATEGY_RULES } from './fleet';
@@ -109,6 +110,13 @@ function upgradeFrom10(w: World) {
   w.version = 11;
 }
 
+/** version 11 → 12: the player's ships keep a daybook (daybook.ts). An old world's book begins on the day it is opened:
+ *  what its ships did before was never counted, and is not made up. */
+function upgradeFrom11(w: World) {
+  w.player.book ??= newDaybook();
+  w.version = 12;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -121,6 +129,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 8) upgradeFrom8(w);
     if (w.version === 9) upgradeFrom9(w);
     if (w.version === 10) upgradeFrom10(w);
+    if (w.version === 11) upgradeFrom11(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     return w;

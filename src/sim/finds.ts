@@ -5,6 +5,7 @@
 // Restless captains (wander) keep a better lookout.
 // ---------------------------------------------------------------------------
 import { dayOf, emit, fx } from './chronicle';
+import { note } from './daybook';
 import { openPorts, waterAt } from './data';
 import { chance, clamp, irange, pick, weighted } from './rng';
 import { weatherAt } from './sailing';
@@ -32,6 +33,7 @@ export function dailyFinds(w: World) {
       s.gold += gold;
       s.stats.profit += gold;
       s.morale = clamp(s.morale + 0.03, 0, 1);
+      note(w, s, 'finds');
       emit(w, { ...base, type: 'ev.find.flotsam', tag: 'trade', weight, data: { gold } });
       fx(w, { kind: 'coins', pos: { ...s.pos }, shipId: s.id, power: 0.5 });
     } else if (kind === 1) {
@@ -40,15 +42,18 @@ export function dailyFinds(w: World) {
       if (!ports.length) continue;
       const port = pick(w, ports);
       s.merchant.prices[port.id] = { day: dayOf(w.t), p: { ...w.ports[port.id].price } };
+      note(w, s, 'finds');
       emit(w, { ...base, type: 'ev.find.bottle', tag: 'trade', weight, portId: port.id, data: {} });
     } else if (kind === 2) {
       // castaways on a raft: one more pair of hands, and a crew that feels good about itself
       if (s.crew < s.maxCrew) s.crew++;
       s.morale = clamp(s.morale + 0.07, 0, 1);
+      note(w, s, 'finds');
       emit(w, { ...base, type: 'ev.find.castaway', tag: 'crew', weight, data: {} });
     } else {
       // whales alongside: nothing gained but a good day
       s.morale = clamp(s.morale + 0.09, 0, 1);
+      note(w, s, 'finds');
       emit(w, { ...base, type: 'ev.find.whales', tag: 'crew', weight, data: {} });
     }
   }

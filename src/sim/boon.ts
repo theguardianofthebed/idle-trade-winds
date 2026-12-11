@@ -14,6 +14,7 @@
 // how fast the world runs while the player is away.
 // ---------------------------------------------------------------------------
 import { emit } from './chronicle';
+import { note } from './daybook';
 import { chance } from './rng';
 import type { Ship, World } from './types';
 
@@ -45,6 +46,7 @@ export const informed = (w: World, s: Ship) => s.insightUntil > w.t;
 export function turnsAside(w: World, s: Ship, what: 'storm' | 'crew', data: Record<string, string | number> = {}): boolean {
   if (!blessed(w, s) || !chance(w, BOON.blessing.spare)) return false;
   s.spared++;
+  note(w, s, 'spared');
   if (w.t - s.sparedT >= 24) {
     s.sparedT = w.t;
     // (a line in the chronicle, never a banner: a misfortune that did not happen is not news to stop the player for.

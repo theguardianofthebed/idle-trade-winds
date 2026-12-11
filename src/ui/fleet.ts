@@ -13,6 +13,7 @@ import type { Decision, DesignId, FactionDef, PortState, Ship, World } from '../
 import { ICON, goodIcon } from './icons';
 import { L, ent, esc, fmt, portName, t } from './i18n';
 import { firstFlagHtml, flagHtml, type FlagUi } from './flag';
+import { fleetWeekHtml } from './daybook';
 import { portraitSvg } from './portrait';
 
 /** the lines of the menu's help, in the order they are shown: what one does in this game first, the keys last */
@@ -469,6 +470,7 @@ export function keeperHtml(w: World, ui: FlagUi = { flags: false, founding: fals
     ? `<ul class="here fleet-list">${mine.map((s) => `<li class="k-mine${awaiting(s) ? ' alert' : ''}"><a class="ent ent-ship mine" data-sel="ship:${s.id}">${esc(L(s.name))}</a><small>${esc(t('own.design.' + s.own!.design))} · ${esc(t('own.strat.' + s.own!.strategy))} · ${esc(shipLine(s))} · ${t('own.paid', { gold: fmt(Math.round(s.own!.paid)) })}</small></li>`).join('')}</ul>`
     : `<p class="muted">${t('own.none')}</p>`;
   out += `<p class="hint">${t('own.about')}</p>`;
+  out += fleetWeekHtml(w);
   out += flagHtml(w, ui);
   if (mine.length < OWN_MAX) {
     const next = cheapestHull(w);

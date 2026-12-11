@@ -2,6 +2,7 @@
 // Encounters at sea: raids, tribute, fights, captures and sinkings.
 // ---------------------------------------------------------------------------
 import { bury, dayOf, emit, fx } from './chronicle';
+import { note } from './daybook';
 import { FACTION, GOOD, GOOD_IDS, PORT, waterAt } from './data';
 import { knownAs } from './flag';
 import { seaPath } from './nav';
@@ -68,6 +69,7 @@ export function sinkShip(w: World, s: Ship, cause: string, by?: Ship) {
   w.stats.today.sunk++;
   w.stats.totals.sunk++;
   fx(w, { kind: 'sink', pos: { ...s.pos }, shipId: s.id });
+  note(w, s, 'lost');
   emit(w, {
     type: 'ev.sunk.' + cause, tag: cause === 'storm' ? 'weather' : 'piracy', weight: 3, ships: by ? [s.id, by.id] : [s.id], pos: { ...s.pos }, waterId,
     factions: by ? [s.factionId, by.factionId] : [s.factionId], data: { value: Math.round(cargoValue(s)) },
@@ -109,6 +111,7 @@ export function resolveRaid(w: World, pirate: Ship, victim: Ship) {
   const ratio = sM / Math.max(1, sP);
   const value = cargoValue(victim);
   victim.stats.attacked++;
+  note(w, victim, 'raids');
   victim.pursuerId = null;
   pirate.targetShipId = null;
   pirate.pirate!.lastRaidT = w.t;
@@ -138,6 +141,7 @@ export function resolveRaid(w: World, pirate: Ship, victim: Ship) {
     pirate.stats.raidsWon++;
     pirate.stats.loot += loot;
     victim.stats.lost += loot;
+    note(w, victim, 'robbed', loot);
     victim.morale = clamp(victim.morale - (merciful ? 0.1 : 0.2), 0, 1);
     pirate.morale = clamp(pirate.morale + 0.08, 0, 1);
     w.stats.today.raidLoot += loot;
@@ -169,6 +173,7 @@ export function resolveRaid(w: World, pirate: Ship, victim: Ship) {
       pirate.stats.raidsWon++;
       pirate.stats.loot += loot;
       victim.stats.lost += loot;
+      note(w, victim, 'robbed', loot);
       w.stats.today.raidLoot += loot;
       if (!w.stats.today.worstLoss || loot > w.stats.today.worstLoss.loss) w.stats.today.worstLoss = { ship: victim.id, loss: Math.round(loot), water: waterId };
       pirate.pirate!.raids.unshift({ day, water: waterId, victim: victim.id, loot: Math.round(loot), outcome: 'won' });
@@ -183,6 +188,7 @@ export function resolveRaid(w: World, pirate: Ship, victim: Ship) {
       batter(victim, range(w, 5, 18));
       victim.morale = clamp(victim.morale + 0.12, 0, 1);
       pirate.stats.raidsLost++;
+      note(w, victim, 'beaten');
       pirate.pirate!.raids.unshift({ day, water: waterId, victim: victim.id, loot: 0, outcome: 'lost' });
       pirate.pirate!.heat[waterId] = clamp((pirate.pirate!.heat[waterId] ?? 0) + 0.25, 0, 1);
       tie(pirate, victim, 'fear', day);

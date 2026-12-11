@@ -4,6 +4,7 @@
 import { TICK, dayOf, emit } from './chronicle';
 import { FAVOR_DAILY, turnsAside } from './boon';
 import { sinkShip } from './combat';
+import { closeDaybook, note } from './daybook';
 import { dailyCrews } from './crew';
 import { dailyPatronage } from './fleet';
 import { FACTIONS, GOOD_IDS, PORTS, WATERS, openPorts, waterAt } from './data';
@@ -66,6 +67,7 @@ function stormToll(w: World, dt: number) {
           continue;
         }
         if (s.stormHurt > 18 && s.stormHurt - hit <= 18) {
+          note(w, s, 'storms');
           emit(w, { type: 'ev.stormDamage', tag: 'weather', weight: 2, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId], data: { storm: wx.cell?.name?.en ?? 'a squall', stormKo: wx.cell?.name?.ko ?? '돌풍', hull: Math.round(s.hull) } });
         }
       }
@@ -131,6 +133,7 @@ function endOfDay(w: World) {
   st.days.push(today);
   if (st.days.length > 90) st.days.shift();
   st.today = emptyDay(day + 1);
+  closeDaybook(w, day);
 
   w.player.favor = Math.min(w.player.favorMax, w.player.favor + FAVOR_DAILY);
   // clear wrecks
