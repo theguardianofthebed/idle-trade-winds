@@ -563,7 +563,6 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     s.stats.profit += profit;
     s.stats.trips++;
     m.ledger.unshift({ from: trip.from, to: portId, day: dayOf(w.t), profit: Math.round(profit), expected: Math.round(trip.expected), good: topGood });
-    noteVoyage(w, s, profit);
     if (m.ledger.length > 12) m.ledger.pop();
 
     // --- learning: the route's habit weight follows how the trip actually went
@@ -599,8 +598,9 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
       s.morale = clamp(s.morale + clamp(profit / 700, -0.16, 0), 0, 1);
     }
 
-    // --- records
+    // --- records (a passage that carried nothing and bought nothing is no voyage to tell of)
     if (units > 0 || trip.spent > 0) {
+      noteVoyage(w, s, profit);
       const st = w.stats;
       const lane = (st.lanes[key] ||= { key, from: trip.from, to: trip.to, trips: 0, value: 0, profit: 0, raids: 0, goods: {} });
       lane.trips += 1;

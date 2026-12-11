@@ -108,6 +108,8 @@ function parseSel(v: string | null | undefined): Selection {
   return null;
 }
 /** the first-voyage guide: four small things to try, ticked off as the player does them */
+/** how long "while you were away" must have been up before a click elsewhere counts as having put it by (ms of real time) */
+const AWAY_READ_MS = 8000;
 const GUIDE_STEPS = ['ship', 'almanac', 'mine', 'deed'] as const;
 type GuideStep = (typeof GUIDE_STEPS)[number];
 const GUIDE_ALL = (1 << GUIDE_STEPS.length) - 1;
@@ -165,6 +167,10 @@ export class App {
   private unseen = false;
   /** "while you were away" is open: the two marks it tells of */
   private awayCard: { from: AwayMark; back: AwayMark } | null = null;
+  /** …and the player has since gone on to something else (clicked elsewhere, pressed a key): the next morning's Dawn Ledger may take its place */
+  private awayMovedOn = false;
+  /** when the card was put up (ms of real time) */
+  private awayShownAt = 0;
 
   constructor(root: HTMLElement, host: AppHost) {
     this.root = root;
@@ -345,7 +351,15 @@ export class App {
     window.addEventListener('keydown', (e) => this.onKey(e));
     // any sign of the player: they are here (and if they have been away, they are told what they missed)
     const here = () => this.present();
-    for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focus'] as const) window.addEventListener(ev, here, { passive: true });
+    // (who clicks elsewhere or takes to the keys with the card open has read it, or does not mean to — noted before
+    //  the touch is counted, so that the touch which brings the card up is not taken for one that puts it by)
+    //  (nor is a click in the first moments: the player who clicks the window to come back to it has not read anything yet)
+    const read = () => !!this.awayCard && performance.now() - this.awayShownAt > AWAY_READ_MS;
+    window.addEventListener('pointerdown', (e) => { if (read() && !(e.target as HTMLElement | null)?.closest?.('.awaycard')) this.awayMovedOn = true; }, { passive: true });
+    window.addEventListener('keydown', () => { if (read()) this.awayMovedOn = true; }, { passive: true });
+    for (const ev of ['pointerdown', 'keydown', 'wheel', 'focus'] as const) window.addEventListener(ev, here, { passive: true });
+    // (a pointer that merely crosses the window on its way elsewhere is nobody come back: the window must have the keyboard)
+    window.addEventListener('pointermove', () => { if (document.hasFocus()) here(); }, { passive: true });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) here(); });
     const touch = () => (this.inputAt = performance.now());
     window.addEventListener('wheel', touch, { passive: true });
@@ -1197,7 +1211,9 @@ export class App {
   }
 
   private dawn() {
-    // (the card that tells a returning player of the days they missed is not pushed aside by one more morning)
+    // (the card that tells a returning player of the days they missed is not pushed aside by one more morning —
+    //  until they have gone on to something else: then it has been read, and the mornings come again)
+    if (this.awayCard && this.awayMovedOn) this.closeAway();
     if (!this.host.settings.gazette || this.awayCard) return;
     const html = gazetteHtml(this.w);
     if (!html) return;
@@ -1212,16 +1228,24 @@ export class App {
    */
   private present() {
     const now = performance.now();
-    const w = this.w;
-    const back = markNow(w);
-    if (this.seen && !this.introOpen && this.host.settings.away && wasAway(w, this.seen, back, (now - this.seenAt) / 1000, this.unseen)) {
-      this.awayCard = { from: this.seen, back };
-      this.renderAway();
-    }
+    const idle = (now - this.seenAt) / 1000;
+    const unseen = this.unseen;
     this.seenAt = now;
     this.unseen = false;
     // (the pointer says "here" many times a second: the mark need not be taken afresh more often than once a second)
-    if (!this.seen || now - this.markAt > 1000) { this.seen = back; this.markAt = now; }
+    if (this.seen && now - this.markAt <= 1000) return;
+    const w = this.w;
+    const back = markNow(w);
+    if (this.seen && !this.introOpen && this.host.settings.away && wasAway(w, this.seen, back, idle, unseen)) {
+      // (a card that is still open was never put away: the player who went off again without closing it is told
+      //  of everything since they first left, not only of the last stretch)
+      this.awayCard = { from: this.awayCard?.from ?? this.seen, back };
+      this.awayMovedOn = false;
+      this.awayShownAt = now;
+      this.renderAway();
+    }
+    this.seen = back;
+    this.markAt = now;
   }
   private renderAway() {
     if (!this.awayCard) { this.el.away.classList.remove('open'); return; }
@@ -1232,6 +1256,7 @@ export class App {
   }
   private closeAway() {
     this.awayCard = null;
+    this.awayMovedOn = false;
     this.el.away.classList.remove('open');
   }
 

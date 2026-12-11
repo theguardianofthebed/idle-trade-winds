@@ -38,7 +38,8 @@ export function note(w: World, s: Ship | null, what: keyof FleetTally, amount = 
   w.player.book.total[what] += amount;
 }
 
-/** a voyage of this ship has come to an end with this profit (a loss, if it is below nothing) */
+/** a voyage of this ship has come to an end with this profit (a loss, if it is below nothing). The caller leaves out
+ *  the passages on which nothing was carried and nothing bought, as the sea's own count of voyages does. */
 export function noteVoyage(w: World, s: Ship, profit: number) {
   if (!s.own) return;
   const b = w.player.book.total;
@@ -68,9 +69,6 @@ export function tallyBetween(a: FleetTally, b: FleetTally): FleetTally {
   return out;
 }
 
-/** what has happened since this count was taken */
-export const tallySince = (w: World, from: FleetTally) => tallyBetween(from, w.player.book.total);
-
 /** gold that reached the purse, and gold that left it, in a count */
 export const purseIn = (t: FleetTally) => t.earned + t.repaid + t.back;
 export const purseOut = (t: FleetTally) => t.bail + t.gifts + t.hulls;
@@ -95,7 +93,8 @@ export interface DaybookSpan {
 /**
  * The last `n` closed days taken together (fewer, if the book has not been kept that long; never more than the
  * book keeps). Null if no day has been closed yet. A book younger than the span asked for is given whole: its
- * first page holds everything from the first ship on.
+ * first page holds everything since the book was begun (with the first ship — or, in a world older than the
+ * daybook, on the day that world was opened again: a part of a day).
  */
 export function lastDays(w: World, n = 1): DaybookSpan | null {
   const pages = w.player.book.days;

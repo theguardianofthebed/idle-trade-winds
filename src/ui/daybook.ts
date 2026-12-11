@@ -11,8 +11,11 @@ import { dayLabel, ent, esc, eventHtml, fmt, portName, t } from './i18n';
 /** how many days the fleet's panel looks back over */
 export const BOOK_WEEK = 7;
 
-const gold = (x: number) => fmt(Math.round(x));
+/** gold as it is printed (a purse in the red with a true minus sign) */
+const gold = (x: number) => (Math.round(x) < 0 ? '−' : '') + fmt(Math.abs(Math.round(x)));
 const signed = (x: number) => (Math.round(x) >= 0 ? '+' : '−') + fmt(Math.abs(Math.round(x)));
+/** a ship's own log remembers a dozen voyages: over a span longer than this many days "the best voyage" cannot be told truly */
+export const BEST_DAYS = 7;
 
 /** where the count was taken: what the interface keeps of the moment the player was last seen */
 export interface AwayMark {
@@ -24,8 +27,10 @@ export interface AwayMark {
 }
 export const markNow = (w: World): AwayMark => ({ t: w.t, purse: purse(w), ships: ownShips(w).length, tally: { ...w.player.book.total } });
 
-/** the best voyage any of the ships still afloat ended between these days (their own logs remember a dozen voyages each) */
+/** the best voyage any of the ships still afloat ended on these days (their own logs remember a dozen voyages each,
+ *  so nothing is said of a span too long for them to cover) */
 function bestVoyage(w: World, fromDay: number, toDay: number): string {
+  if (toDay - fromDay + 1 > BEST_DAYS) return '';
   let best: { ship: string; from: string; to: string; profit: number } | null = null;
   for (const s of ownShips(w)) {
     for (const l of s.merchant?.ledger ?? []) {
@@ -127,7 +132,7 @@ export function fleetWeekHtml(w: World): string {
 /** the events of the player's ships since then that are worth telling first: the heaviest; among equals what befell a ship
  *  before how a cargo sold, and luck at sea last; then the latest. Told in the order they happened. */
 export function awayEvents(w: World, sinceT: number, untilT = Infinity, limit = 4): ChronicleEvent[] {
-  const rank = (e: ChronicleEvent) => e.weight * 4 + (e.tag === 'trade' ? 0 : 2) + (e.type.startsWith('ev.find.') ? 0 : 1);
+  const rank = (e: ChronicleEvent) => e.weight * 4 + (e.type.startsWith('ev.find.') ? 0 : e.tag === 'trade' ? 1 : 2);
   return w.chronicle
     .filter((e) => e.t > sinceT && e.t <= untilT && e.weight >= 2 && e.type !== 'ev.petition' && !!e.factions?.includes(OWN_FACTION))
     .sort((a, b) => rank(b) - rank(a) || b.t - a.t)
@@ -173,9 +178,11 @@ export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w)):
   const fromDay = Math.floor(mark.t / 24);
   const toDay = Math.floor(back.t / 24);
   let out = `<header><span class="gz-ico">${ICON.ship}</span><div><h3>${t('away.title')}</h3><small>${t('away.sub', { from: fromDay + 1, to: toDay + 1, n: days })}</small></div><button class="x" data-act="away-close" title="${esc(t('ui.close'))}">${ICON.close}</button></header>`;
-  out += `<section class="bk bk-away"><p class="bk-purse"><span>${t('away.purse')}</span> ${gold(mark.purse)} → <b>${gold(now)}</b> <small class="${now < mark.purse ? 'neg' : 'pos'}">${signed(now - mark.purse)}</small></p>`;
+  const delta = Math.round(now) - Math.round(mark.purse);
+  out += `<section class="bk bk-away"><p class="bk-purse"><span>${t('away.purse')}</span> ${gold(mark.purse)} → <b>${gold(now)}</b>${delta ? ` <small class="${delta < 0 ? 'neg' : 'pos'}">${signed(delta)}</small>` : ''}</p>`;
   if (ships !== mark.ships) out += `<p class="bk-purse"><span>${t('away.ships')}</span> ${mark.ships} → <b>${ships}</b></p>`;
-  out += tallyBody(w, tl, null, fromDay, toDay);
+  // (the day the player left is not among the days told of: a voyage that ended that morning was seen)
+  out += tallyBody(w, tl, null, fromDay + 1, toDay);
   // how near the next ship is: the one figure an idle player comes back for
   if (ships > 0 && ships < OWN_MAX) {
     const next = cheapestHull(w);
