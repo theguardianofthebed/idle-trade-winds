@@ -77,10 +77,11 @@ export function befellParts(tl: FleetTally): string[] {
 }
 
 /** the body every telling shares: what reached the purse, the voyages, what left the purse, what befell the ships */
-function tallyBody(w: World, tl: FleetTally, purseNow: number, fromDay: number, toDay: number): string {
+function tallyBody(w: World, tl: FleetTally, purseNow: number | null, fromDay: number, toDay: number): string {
   const came = purseIn(tl);
   const head = came >= 0.5 ? t('book.purse.in', { gold: gold(came) }) : t('book.purse.none');
-  let out = `<p class="bk-line">${ICON.coin}<span>${head} <small>${t('book.purse.now', { gold: gold(purseNow) })}</small></span></p>`;
+  // (`purseNow` null: the purse is told elsewhere on the card)
+  let out = `<p class="bk-line">${ICON.coin}<span>${head}${purseNow == null ? '' : ` <small>${t('book.purse.now', { gold: gold(purseNow) })}</small>`}</span></p>`;
   out += `<p class="bk-line">${ICON.ship}<span>${voyagesLine(tl)}</span></p>`;
   out += outLine(tl);
   const befell = befellParts(tl);
@@ -123,9 +124,10 @@ export function fleetWeekHtml(w: World): string {
   return out + '</section>';
 }
 
-/** the events of the player's ships since then that are worth telling first: the heaviest, then the latest; luck at sea last */
+/** the events of the player's ships since then that are worth telling first: the heaviest; among equals what befell a ship
+ *  before how a cargo sold, and luck at sea last; then the latest. Told in the order they happened. */
 export function awayEvents(w: World, sinceT: number, untilT = Infinity, limit = 4): ChronicleEvent[] {
-  const rank = (e: ChronicleEvent) => e.weight * 2 + (e.type.startsWith('ev.find.') ? 0 : 1);
+  const rank = (e: ChronicleEvent) => e.weight * 4 + (e.tag === 'trade' ? 0 : 2) + (e.type.startsWith('ev.find.') ? 0 : 1);
   return w.chronicle
     .filter((e) => e.t > sinceT && e.t <= untilT && e.weight >= 2 && e.type !== 'ev.petition' && !!e.factions?.includes(OWN_FACTION))
     .sort((a, b) => rank(b) - rank(a) || b.t - a.t)
@@ -173,7 +175,7 @@ export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w)):
   let out = `<header><span class="gz-ico">${ICON.ship}</span><div><h3>${t('away.title')}</h3><small>${t('away.sub', { from: fromDay + 1, to: toDay + 1, n: days })}</small></div><button class="x" data-act="away-close" title="${esc(t('ui.close'))}">${ICON.close}</button></header>`;
   out += `<section class="bk bk-away"><p class="bk-purse"><span>${t('away.purse')}</span> ${gold(mark.purse)} → <b>${gold(now)}</b> <small class="${now < mark.purse ? 'neg' : 'pos'}">${signed(now - mark.purse)}</small></p>`;
   if (ships !== mark.ships) out += `<p class="bk-purse"><span>${t('away.ships')}</span> ${mark.ships} → <b>${ships}</b></p>`;
-  out += tallyBody(w, tl, now, fromDay, toDay);
+  out += tallyBody(w, tl, null, fromDay, toDay);
   // how near the next ship is: the one figure an idle player comes back for
   if (ships > 0 && ships < OWN_MAX) {
     const next = cheapestHull(w);
