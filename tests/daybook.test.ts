@@ -40,6 +40,11 @@ function fleet(n = 3, seed = 5): { w: World; ships: Ship[]; granted: number } {
 }
 const days = (w: World, n: number) => advance(w, 24 * n);
 const total = (w: World) => w.player.book.total;
+/** step by step until the day turns, and not a step further */
+function toDawn(w: World) {
+  const day = Math.floor(w.t / 24);
+  while (Math.floor(w.t / 24) === day) advance(w, 0.1);
+}
 const read = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 const say = (w: World, lang: 'ko' | 'en' = 'en') => { setLang(lang); bindWorld(w); };
 const raw = /\{\w+\}|(?:book|away|ev|own)\.[a-z]+[.\w]*/i;
@@ -287,9 +292,9 @@ describe('the daybook: counting', () => {
     expect(lastDays(w, 7)!.tally).toEqual(y.tally);
     expect(lastDays(w, 7)!.days).toBe(1);
     expect(dailyTallies(w, 7)).toEqual([{ day: y.to, tally: y.tally }]);
-    // (the page is closed with the last step of the day: the purse it shows is the purse now)
+    // (the page is closed with the last step of the day: the purse it shows is the purse at that moment)
     w.factions[OWN_FACTION].treasury += 777;
-    days(w, 1);
+    toDawn(w);
     expect(lastDays(w, 1)!.purse).toBe(Math.round(purse(w)));
     expect(lastDays(w, 1)!.purse).toBeGreaterThanOrEqual(777);
 
@@ -320,9 +325,13 @@ describe('the daybook: counting', () => {
     expect(all.length).toBe(13);
     for (const k of TALLY_KEYS) expect(all.reduce((a, d) => a + d.tally[k], 0)).toBeCloseTo(lastDays(w, 30)!.tally[k], 6);
 
-    // a wreck is not a ship afloat on the page that closes over it
-    sinkShip(w, ownShips(w)[0], 'storm');
-    days(w, 1);
+    // a wreck is not a ship afloat on the page that closes over it (it lies on the water for a few hours yet)
+    const today = Math.floor(w.t / 24);
+    while (Math.floor((w.t + 1) / 24) === today) advance(w, 0.5);
+    const wreck = ownShips(w)[0];
+    sinkShip(w, wreck, 'storm');
+    toDawn(w);
+    expect(w.ships).toContain(wreck);
     expect(lastDays(w, 1)!.ships).toBe(1);
     expect(lastDays(w, 1)!.shipsBefore).toBe(2);
     expect(lastDays(w, 1)!.tally.lost).toBe(1);
@@ -594,12 +603,13 @@ describe('the daybook: telling', () => {
       w.t += 1;
       return emit(w, { type, tag, weight, ships: [mine ? s.id : other.id], factions: [mine ? OWN_FACTION : other.factionId], pos: { ...s.pos }, data: {} }).id;
     };
-    const find = ev('ev.find.whales', 'crew', 2);
-    const sale = ev('ev.tradeBig', 'trade', 2);
-    const small = ev('ev.desertion', 'crew', 1);
+    // (in an order in which "the latest" alone would choose otherwise)
     const raid = ev('ev.plunder', 'piracy', 2);
-    const theirs = ev('ev.sunk.storm', 'weather', 3, false);
+    const small = ev('ev.desertion', 'crew', 1);
     const storm = ev('ev.stormDamage', 'weather', 2);
+    const theirs = ev('ev.sunk.storm', 'weather', 3, false);
+    const sale = ev('ev.tradeBig', 'trade', 2);
+    const find = ev('ev.find.whales', 'crew', 2);
     const mutiny = ev('ev.mutiny', 'crew', 3);
     const until = w.t;
     const late = ev('ev.sunk.storm', 'weather', 3);
@@ -607,8 +617,9 @@ describe('the daybook: telling', () => {
     // the heaviest first kept, then what befell a ship, then a sale, then luck — told in the order they happened
     expect(ids(1)).toEqual([mutiny]);
     expect(ids(3)).toEqual([raid, storm, mutiny]);
-    expect(ids(4)).toEqual([sale, raid, storm, mutiny]);
-    expect(ids(9)).toEqual([find, sale, raid, storm, mutiny]);
+    expect(ids(2)).toEqual([storm, mutiny]);
+    expect(ids(4)).toEqual([raid, storm, sale, mutiny]);
+    expect(ids(9)).toEqual([raid, storm, sale, find, mutiny]);
     // (never a small matter, never somebody else's, never what happened after the player was back)
     for (const id of [small, theirs, late]) expect(ids(9)).not.toContain(id);
     expect(ids(9, Infinity)).toContain(late);
