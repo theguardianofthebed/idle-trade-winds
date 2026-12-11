@@ -209,6 +209,7 @@ describe('the daybook: counting', () => {
     // (asked for a week of a book one day old: the book whole)
     expect(lastDays(w, 7)!.tally).toEqual(y.tally);
     expect(lastDays(w, 7)!.days).toBe(1);
+    expect(dailyTallies(w, 7)).toEqual([{ day: y.to, tally: y.tally }]);
 
     days(w, 12);
     const pages = w.player.book.days;
@@ -232,6 +233,10 @@ describe('the daybook: counting', () => {
     expect(perDay.map((d) => d.day)).toEqual([0, 1, 2, 3, 4, 5, 6].map((i) => week.from + i));
     for (const k of TALLY_KEYS) expect(perDay.reduce((a, d) => a + d.tally[k], 0)).toBeCloseTo(week.tally[k], 6);
     expect(week.tally.voyages).toBeGreaterThan(0);
+    // (and a young book's days add up to the whole of it, the first page among them)
+    const all = dailyTallies(w, 30);
+    expect(all.length).toBe(13);
+    for (const k of TALLY_KEYS) expect(all.reduce((a, d) => a + d.tally[k], 0)).toBeCloseTo(lastDays(w, 30)!.tally[k], 6);
 
     // never more than a month of pages, however long the world runs; and the spans stay right
     days(w, DAYBOOK_DAYS + 9);

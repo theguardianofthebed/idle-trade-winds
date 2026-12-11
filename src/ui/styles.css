@@ -373,6 +373,7 @@ b.rel1, b.rel2 { color: var(--good); }
 .bk-sub { color: #b4c2d2; margin: 3px 0 0; font-size: 12px; }
 .bk-sub > span:first-child, .bk-purse > span:first-child { color: var(--muted); margin-right: 4px; }
 .bk-sub b { color: var(--cream); font-weight: 600; }
+.bk b, .bk small { white-space: nowrap; }
 .bk .neg, .bk-sub b.neg { color: #f0a08c; }
 .bk .pos { color: #a9d8a6; }
 .bk-days { color: var(--muted); font-size: 11.5px; margin-bottom: 3px; }

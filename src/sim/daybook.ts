@@ -118,10 +118,12 @@ export function lastDays(w: World, n = 1): DaybookSpan | null {
   };
 }
 
-/** day by day, oldest first: what each of the last `n` closed days brought (for a small chart) */
+/** day by day, oldest first: what each of the last `n` closed days brought (for a small chart). The same days as lastDays(w, n). */
 export function dailyTallies(w: World, n = 7): { day: number; tally: FleetTally }[] {
   const pages = w.player.book.days;
+  n = Math.max(1, Math.min(DAYBOOK_DAYS - 1, Math.floor(n)));
   const out: { day: number; tally: FleetTally }[] = [];
-  for (let i = Math.max(1, pages.length - n); i < pages.length; i++) out.push({ day: pages[i].day, tally: tallyBetween(pages[i - 1].tally, pages[i].tally) });
+  // (the first page of a book that has never been trimmed is a day of its own: everything from the first ship on)
+  for (let i = Math.max(0, pages.length - n); i < pages.length; i++) out.push({ day: pages[i].day, tally: i === 0 ? { ...pages[0].tally } : tallyBetween(pages[i - 1].tally, pages[i].tally) });
   return out;
 }
