@@ -6,6 +6,7 @@ import { FACTION, FACTIONS, FRONTIER_PORTS, OWN_FACTION, PORT } from './data';
 import { STRATEGY_RULES } from './fleet';
 import { isDesign } from './yard';
 import { RANK_CAP, RANK_OF_KIND } from './growth';
+import { standingFeuds } from './relations';
 import type { World } from './types';
 
 export function serialize(w: World): string {
@@ -132,6 +133,8 @@ export function deserialize(json: string): World | null {
     if (w.version === 11) upgradeFrom11(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
+    // (houses left at one another's throats by the rules before 2026-12-13 are counted as at feud: relations.ts)
+    standingFeuds(w);
     return w;
   } catch {
     return null;

@@ -8,13 +8,13 @@ import { FACTION, GOOD, GOOD_IDS, HOUSES, OWN_FACTION, PORT } from '../src/sim/d
 import { GROWTH, RANK_CAP, consRate, dailyPort } from '../src/sim/economy';
 import { dailyIncidents } from '../src/sim/incidents';
 import { merchantArrive } from '../src/sim/merchants';
-import { REGARD, allied, driftRelations, fedHome, feuding, relation, shiftRelation, undercut, wearyPeace } from '../src/sim/relations';
+import { REGARD, allied, driftRelations, fedHome, feuding, relation, shiftRelation, standingFeuds, undercut, wearyPeace } from '../src/sim/relations';
 import { deserialize, serialize } from '../src/sim/save';
 import { advance } from '../src/sim/sim';
 import { createWorld } from '../src/sim/world';
 import { almanacHtml } from '../src/ui/almanac';
 import { bindWorld, eventHtml, setLang, t } from '../src/ui/i18n';
-import { inspectorHtml } from '../src/ui/inspector';
+import { inspectorHtml, standLevel } from '../src/ui/inspector';
 import { en } from '../src/ui/lang/en';
 import { ko } from '../src/ui/lang/ko';
 import { grantShip } from '../scripts/grant';
@@ -90,6 +90,17 @@ describe('a town grows as its larder allows', () => {
     expect(p.pop).toBeGreaterThan(low * 1.02);
   });
 
+  it('a bare larder stops the newcomers, not the leaving: a hungry town still loses people as it did', () => {
+    // one larder empty: hunger 0.5, which takes half a part in a hundred of the people a day
+    for (const days of [{ grain: 0, fish: 30 }, { grain: 30, fish: 0 }]) {
+      const lost = dayOfGrowth(createWorld(11), 'wren', days);
+      expect(lost).toBeLessThan(-0.004);
+      expect(lost).toBeGreaterThan(-0.007);
+    }
+    // both empty: four times that
+    expect(dayOfGrowth(createWorld(11), 'wren', { grain: 0, fish: 0 })).toBeLessThan(-0.018);
+  });
+
   it('every harbour eats both staples (so "the thinnest staple" is never an empty word)', () => {
     const w = createWorld(11);
     for (const id of Object.keys(w.ports)) {
@@ -134,6 +145,13 @@ describe('what passes between the houses', () => {
     // a second cargo the same day adds nothing between the same two (whichever staple, whoever was host)
     fedHome(w, 'saffron', 'compact', 'auremar', 'fish', 0);
     expect(relation(w, 'saffron', 'compact')).toBeCloseTo(r0 + REGARD.fed, 10);
+    // (nor when other things have passed between them since, and the thanks is no longer the freshest note)
+    undercut(w, 'saffron', 'compact', 'auremar', 'grain');
+    shiftRelation(w, 'saffron', 'compact', 6, 'rel.rescue', { water: 'ashen' });
+    const mid = relation(w, 'saffron', 'compact');
+    fedHome(w, 'saffron', 'compact', 'auremar', 'grain', 0);
+    expect(relation(w, 'saffron', 'compact')).toBeCloseTo(mid, 10);
+    const sofar = mid - r0 - REGARD.fed; // (what the slight and the rescue came to)
     // ...but another house's cargo is its own good turn
     const f0 = relation(w, 'freesails', 'compact');
     fedHome(w, 'freesails', 'compact', 'auremar', 'grain', 0);
@@ -141,7 +159,7 @@ describe('what passes between the houses', () => {
     // and tomorrow is another day
     w.t += 24;
     fedHome(w, 'saffron', 'compact', 'auremar', 'grain', 0);
-    expect(relation(w, 'saffron', 'compact')).toBeCloseTo(r0 + 2 * REGARD.fed, 10);
+    expect(relation(w, 'saffron', 'compact')).toBeCloseTo(r0 + 2 * REGARD.fed + sofar, 10);
   });
 
   it('no thanks for filling a full larder, for feeding one\'s own, or between any but two merchant houses', () => {
@@ -161,15 +179,16 @@ describe('what passes between the houses', () => {
   });
 
   it('a house ship that lands grain at another house\'s hungry home earns its house the thanks; a ship of the player\'s moves nothing', () => {
-    const land = (mine: boolean) => {
+    const land = (mine: boolean, good: GoodId = 'grain', daysLeft = 0.5, units = 20) => {
       const w = createWorld(7);
       advance(w, 24 * 3);
       const home = FACTION.compact.homePortId!;
       expect(PORT[home].homeFaction).toBe('compact');
       const s = mine ? grantShip(w, home)! : w.ships.find((x) => x.alive && x.kind === 'merchant' && x.factionId === 'saffron')!;
       const port = w.ports[home];
-      port.stock.grain = consRate(w, port, 'grain') * 0.5; // half a day of bread left
-      s.cargo = { grain: 20 };
+      port.stock[good] = consRate(w, port, good) * daysLeft; // (half a day of bread left, unless told otherwise)
+      delete port.lastSale?.[good]; // (nobody sold it here lately: no slight to muddy the count)
+      s.cargo = { [good]: units };
       s.state = 'sailing';
       if (s.merchant) s.merchant.trip = undefined; // (bound for nowhere else: else she would only be sheltering here)
       const before = JSON.stringify(MERCHANT_HOUSES.map((h) => w.factions[h].relations));
@@ -181,6 +200,15 @@ describe('what passes between the houses', () => {
     expect(house.w.factions.compact.relationNotes.some((n) => n.other === 'saffron' && n.key === 'rel.fed' && n.params?.good === 'grain')).toBe(true);
     // (the same call may also have been taken as a slight, if another house sold grain there within the day)
     expect(house.gain).toBeGreaterThanOrEqual(REGARD.fed + REGARD.undercut - 1e-9);
+    // the larder is counted as it stood before she opened her hatches: a great cargo that fills it is thanked all the same...
+    const great = land(false, 'grain', REGARD.fedBelow - 0.5, 150);
+    expect(consRate(great.w, great.w.ports.auremar, 'grain') * 2).toBeLessThan(150); // (it did fill it: more than two days' eating)
+    expect(great.gain).toBeCloseTo(REGARD.fed, 10);
+    // ...and one landed where there was enough is not
+    expect(land(false, 'grain', REGARD.fedBelow + 0.5).gain).toBeCloseTo(0, 10);
+    expect(land(false, 'fish').gain).toBeCloseTo(REGARD.fed, 10);
+    // only bread and fish feed a town: no thanks for wine or ore, however short
+    for (const g of GOOD_IDS.filter((x) => GOOD[x].cls !== 'staple')) expect(land(false, g, 0).gain, g).toBeCloseTo(0, 10);
     const own = land(true);
     expect(own.moved).toBe(false);
     for (const h of MERCHANT_HOUSES) expect(own.w.factions[h].relationNotes.some((n) => n.key === 'rel.fed')).toBe(false);
@@ -212,9 +240,89 @@ describe('feuds end, alliances are sworn and lapse', () => {
     shiftRelation(w, 'compact', 'saffron', -20, 'rel.dispute', { port: 'auremar' });
     expect(told(w, 'ev.feud').length).toBe(1);
     expect(w.incidents.filter((i) => i.kind === 'feud').length).toBe(1);
+    // tempers cool to above the mark where it broke out, but not to peace — and then sour again: still the one feud
+    shiftRelation(w, 'compact', 'saffron', (REGARD.feudAt + REGARD.peaceAt) / 2 - relation(w, 'compact', 'saffron'), 'rel.rescue', { water: 'ashen' });
+    expect(feuding(w, 'compact', 'saffron')).toBe(true);
+    shiftRelation(w, 'compact', 'saffron', -30, 'rel.dispute', { port: 'auremar' });
+    expect(told(w, 'ev.feud').length).toBe(1);
+    expect(w.incidents.filter((i) => i.kind === 'feud').length).toBe(1);
     shiftRelation(w, 'compact', 'saffron', REGARD.peaceAt - relation(w, 'compact', 'saffron'), 'rel.rescue', { water: 'ashen' });
     expect(feuding(w, 'compact', 'saffron')).toBe(false);
     expect(told(w, 'ev.reconcile').length).toBe(1);
+  });
+
+  it('time heals: with no act of peace at all, a feud is made up the day regard has faded back to the mark', () => {
+    const w = createWorld(7);
+    shiftRelation(w, 'compact', 'saffron', REGARD.feudAt - 5 - relation(w, 'compact', 'saffron'), 'rel.dispute', { port: 'auremar' });
+    const base: Record<string, Record<string, number>> = {};
+    for (const a in w.factions) { base[a] = {}; for (const b in w.factions[a].relations) base[a][b] = 12; }
+    let days = 0;
+    while (feuding(w, 'compact', 'saffron') && days < 1000) { driftRelations(w, base); days++; }
+    expect(days).toBeLessThan(REGARD.wearyDays); // (sooner than weariness would have ended it)
+    expect(days).toBeGreaterThan(30);
+    expect(relation(w, 'compact', 'saffron')).toBeGreaterThanOrEqual(REGARD.peaceAt);
+    expect(relation(w, 'compact', 'saffron')).toBeLessThan(REGARD.peaceAt + 1);
+    expect(told(w, 'ev.reconcile').length).toBe(1);
+    for (let d = 0; d < 30; d++) driftRelations(w, base);
+    expect(told(w, 'ev.reconcile').length).toBe(1);
+  });
+
+  it('a world grown under the old rules: houses left at one another\'s throats are counted as at feud when it is opened, and soon make a weary peace', () => {
+    const w = createWorld(7);
+    advance(w, 24 * 5);
+    // as the old rules left them: far below the mark, the feud long forgotten
+    const set = (a: string, b: string, v: number) => { w.factions[a].relations[b] = w.factions[b].relations[a] = v; };
+    set('compact', 'saffron', -92);
+    set('compact', 'lowwater', -61);
+    set('freesails', 'saffron', REGARD.feudAt); // on the mark counts
+    set('freesails', 'lowwater', REGARD.feudAt + 1); // above it does not
+    set('compact', OWN_FACTION, -80); // (the player's fleet is no house: left alone)
+    w.incidents = w.incidents.filter((i) => i.kind !== 'feud');
+    const events = w.chronicle.length;
+    const rng = JSON.stringify(w.rng);
+    const back = deserialize(serialize(w))!;
+    expect(feuding(back, 'compact', 'saffron')).toBe(true);
+    expect(feuding(back, 'compact', 'lowwater')).toBe(true);
+    expect(feuding(back, 'freesails', 'saffron')).toBe(true);
+    expect(feuding(back, 'freesails', 'lowwater')).toBe(false);
+    expect(feuding(back, 'compact', OWN_FACTION)).toBe(false);
+    // nothing is told of it, no die is thrown, the houses' regard is as it was
+    expect(back.chronicle.length).toBe(events);
+    expect(JSON.stringify(back.rng)).toBe(rng);
+    expect(relation(back, 'compact', 'saffron')).toBe(-92);
+    // ids stay unique, and opening it again adds nothing
+    const ids = back.incidents.map((i) => i.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const again = deserialize(serialize(back))!;
+    expect(again.incidents.filter((i) => i.kind === 'feud').length).toBe(3);
+    standingFeuds(again);
+    expect(again.incidents.filter((i) => i.kind === 'feud').length).toBe(3);
+    // they have been at it a long while: the weary peaces come within a hundred days, one after another, each told
+    const ends = back.incidents.filter((i) => i.kind === 'feud').map((i) => (i.endT - back.t) / 24).sort((a, b) => a - b);
+    expect(ends[0]).toBeGreaterThanOrEqual(30);
+    expect(ends[2]).toBeLessThanOrEqual(100);
+    expect(new Set(ends).size).toBe(3);
+    back.t += 24 * 101;
+    dailyIncidents(back);
+    expect(back.incidents.some((i) => i.kind === 'feud')).toBe(false);
+    expect(told(back, 'ev.reconcile').length).toBe(3);
+    expect(told(back, 'ev.feud').length).toBe(told(w, 'ev.feud').length);
+    for (const [a, b] of [['compact', 'saffron'], ['compact', 'lowwater'], ['freesails', 'saffron']]) expect(relation(back, a, b)).toBeCloseTo(REGARD.peaceAt, 10);
+  });
+
+  it('a world that has always run under these rules has no undeclared feud for the opening to find', { timeout: 120000 }, () => {
+    const w = createWorld(13);
+    for (let d = 0; d < 300; d++) {
+      advance(w, 24);
+      if (d % 10) continue;
+      for (let i = 0; i < MERCHANT_HOUSES.length; i++) for (let j = i + 1; j < MERCHANT_HOUSES.length; j++) {
+        const [a, b] = [MERCHANT_HOUSES[i], MERCHANT_HOUSES[j]];
+        if (relation(w, a, b) <= REGARD.feudAt) expect(feuding(w, a, b), `${a}-${b} day ${d}`).toBe(true);
+      }
+      const n = w.incidents.length;
+      standingFeuds(w);
+      expect(w.incidents.length).toBe(n);
+    }
   });
 
   it('a feud that has run its course ends in a weary peace, however low the houses still held one another', () => {
@@ -265,6 +373,11 @@ describe('feuds end, alliances are sworn and lapse', () => {
     w.t += 24 * 2000;
     dailyIncidents(w);
     expect(allied(w, 'freesails', 'lowwater')).toBe(true);
+    // ...and it has no last day: past any date written on it, it stands
+    const far = deserialize(serialize(w))!;
+    far.t = Math.max(...far.incidents.filter((i) => i.kind === 'alliance').map((i) => i.endT)) + 24 * 10;
+    dailyIncidents(far);
+    expect(allied(far, 'freesails', 'lowwater')).toBe(true);
     // it survives a save
     const back = deserialize(serialize(w))!;
     expect(allied(back, 'freesails', 'lowwater')).toBe(true);
@@ -386,6 +499,45 @@ describe('what the player is shown of it', () => {
     expect(houses()).toContain(say('alm.ally', 'freesails', 'lowwater'));
     shiftRelation(w, 'freesails', 'lowwater', -(REGARD.allyAt - REGARD.lapseAt), 'rel.dispute', { port: 'tidewick' });
     expect(houses()).not.toContain(say('alm.ally', 'freesails', 'lowwater'));
+  });
+
+  it('between two houses the word "allied" follows the declaration, not the number; between others it is the number', () => {
+    const w = createWorld(7);
+    const set = (a: string, b: string, v: number) => { w.factions[a].relations[b] = w.factions[b].relations[a] = v; };
+    // close friends who have sworn nothing are friends, however high the number just short of the oath
+    set('freesails', 'lowwater', REGARD.allyAt - 1);
+    expect(standLevel(w, 'freesails', 'lowwater')).toBe(1);
+    shiftRelation(w, 'freesails', 'lowwater', 1, 'rel.rescue', { water: 'ashen' });
+    expect(standLevel(w, 'freesails', 'lowwater')).toBe(2);
+    expect(standLevel(w, 'lowwater', 'freesails')).toBe(2);
+    // sworn allies whose regard has sagged, but not lapsed, are allies still
+    shiftRelation(w, 'freesails', 'lowwater', REGARD.lapseAt + 1 - relation(w, 'freesails', 'lowwater'), 'rel.undercut', { port: 'tidewick', good: 'grain' });
+    expect(allied(w, 'freesails', 'lowwater')).toBe(true);
+    expect(standLevel(w, 'freesails', 'lowwater')).toBe(2);
+    shiftRelation(w, 'freesails', 'lowwater', -2, 'rel.undercut', { port: 'tidewick', good: 'grain' });
+    expect(standLevel(w, 'freesails', 'lowwater')).toBe(1);
+    // the low end, and every pair that is not two houses, goes by the number as before
+    set('compact', 'saffron', -70);
+    expect(standLevel(w, 'compact', 'saffron')).toBe(-3);
+    const wardens = HOUSES.find((f) => f.kind === 'warden')!.id;
+    set('compact', wardens, 58);
+    expect(standLevel(w, 'compact', wardens)).toBe(2);
+    set('compact', OWN_FACTION, 58);
+    expect(standLevel(w, 'compact', OWN_FACTION)).toBe(2);
+    // and the houses' page and the almanac say the same thing
+    setLang('en');
+    bindWorld(w);
+    set('compact', 'lowwater', REGARD.allyAt - 2);
+    const page = read(inspectorHtml(w, { kind: 'faction', id: 'compact' }, false));
+    expect(page).not.toContain(en['rel.2'] + ' ▲');
+    const matrix = almanacHtml(w, 'houses', null, { tags: new Set(), mine: false } as never);
+    const cells = (lvl: number) => (matrix.match(new RegExp(`class="rc rel${lvl}" title`, 'g')) ?? []).length;
+    // (allied cells: the Compact and the wardens, both ways — not the Compact and Lowwater, two short of the oath,
+    //  nor Free Sails and Lowwater, whose alliance has lapsed)
+    expect(cells(2)).toBe(2);
+    shiftRelation(w, 'compact', 'lowwater', 2, 'rel.rescue', { water: 'ashen' });
+    const sworn = almanacHtml(w, 'houses', null, { tags: new Set(), mine: false } as never);
+    expect((sworn.match(/class="rc rel2" title/g) ?? []).length).toBe(4);
   });
 
   it('the new lines read rightly in both tongues', () => {

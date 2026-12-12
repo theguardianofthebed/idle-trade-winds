@@ -2,6 +2,7 @@
 import { FACTION, GOOD, GOODS, GOOD_IDS, PORT, WATER, WATERS, waterAt } from '../sim/data';
 import { CONS_BASE, consRate, larderRoom, makes, portNeeds, prodRate, tariffFor, thinnestStaple } from '../sim/economy';
 import { RANK_MAX, rankOutlook, riseDays, seatFor } from '../sim/growth';
+import { allied } from '../sim/relations';
 import { settleOutlook } from '../sim/settle';
 import { portPathWaters } from '../sim/nav';
 import { DEEDS, canDeed, type DeedId } from '../sim/player';
@@ -428,6 +429,18 @@ function waterInspector(w: World, id: string): string {
   return out;
 }
 
+/**
+ * How two powers stand, as a level for the words and colours (rel.-3 … rel.2). Between two merchant houses "allied"
+ * is a declared thing (sworn and lapsing, told in the chronicle: relations.ts), so the word follows the declaration
+ * and not the number; between any others it is the number alone.
+ */
+export function standLevel(w: World, a: string, b: string): number {
+  const lvl = relLevel(w.factions[a]?.relations[b] ?? 0);
+  const houses = FACTION[a]?.kind === 'merchant' && FACTION[b]?.kind === 'merchant' && !FACTION[a].player && !FACTION[b].player;
+  if (!houses) return lvl;
+  return allied(w, a, b) ? 2 : Math.min(lvl, 1);
+}
+
 export function relLevel(v: number): number {
   return v <= -60 ? -3 : v <= -30 ? -2 : v <= -8 ? -1 : v < 15 ? 0 : v < 55 ? 1 : 2;
 }
@@ -475,7 +488,7 @@ function relationsBlocks(w: World, id: string): string {
   const rel = shownFactions(w).filter((o) => o.id !== id).map((o) => {
     const v = fs.relations[o.id] ?? 0;
     const note = fs.relationNotes.find((n) => n.other === o.id);
-    return `<li><span>${ent('faction', o.id)}</span>${biMeter(v / 100)}<b class="rel${relLevel(v)}">${t('rel.' + relLevel(v))}</b>${note ? `<small class="rel-note">${note.delta > 0 ? '▲' : '▼'} ${tx(note.key, note.params ?? {})} · ${t('ui.day', { n: note.day + 1 })}</small>` : ''}</li>`;
+    return `<li><span>${ent('faction', o.id)}</span>${biMeter(v / 100)}<b class="rel${standLevel(w, id, o.id)}">${t('rel.' + standLevel(w, id, o.id))}</b>${note ? `<small class="rel-note">${note.delta > 0 ? '▲' : '▼'} ${tx(note.key, note.params ?? {})} · ${t('ui.day', { n: note.day + 1 })}</small>` : ''}</li>`;
   }).join('');
   out += blk(t('fac.relations'), `<ul class="kv rel-list">${rel}</ul>`);
   out += blk(t('fac.events'), logHtml(w, fs.log, 8));

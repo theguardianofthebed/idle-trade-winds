@@ -113,6 +113,26 @@ export function fedHome(w: World, guest: string, host: string, portId: string, g
   shiftRelation(w, guest, host, REGARD.fed, 'rel.fed', { port: portId, good });
 }
 
+/**
+ * Called when a world is opened: two merchant houses who stand at `feudAt` or lower with no feud declared are at
+ * feud all the same, and are counted so. In a world that has always run under these rules there are none (a feud
+ * is declared the day regard falls that low, and stands until peace lifts it): this is for worlds grown under the
+ * rules before 2026-12-13, where a feud was forgotten after 200 days while the houses went on at -60 to -100 —
+ * without this their old hatred would stand in no list, never end in a weary peace, and be told as "a feud has
+ * broken out" months later when the houses, half made up, wobbled back across the mark.
+ * They have been at it a long while already: the weary peace comes soon (the first after 40 days, then one
+ * every 20). Tells nothing in the chronicle, throws no dice, and changes nothing when asked twice.
+ */
+export function standingFeuds(w: World) {
+  const houses = Object.keys(w.factions).filter((id) => FACTION[id]?.kind === 'merchant' && !FACTION[id].player);
+  let n = 0;
+  for (let i = 0; i < houses.length; i++) for (let j = i + 1; j < houses.length; j++) {
+    const a = houses[i], b = houses[j];
+    if (relation(w, a, b) > REGARD.feudAt || feuding(w, a, b)) continue;
+    w.incidents.push({ id: w.nextId++, kind: 'feud', factionA: a, factionB: b, startT: w.t, endT: w.t + 24 * (40 + 20 * n++), power: 1 });
+  }
+}
+
 export function feuding(w: World, a: string, b: string): boolean {
   return w.incidents.some((i) => i.kind === 'feud' && between(i, a, b));
 }

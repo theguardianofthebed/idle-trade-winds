@@ -10,7 +10,7 @@ import { bars, biMeter, meter, spark } from './charts';
 import { gazetteFleetHtml } from './daybook';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, clock, dayLabel, ent, esc, eventHtml, factionName, fmt, t, tx } from './i18n';
-import { dangerLevel, findEvent, portStatusChips, rankLabel, relLevel } from './inspector';
+import { dangerLevel, findEvent, portStatusChips, rankLabel, standLevel } from './inspector';
 import { liveDecision, shownFactions } from './fleet';
 import { ownKicker } from './flag';
 import { crestSvg } from './portrait';
@@ -328,7 +328,7 @@ function housesTab(w: World): string {
     for (const b of FS) {
       if (a.id === b.id) { rows += `<td class="self"></td>`; continue; }
       const v = w.factions[a.id].relations[b.id] ?? 0;
-      const lvl = relLevel(v);
+      const lvl = standLevel(w, a.id, b.id);
       const note = w.factions[a.id].relationNotes.find((n) => n.other === b.id);
       const tip = `${factionName(a.id)} ↔ ${factionName(b.id)}: ${t('rel.' + lvl)} (${Math.round(v)})` + (note ? ` — ${tx(note.key, note.params ?? {}).replace(/<[^>]+>/g, '')}` : '');
       rows += `<td class="rc rel${lvl}" title="${esc(tip)}">${Math.round(v)}</td>`;

@@ -6,11 +6,11 @@
 //     one another and did one another a good turn, and the feuds, peaces and alliances told in the chronicle.
 // Run it after touching HUNGER (economy.ts), the unrest rules (incidents.ts) or relations between houses.
 // Add `rel` after the seeds for the mean pull of each kind of act on the houses' regard (per 100 days).
-import { GOOD, GOOD_IDS, HOUSES, PORT } from '../src/sim/data';
+import { GOOD, GOOD_IDS, HOUSES, PORT, openPorts } from '../src/sim/data';
 import { consRate } from '../src/sim/economy';
+import { REGARD } from '../src/sim/relations';
 import { advance } from '../src/sim/sim';
 import { createWorld } from '../src/sim/world';
-import { openPorts } from '../src/sim/data';
 
 const args = process.argv.slice(2).filter((a) => /^\d+$/.test(a)).map(Number);
 const flags = new Set(process.argv.slice(2).filter((a) => !/^\d+$/.test(a)));
@@ -88,8 +88,8 @@ for (const seed of seeds) {
         const key = `${a}|${b}`;
         lo[key] = Math.min(lo[key] ?? r, r);
         hi[key] = Math.max(hi[key] ?? r, r);
-        if (r <= -45) everBelow.add(key);
-        if (r >= 60) everAbove.add(key);
+        if (r <= REGARD.feudAt) everBelow.add(key);
+        if (r >= REGARD.allyAt) everAbove.add(key);
       }
     }
     total.risings += risings.length;
