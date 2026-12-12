@@ -140,7 +140,9 @@ describe('the daybook: counting', () => {
 
   it('the book agrees with the chronicle: every raid, storm, stroke of luck and trouble with the crew that is told there is counted here', () => {
     // five reckless ships (no waiting for storms, no shunning of dangerous roads), so that the sea does its worst
-    const w = createWorld(7);
+    // (a seed in which every kind of trouble does befall them within 200 days — trouble with the crew is the rare one:
+    //  none to two in most worlds. When a rule of the sea changes and this world's luck with it, pick another seed.)
+    const w = createWorld(11);
     days(w, 2);
     for (let i = 0; i < 5; i++) {
       const s = grantShip(w, PORTS[i], 'daring')!;

@@ -6,11 +6,11 @@ import { note, noteVoyage } from './daybook';
 import { FACTION, GOOD, GOOD_IDS, PORT, WATER, openPorts } from './data';
 import { settleDebts } from './crew';
 import { IDLE_HOURS, ownStandingOrders } from './fleet';
-import { buyCost, priceFor, sellValue, targetStock } from './economy';
+import { buyCost, consRate, priceFor, sellValue, targetStock } from './economy';
 import { portPath, portPathWaters, seaPath, pathLength } from './nav';
 import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, kinPrice, noteEdgeGain, noteFlagGain, plainDuesOf, standingOf } from './flag';
 import { PATRON, notePatronGain, patronStep } from './patron';
-import { shiftRelation } from './relations';
+import { fedHome, shiftRelation, undercut } from './relations';
 import { clamp, dist, gauss, lerp, rand, range } from './rng';
 import { followPath, setPath, weatherAt } from './sailing';
 import { cargoUnits } from './world';
@@ -538,7 +538,13 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     if (!s.own) {
       const prev = port.lastSale?.[g];
       if (prev && prev.f !== s.factionId && w.t - prev.t < 20 && FACTION[prev.f]?.kind === 'merchant' && rand(w) < 0.5) {
-        shiftRelation(w, s.factionId, prev.f, -1.5, 'rel.undercut', { port: portId, good: g });
+        undercut(w, s.factionId, prev.f, portId, g);
+      }
+      // bread or fish brought to another house's home when its larder was thin is remembered kindly (relations.ts)
+      const host = PORT[portId].homeFaction;
+      if (host && host !== s.factionId && GOOD[g].cls === 'staple') {
+        const eaten = consRate(w, port, g);
+        fedHome(w, s.factionId, host, portId, g, eaten > 0.01 ? (port.stock[g] - q) / eaten : 30);
       }
       (port.lastSale ||= {})[g] = { f: s.factionId, t: w.t };
     }

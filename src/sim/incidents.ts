@@ -6,7 +6,7 @@ import { BOON } from './boon';
 import { dayOf, emit, fx } from './chronicle';
 import { FACTION, GOOD, GOOD_IDS, HOUSES, PORT, WATERS, openPorts } from './data';
 import { PROD_BASE } from './economy';
-import { shiftRelation, relation } from './relations';
+import { shiftRelation, relation, wearyPeace } from './relations';
 import { chance, clamp, dist, irange, pick, rand, range } from './rng';
 import { makeShip } from './world';
 import type { GoodId, Petition, World } from './types';
@@ -19,9 +19,15 @@ export function dailyIncidents(w: World) {
   const day = dayOf(w.t);
   // --- expire
   const endedGroups = new Set<number>();
+  const spent: typeof w.incidents = [];
   w.incidents = w.incidents.filter((i) => {
     if (w.t < i.endT) return true;
     if (i.kind === 'unrest') return true; // ends only when the town has calmed (below), so the tariff is always rolled back
+    if (i.kind === 'alliance') return true; // stands until the houses' regard has sunk (relations.ts)
+    if (i.kind === 'feud') {
+      spent.push(i); // a feud that has run its course ends in a weary peace (made below, once this list is settled)
+      return true;
+    }
     if (i.kind === 'blight' && i.group !== undefined) {
       // a lean season ends everywhere at once: one line in the chronicle, not six
       if (!endedGroups.has(i.group)) {
@@ -37,6 +43,7 @@ export function dailyIncidents(w: World) {
     }
     return false;
   });
+  for (const i of spent) wearyPeace(w, i.factionA!, i.factionB!);
 
   const ports = openPorts(w).map((p) => w.ports[p.id]);
 

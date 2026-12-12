@@ -1,6 +1,6 @@
 // The agent inspector: who they are, what they are doing, and why.
 import { FACTION, GOOD, GOODS, GOOD_IDS, PORT, WATER, WATERS, waterAt } from '../sim/data';
-import { CONS_BASE, consRate, makes, portNeeds, prodRate, tariffFor } from '../sim/economy';
+import { CONS_BASE, consRate, larderRoom, makes, portNeeds, prodRate, tariffFor, thinnestStaple } from '../sim/economy';
 import { RANK_MAX, rankOutlook, riseDays, seatFor } from '../sim/growth';
 import { settleOutlook } from '../sim/settle';
 import { portPathWaters } from '../sim/nav';
@@ -282,6 +282,11 @@ function growthHtml(w: World, port: PortState): string {
   if (o.sinking) out += `<div class="bar-row"><span>${t('port.growth.sinking')}</span>${meter(Math.max(0, -port.rise), 'bad')}<b></b></div>`;
   const crafts = Object.keys(port.crafts) as GoodId[];
   if (crafts.length) out += `<p class="growth-line"><span>${t('port.growth.crafts')}</span> ${crafts.map((g) => goodChip(g)).join(' ')}</p>`;
+  // the larder: a town takes newcomers in only as its thinnest staple allows (economy.ts, GROWTH)
+  const thin = thinnestStaple(w, port);
+  const room = larderRoom(thin.days);
+  const state = room >= 1 ? 'full' : room > 0 ? 'thin' : 'bare';
+  out += `<p class="growth-line"><span>${t('port.growth.larder')}</span> <b class="larder-${state}">${t('port.growth.larder.' + state, { good: goodChip(thin.good), n: thin.days >= 30 ? '30+' : thin.days >= 10 ? String(Math.round(thin.days)) : thin.days.toFixed(1) })}</b></p>`;
   const land = port.land > 1.12 ? 'rich' : port.land < 0.9 ? 'lean' : 'fair';
   out += `<p class="growth-line"><span>${t('port.growth.land')}</span> <b class="land-${land}">${t('port.growth.land.' + land)}</b></p>`;
   return out;

@@ -189,6 +189,35 @@ export function tickPort(w: World, port: PortState, dtDays: number) {
  */
 export const HUNGER = { from: 0.3, climb: 0.5 };
 
+/**
+ * A town grows only as fast as its larder allows: with less than `full` days of its thinnest staple on the
+ * shelves newcomers come more slowly, and with `bare` days or fewer nobody new settles at all (`rate` is the
+ * pace of a thriving, well-fed town with room to grow).
+ * (Until 2026-12-13 only real hunger held a town back, so every harbour filled to what its rank could hold
+ * whether or not the ships could feed that many: after 800 days the grown towns lived at the edge of an empty
+ * larder and rose in uproar again and again — three or four risings in the first 800 days, sixteen to twenty
+ * in the next 700. Now a town stops taking people in while its shelves are thin, and settles at the size the
+ * ships can feed. Check with scripts/latecheck.ts.)
+ */
+export const GROWTH = { rate: 0.008, bare: 3, full: 8 };
+
+/** the staple a town has least of, and how many days of eating are left of it (30 = more than enough to matter) */
+export function thinnestStaple(w: World, port: PortState): { good: GoodId; days: number } {
+  let good: GoodId = 'grain';
+  let days = 30;
+  for (const g of GOOD_IDS) {
+    if (GOOD[g].cls !== 'staple') continue;
+    const cons = consRate(w, port, g);
+    if (cons <= 0.01) continue;
+    const cover = port.stock[g] / cons;
+    if (cover < days) { days = cover; good = g; }
+  }
+  return { good, days };
+}
+
+/** how freely a town with so many days of its thinnest staple takes newcomers in: 0 (none settle) to 1 */
+export const larderRoom = (days: number) => clamp((days - GROWTH.bare) / (GROWTH.full - GROWTH.bare), 0, 1);
+
 const push = (arr: number[], v: number, cap: number) => {
   arr.push(Math.round(v * 100) / 100);
   if (arr.length > cap) arr.shift();
@@ -201,6 +230,7 @@ export function dailyPort(w: World, port: PortState) {
   let staples = 0;
   let comforts = 0;
   let nComfort = 0;
+  const larder = larderRoom(thinnestStaple(w, port).days);
   for (const g of GOOD_IDS) {
     const cons = consRate(w, port, g);
     const cover = cons > 0.01 ? port.stock[g] / cons : 30;
@@ -240,7 +270,7 @@ export function dailyPort(w: World, port: PortState) {
   // ...and as far as its rank allows: a village cannot hold a city's people until it has become a town (growth.ts)
   const cap = RANK_CAP[port.rank];
   const room = clamp((cap - port.pop) / (cap * 0.25), 0, 1);
-  const growth = Math.max(0, port.prosperity - 0.45) * 0.007 * room - Math.max(0, 0.45 - port.prosperity) * 0.004 - hunger * hunger * 0.02 - port.unrest * 0.003;
+  const growth = Math.max(0, port.prosperity - 0.45) * GROWTH.rate * room * larder - Math.max(0, 0.45 - port.prosperity) * 0.004 - hunger * hunger * 0.02 - port.unrest * 0.003;
   // a town that has lost its rank empties gradually, not overnight
   if (port.pop > cap) port.pop = Math.max(cap, port.pop * 0.99);
   else port.pop = clamp(port.pop * (1 + growth), Math.min(def.pop * 0.6, cap), cap);

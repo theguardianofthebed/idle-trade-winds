@@ -629,6 +629,8 @@ b.rel1, b.rel2 { color: var(--good); }
 .growth-line > span { color: var(--muted); }
 .land-rich { color: var(--gold); }
 .land-lean { color: #c9a08a; }
+.larder-thin { color: #c9a08a; }
+.larder-bare { color: var(--rose); }
 
 /* --- the player's own fleet -------------------------------------------------------- */
 :root { --mine: #cfa9ff; --mine-hi: #ecdcff; }

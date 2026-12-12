@@ -3,6 +3,7 @@
 import { FACTION, FACTIONS, GOOD, GOODS, ISLANDS, PORT, PORTS, WATERS, WORLD_BOUNDS, openPorts, waterAt } from '../sim/data';
 import { portNeeds } from '../sim/economy';
 import { portPath } from '../sim/nav';
+import { allied, feuding } from '../sim/relations';
 import { netWorth } from '../sim/world';
 import type { ChronicleEvent, DaySummary, Ship, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
@@ -344,9 +345,12 @@ function housesTab(w: World): string {
     const bothPir = a.kind === 'pirate' && b.kind === 'pirate';
     const p = { f0: ent('faction', a.id), f1: ent('faction', b.id) };
     const fill = (k: string) => t(k).replace('{f0}', p.f0).replace('{f1}', p.f1);
-    if (v >= 55) pacts.push(`<li class="good">${fill('alm.ally')}</li>`);
+    // (between two merchant houses a feud and an alliance are declared things, told in the chronicle when they begin
+    //  and end: the list shows them for as long as they stand, not by where the number happens to be today)
+    const houses = a.kind === 'merchant' && b.kind === 'merchant' && !a.player && !b.player;
+    if (houses ? allied(w, a.id, b.id) : v >= 55) pacts.push(`<li class="good">${fill('alm.ally')}</li>`);
     else if (pirateSide && !bothPir && a.kind !== 'warden' && b.kind !== 'warden' && v >= 15) pacts.push(`<li class="warn">${fill('alm.pact')}</li>`);
-    else if (!pirateSide && v <= -60) pacts.push(`<li class="bad">${fill('alm.feud')}</li>`);
+    else if (houses ? feuding(w, a.id, b.id) : !pirateSide && v <= -60) pacts.push(`<li class="bad">${fill('alm.feud')}</li>`);
     else if (bothPir && v <= -60) pacts.push(`<li class="bad">${fill('alm.feud')}</li>`);
   }
   for (const inc of w.incidents) if (inc.kind === 'dispute' && inc.portId && inc.factionA) pacts.push(`<li class="warn">${t('alm.dispute', { f0: ent('faction', inc.factionA), port: ent('port', inc.portId) })}</li>`);

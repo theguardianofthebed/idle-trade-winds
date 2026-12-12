@@ -488,6 +488,7 @@ export type IncidentKind =
   | 'rumor'
   | 'dispute'
   | 'feud'
+  | 'alliance'
   | 'boom';
 
 export interface Incident {
