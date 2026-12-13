@@ -23,6 +23,8 @@ import { dangerLevel, findEvent, inspectorHtml, portStatusChips } from './inspec
 import { Sound, type Sky } from './audio';
 import { parseSeed, type SlotMeta } from '../saves';
 import { syncPetitions } from './petitions';
+import { BUILD } from '../version';
+import { versionLine } from './newer';
 
 /** the part of the 3D renderer the interface talks to */
 export interface RendererLike {
@@ -87,7 +89,7 @@ export interface AppHost {
     remove(slot: number): Promise<void>;
     rename(slot: number, name: string): void;
     exportText(): string;
-    importText(text: string, name: string): Promise<number | 'bad' | 'full'>;
+    importText(text: string, name: string): Promise<number | 'bad' | 'full' | 'newer'>;
     /** save and close the window; resolves false when the window could not close itself */
     quit(): Promise<boolean>;
   };
@@ -116,8 +118,9 @@ const GUIDE_ALL = (1 << GUIDE_STEPS.length) - 1;
 
 const sameSel = (a: Selection, b: Selection) => (!a && !b) || (!!a && !!b && a.kind === b.kind && a.id === b.id);
 
-/** the buttons of a ship's strategy that can be worked with the keyboard (reached with Tab from the dials) */
-const STRATEGY_CONTROLS = '[data-rule], [data-own="tune"], [data-own="strategy"]';
+/** the buttons in the panel of the player's ship that can be worked with the keyboard: the two boxes of Favour at
+ *  the top, and the strategy below them (reached with Tab). They keep the focus when the panel is rebuilt. */
+const STRATEGY_CONTROLS = '[data-rule], [data-own="tune"], [data-own="strategy"], .boon[data-deed]';
 
 export class App {
   paused = true;
@@ -250,6 +253,7 @@ export class App {
       <div class="overlay menu"><div class="sheet panel">
         <button class="x" data-act="menu" title="${t('ui.close')}">${ICON.close}</button>
         <h2>${t('app.title')}</h2><p class="sub">${t('app.subtitle')}</p>
+        <p class="menu-ver">${esc(versionLine(BUILD))}</p>
         <div class="menu-row"><span>Language · 언어</span><div class="seg"><button data-lang="ko" class="${getLang() === 'ko' ? 'on' : ''}">한국어</button><button data-lang="en" class="${getLang() === 'en' ? 'on' : ''}">English</button></div></div>
         <div class="menu-row"><span>${t('ui.quality')}</span><div class="seg">${(['low', 'medium', 'high'] as const).map((q) => `<button data-quality="${q}" class="${s.quality === q ? 'on' : ''}">${t('ui.quality.' + q)}</button>`).join('')}</div></div>
         <div class="menu-row"><span>${t('ui.sound')}</span><div class="seg"><button data-act="sound-on" class="${s.sound ? 'on' : ''}">${t('ui.on')}</button><button data-act="sound-off" class="${s.sound ? '' : 'on'}">${t('ui.off')}</button></div></div>
@@ -280,6 +284,7 @@ export class App {
           ${this.host.loadedDay != null || this.host.saves.list().some(Boolean) ? `<button class="btn" data-act="saves">${t('intro.saves')}</button>` : ''}
         </div>
         <div class="intro-lang"><button data-lang="ko" class="${getLang() === 'ko' ? 'on' : ''}">한국어</button> · <button data-lang="en" class="${getLang() === 'en' ? 'on' : ''}">English</button></div>
+        <div class="intro-ver">${esc(versionLine(BUILD))}</div>
       </div></div>
       ${this.host.renderer ? '' : `<div class="nogl panel">${t('ui.webglFail')}</div>`}
     </div>`;
@@ -576,7 +581,7 @@ export class App {
     this.toast(t('save.exported'), 'good');
   }
   private async importFile(file: File) {
-    let res: number | 'bad' | 'full' = 'bad';
+    let res: number | 'bad' | 'full' | 'newer' = 'bad';
     try {
       if (file.size < 40 * 1024 * 1024) res = await this.host.saves.importText(await file.text(), file.name.replace(/\.json$/i, '').slice(0, 24));
     } catch {
@@ -584,6 +589,7 @@ export class App {
     }
     if (res === 'bad') this.toast(t('save.import.bad'), 'bad');
     else if (res === 'full') this.toast(t('save.import.full'), 'bad');
+    else if (res === 'newer') this.toast(t('save.import.newer'), 'bad');
     else this.toast(t('save.import.ok', { n: res + 1 }), 'good');
     this.renderSlots();
   }
@@ -1144,7 +1150,7 @@ export class App {
     let button: string | undefined;
     if (inPanel && active!.matches(STRATEGY_CONTROLS) && (this.ruleByKey || active!.matches(':focus-visible'))) {
       const d = active!.dataset;
-      button = d.rule ? `[data-rule="${d.rule}"]` : d.strat ? `[data-own="strategy"][data-strat="${d.strat}"]` : '[data-own="tune"]';
+      button = d.rule ? `[data-rule="${d.rule}"]` : d.strat ? `[data-own="strategy"][data-strat="${d.strat}"]` : d.deed ? `.boon[data-deed="${d.deed}"]` : '[data-own="tune"]';
     }
     this.ruleByKey = false;
     const kept = field ? { attr: ['data-own-name', 'data-own-captain', 'data-own-fleet'].find((a) => field.hasAttribute(a))!, value: field.value, typing, a: field.selectionStart, b: field.selectionEnd } : null;

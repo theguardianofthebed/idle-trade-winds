@@ -42,7 +42,8 @@ src/ui/       DOM 인터페이스(인스펙터, 연감, 연대기, HUD). 글귀�
 src/ui/audio/ 음악과 효과음(전부 코드로 합성). score.ts = 악보, music.ts = 연주, sfx.ts = 효과음, index.ts = 믹서.
 src/main.ts   세계 만들기/불러오기, 게임 루프.
 src/saves.ts  저장 칸 3개(본문은 IndexedDB, 목록과 '닫힐 때 쓰는 사본'은 localStorage). 저장소를 주입받아 테스트 가능.
-electron/     데스크톱 창(dist/ 를 띄우기만 함).
+src/version.ts 지금 켠 것이 어느 빌드인지(버전 · 정식/테스트 · 만든 날). 메뉴와 첫 화면이 보여 줌(src/ui/newer.ts 의 versionLine).
+electron/     데스크톱 창(main.cjs — dist/ 를 띄우기만 함)과 옛 실행 파일 치우기(old-versions.cjs).
 scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서, longrun.ts = 장기 실행, fleetcheck.ts = 플레이어 배가 균형을 흔드는지, dialcheck.ts = 전략 다이얼·규칙이 실제로 무엇을 바꾸는지, yardcheck.ts = 조선소의 배 설계 넷 중 하나만 유리하지 않은지, pacecheck.ts = 몇째 날에 몇 척이 되는지, cargocheck.ts = 짐이 선장의 기대만큼 버는지·외딴 항구가 먹고사는지, sponsorcheck.ts = 후원이 낸 만큼 돌아오는지·바다를 흔드는지, booncheck.ts = 축복 두 가지(시세 알려 주기·축복)가 선단에 무엇을 주는지, flagcheck.ts = 상단의 깃발이 내 배에 무엇을 주고 얼마를 가져가는지·바다를 흔드는지, latecheck.ts = 후반의 바다: 소요가 얼마나 잦은지·상단들이 서로 어떤 사이인지, grant.ts = 점검·테스트에서 배 값을 대 주고 띄우는 도우미).
 tests/        vitest 테스트.
 docs/         기획 원문과 설계 문서.
@@ -65,6 +66,10 @@ docs/reports/ 밤샘 보고(날짜별). docs/claude-project/ 는 소유자의 Cl
 - **내 배들이 한 일은 `src/sim/daybook.ts` 가 센다**(2026-12-12). 지갑에 들어오고 나간 돈, 항해, 습격·폭풍·잃은 배를 늘기만 하는 숫자로 세고 날마다 한 쪽을 닫습니다. 새벽 장부의 "어제 내 배들", 선단 창의 "지난 며칠", 돌아온 유저에게 뜨는 "그동안 있었던 일"이 이것을 읽습니다(`src/ui/daybook.ts`). **지갑(`factions.keeper.treasury`)을 움직이는 규칙이나 내 배에 닥치는 일을 새로 만들면 `note(w, s, …)` 를 함께 부르세요**(지갑의 장부가 맞는지 테스트가 검사). 일지는 세기만 합니다: 주사위를 던지거나 세계를 바꾸지 마세요.
 - **상단끼리의 사이를 움직이는 숫자는 `src/sim/relations.ts` 의 `REGARD` 한 곳에 있다**(2026-12-13). 값 후려치기의 무게, 남의 본거지를 먹여 살린 고마움, 불화·화해·동맹의 문턱, 지친 화해까지의 날 수. 새 "좋은 일/나쁜 일"을 만들면 거기에 숫자를 두고 `scripts/latecheck.ts … rel` 로 여섯 쌍이 한쪽으로 굳지 않는지 보세요(전에는 값 다툼 하나가 모든 쌍을 영영 −50 아래로 끌어내렸습니다). 내 배가 한 일은 상단끼리의 사이를 움직이지 않습니다(`fedHome` 도 내 배는 세지 않음).
 - **항구의 인구는 곳간이 허락하는 만큼만 는다**(2026-12-13, `src/sim/economy.ts` 의 `GROWTH`·`thinnestStaple`·`larderRoom`). 항구를 더 크게 만드는 규칙(등급 한도, 새 공방, 성장 속도)을 손대면 `scripts/latecheck.ts` 로 800일 뒤의 소요가 다시 잦아지지 않는지 보세요.
+- **세이브는 다른 나이의 게임으로부터 안전해야 한다**(2026-12-13, Issue 23 — 소유자가 옛 exe 를 잘못 켰습니다. `src/saves.ts` 맨 위의 설명). 약속 둘:
+  - **옛 게임은 지금 게임의 세이브를 보지 못한다.** v0.5.1 까지의 게임은 읽지 못하는 세이브를 버리고 그 위에 새 세계를 시작했습니다. 그래서 세이브는 그 게임들이 보지 않는 이름(`ltw.world.v4` · `ltw.slots.v2` · `ltw.live.v2` · IndexedDB 의 `v2.slotN`)에 두고, 옛 이름(`OLD`)의 것은 처음 한 번 복사해 온 뒤 **읽지도 쓰지도 지우지도 않습니다**(옛 게임을 켜면 제 옛 세계가 그대로 있음). 옛 이름에 쓰는 코드를 만들지 마세요.
+  - **더 새 게임이 쓴 세이브는 버리지도 덮어쓰지도 않는다.** `boot()` 가 `newer` 로 알리고, 그 칸은 저장·지우기·새 세계가 모두 막히며(`held`), 게임 대신 안내 화면(`src/ui/newer.ts`)이 뜹니다. 그래서 앞으로 `SAVE_VERSION` 을 올릴 때는 **열쇠 이름을 또 바꿀 필요가 없습니다** — 이 버전부터의 게임은 새 형식을 만나면 손대지 않습니다. `deserialize` 가 null 을 준다고 "없는 세이브"로 다루는 코드를 새로 만들지 마세요(`fromNewerGame` 으로 먼저 가릴 것).
+- **옛 실행 파일은 묻고 나서, 휴지통으로만 치운다**(2026-12-13, Issue 23, `electron/old-versions.cjs`). 게임이 켜지면 켠 파일의 폴더 · 다운로드 · 바탕화면에서 **이 게임의 빌드가 가졌던 이름과 정확히 같은 파일**(`SHAPES`, `TEST`) 가운데 지금 것보다 확실히 옛것만 찾아 "휴지통으로 보낼까요?"라고 묻습니다. 지킬 것: 확인 없이 아무것도 옮기지 않는다 · 영구 삭제하지 않는다(`shell.trashItem`) · 지금 켠 파일과 나이를 알 수 없는 파일은 건드리지 않는다 · 폴더는 알려 주기만 한다 · 세이브는 보지 않는다 · 상자에 적히지 않은 파일은 옮기지 않는다(한 번에 `AT_ONCE` 개). **빌드 산출물의 이름을 바꾸면(`package.json` 의 `artifactName`, 테스트 빌드 파일 이름) `SHAPES`/`TEST` 와 `tests/old-versions.test.ts` 를 함께 고치세요.** Linux 에서 해 보려면 `LTW_SWEEP_DIRS=<폴더>` 를 주고 켭니다(그 폴더만 봄).
 - **모든 판단은 설명을 남긴다.** 에이전트가 계획을 바꿀 때 `Decision { key, params, reasons[], options[] }` 를
   채운다. 인스펙터의 "왜 그런가 / 함께 저울질한 선택지"가 이것을 그대로 보여 준다.
 - `stepWorld(w, dt)` 는 dt 가 달라져도 결과의 성격이 같아야 한다(확률은 시간당 비율 × dt).
@@ -107,8 +112,9 @@ npm run dist         # 설치 파일 만들기(release/ 폴더)
 ## Windows 테스트 빌드 — 일을 마친 밤마다(승인 필요 없음)
 
 소유자가 정식 릴리스를 기다리지 않고 바로 돌려 볼 수 있게 하는 장치입니다(2026-12-06 소유자 지시).
-`.github/workflows/test-build-windows.yml` 이 작업 브랜치로 **설치 없이 켜는 파일 하나**(`Idle-Trade-Wind-test-build.exe`)를 만들어
+`.github/workflows/test-build-windows.yml` 이 작업 브랜치로 **설치 없이 켜는 파일 하나**(`Idle-Trade-Wind-test-build-<만든 날>.exe`, 예: `…-2026-12-13.exe`)를 만들어
 Releases 의 **`test-build` 한 자리**(시험판 표시)에 올리고, 다음번에는 그 자리를 새것으로 바꿉니다. 버전 번호·릴리스 노트·승인이 필요 없습니다.
+파일 이름의 날짜는 한국 시간으로 만든 날입니다(2026-12-13 부터. 그 전의 파일은 날짜 없이 `Idle-Trade-Wind-test-build.exe`). 새 테스트 빌드는 켜질 때 날짜가 더 옛것이거나 날짜가 없는 테스트 빌드 파일을 찾아 치울지 묻습니다.
 
 - 돌리기: `gh api -X POST repos/theguardianofthebed/idle-trade-winds/actions/workflows/test-build-windows.yml/dispatches -f ref=claude/idle-trade-winds`
 - 받는 곳(늘 같음): <https://github.com/theguardianofthebed/idle-trade-winds/releases/tag/test-build>

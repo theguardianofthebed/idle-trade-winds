@@ -181,17 +181,23 @@ function leftWords(hours: number): string {
 
 /**
  * At the top of one of the player's ships: the two things Favour is for (boon.ts) — tell the captain the prices,
- * or bless the ship. Each shows what it costs, what it does, and how much longer it runs once given; below them,
- * what the blessings have turned aside from this ship so far.
+ * or bless the ship. Each is one large box that is the button: its name, what it costs and what it does are read
+ * and pressed as one thing (the owner's wish, 2026-12-13). A box that rests says why inside itself: how much longer
+ * the gift runs, or how much Favour is still wanting. Below them, what the blessings have turned aside so far.
  */
 export function ownBoonHtml(w: World, s: Ship): string {
-  const row = (deed: DeedId, on: boolean, until: number, onKey: string) => {
+  const box = (deed: DeedId, on: boolean, until: number, onKey: string) => {
     const can = canDeed(w, deed, s.id);
-    const tip = t(`deed.${deed}.tip`, deedTipParams(deed));
-    const state = on ? t(onKey, { left: leftWords(until - w.t) }) : tip;
-    return `<div class="boon${on ? ' on' : ''}"><button class="deed" data-deed="${deed}" data-target="${s.id}" ${can.ok ? '' : 'disabled'} title="${esc(tip + (can.ok ? '' : ' — ' + t(can.why!)))}"><span class="deed-name">${t('deed.' + deed)}</span><span class="deed-cost">${ICON.spark}${DEEDS[deed].cost}</span></button><p class="boon-state">${on ? ICON.spark : ''}${esc(state)}</p></div>`;
+    const cost = DEEDS[deed].cost;
+    const say = t(`deed.${deed}.tip`, deedTipParams(deed));
+    const why = on
+      ? `<span class="boon-state">${ICON.spark}${esc(t(onKey, { left: leftWords(until - w.t) }))}</span>`
+      : can.ok
+        ? ''
+        : `<span class="boon-why">${esc(can.why === 'deed.noFavor' ? t('own.boon.short', { n: Math.max(1, Math.ceil(cost - w.player.favor)), daily: FAVOR_DAILY }) : t(can.why!))}</span>`;
+    return `<button class="deed boon${on ? ' on' : ''}" data-deed="${deed}" data-target="${s.id}"${can.ok ? '' : ' disabled'}><span class="boon-head"><span class="deed-name">${t('deed.' + deed)}</span><span class="deed-cost">${ICON.spark}${cost}</span></span><span class="boon-say">${esc(say)}</span>${why}</button>`;
   };
-  let out = `<div class="boons">${row('whisper', informed(w, s), s.insightUntil, 'own.boon.told')}${row('bless', blessed(w, s), s.blessedUntil, 'own.boon.blessed')}</div>`;
+  let out = `<div class="boons">${box('whisper', informed(w, s), s.insightUntil, 'own.boon.told')}${box('bless', blessed(w, s), s.blessedUntil, 'own.boon.blessed')}</div>`;
   if (s.spared > 0) out += `<p class="boon-books">${t('own.boon.spared', { n: `<b>${s.spared}</b>` })}</p>`;
   return out + `<p class="hint">${t('own.boon.hint', { daily: FAVOR_DAILY, max: w.player.favorMax })}</p>`;
 }

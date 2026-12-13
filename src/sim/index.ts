@@ -2,7 +2,7 @@ export * from './types';
 export * from './data';
 export { createWorld, netWorth, cargoUnits } from './world';
 export { stepWorld, advance, TICK } from './sim';
-export { serialize, deserialize } from './save';
+export { serialize, deserialize, fromNewerGame } from './save';
 export { dayOf, hourOf, daylight } from './chronicle';
 export { seasonOf, portNeeds, prodRate, consRate, targetStock, tariffFor, CONS_BASE, PROD_BASE } from './economy';
 export { weatherAt, visibility, fighting } from './sailing';

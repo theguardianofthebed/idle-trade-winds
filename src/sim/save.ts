@@ -140,3 +140,17 @@ export function deserialize(json: string): World | null {
     return null;
   }
 }
+
+/**
+ * Was this written by a newer game than this one? Such a world cannot be read here (`deserialize` gives null), but
+ * it is somebody's sea all the same: whoever holds it must leave it as it is and say so, not begin a new world on
+ * top of it. (Games up to 0.5.1 threw such a save away — Issue 23.)
+ */
+export function fromNewerGame(json: string): boolean {
+  try {
+    const w = JSON.parse(json) as Partial<World> | null;
+    return !!w && Array.isArray(w.ships) && typeof w.version === 'number' && w.version > SAVE_VERSION;
+  } catch {
+    return false;
+  }
+}

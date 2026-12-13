@@ -343,7 +343,7 @@ describe('the two blessings', () => {
 });
 
 describe('the two blessings in the interface', () => {
-  const btn = (html: string, deed: string) => new RegExp(`<button class="deed" data-deed="${deed}" data-target="([^"]+)"( disabled)?[^>]*>[^]*?</button>`).exec(html);
+  const btn = (html: string, deed: string) => new RegExp(`<button class="deed(?: boon(?: on)?)?" data-deed="${deed}" data-target="([^"]+)"( disabled)?[^>]*>[^]*?</button>`).exec(html);
 
   it('the panel of one of the player’s ships opens with them: what each costs, what it does, how long it has left', () => {
     for (const [lang, dict] of [['ko', ko], ['en', en]] as const) {
@@ -364,11 +364,28 @@ describe('the two blessings in the interface', () => {
       }
       const block = ownBoonHtml(w, s);
       expect(read(block)).not.toMatch(raw);
-      // what each does is said in words, with its days
-      expect(read(block)).toContain(dict['deed.whisper.tip'].replace('{days}', String(BOON.tidings.days)));
-      expect(read(block)).toContain(dict['deed.bless.tip'].replace('{days}', String(BOON.blessing.days)).replace('{tenths}', String(Math.round(BOON.blessing.spare * 10))));
+      // each gift is one box, and the box is the button: its name, its price and what it does (in words, with its
+      // days) are all inside the one thing that is pressed — nothing about a gift is written outside its own box
+      const says = {
+        whisper: dict['deed.whisper.tip'].replace('{days}', String(BOON.tidings.days)),
+        bless: dict['deed.bless.tip'].replace('{days}', String(BOON.blessing.days)).replace('{tenths}', String(Math.round(BOON.blessing.spare * 10))),
+      };
+      for (const deed of ['whisper', 'bless'] as const) {
+        const inside = read(btn(block, deed)![0]);
+        expect(inside).toContain(dict['deed.' + deed]);
+        expect(inside).toContain(says[deed]);
+        expect(inside).not.toContain(says[deed === 'bless' ? 'whisper' : 'bless']);
+        // (no tooltip stands in for the words: a box says everything on its face)
+        expect(btn(block, deed)![0]).not.toContain('title=');
+      }
+      const outside = read(block.replace(/<button[^]*?<\/button>/g, ''));
+      expect(outside).not.toContain(says.whisper);
+      expect(outside).not.toContain(says.bless);
+      expect((block.match(/<button /g) ?? []).length).toBe(2);
       expect(read(block)).toContain(String(FAVOR_DAILY));
       expect(block).not.toContain('boon on');
+      expect(block).not.toContain('boon-state');
+      expect(block).not.toContain('boon-why');
 
       // once given: the button rests, and the line says how much longer
       doDeed(w, 'bless', s.id);
@@ -376,10 +393,13 @@ describe('the two blessings in the interface', () => {
       const on = ownBoonHtml(w, s);
       expect(btn(on, 'bless')![2]).toBe(' disabled');
       expect(btn(on, 'whisper')![2]).toBe(' disabled');
-      expect((on.match(/class="boon on"/g) ?? []).length).toBe(2);
+      expect((on.match(/class="deed boon on"/g) ?? []).length).toBe(2);
       const days = (n: number) => dict['own.boon.days'].replace('{n}', String(n));
-      expect(read(on)).toContain(dict['own.boon.blessed'].replace('{left}', days(BOON.blessing.days)));
-      expect(read(on)).toContain(dict['own.boon.told'].replace('{left}', days(BOON.tidings.days)));
+      // (how much longer it runs is said inside the box it belongs to, beside what the gift does)
+      expect(read(btn(on, 'bless')![0])).toContain(dict['own.boon.blessed'].replace('{left}', days(BOON.blessing.days)));
+      expect(read(btn(on, 'whisper')![0])).toContain(dict['own.boon.told'].replace('{left}', days(BOON.tidings.days)));
+      expect(read(btn(on, 'bless')![0])).toContain(says.bless);
+      expect(on).not.toContain('boon-why');
       // the last day is counted in hours
       advance(w, 24 * BOON.tidings.days - 5);
       expect(read(ownBoonHtml(w, s))).toContain(dict['own.boon.told'].replace('{left}', dict['own.boon.hours'].replace('{n}', '5')));
@@ -400,10 +420,24 @@ describe('the two blessings in the interface', () => {
     const { w, s } = afloat();
     w.player.favor = 0;
     const block = ownBoonHtml(w, s);
-    for (const deed of ['whisper', 'bless']) {
+    for (const [deed, cost] of [['whisper', BOON.tidings.cost], ['bless', BOON.blessing.cost]] as const) {
       expect(btn(block, deed)![2]).toBe(' disabled');
-      expect(btn(block, deed)![0]).toContain(en['deed.noFavor']);
+      // the box itself says how much is wanting and when more comes
+      expect(read(btn(block, deed)![0])).toContain(en['own.boon.short'].replace('{n}', String(cost)).replace('{daily}', String(FAVOR_DAILY)));
     }
+    // enough for the cheaper gift only: that box wakes, the other says what is still wanting
+    w.player.favor = BOON.blessing.cost + 0.4;
+    const some = ownBoonHtml(w, s);
+    expect(btn(some, 'bless')![2]).toBeUndefined();
+    expect(btn(some, 'bless')![0]).not.toContain('boon-why');
+    expect(read(btn(some, 'whisper')![0])).toContain(en['own.boon.short'].replace('{n}', String(Math.ceil(BOON.tidings.cost - BOON.blessing.cost - 0.4))).replace('{daily}', String(FAVOR_DAILY)));
+    // a gift that is already running says how long it has left, not that Favour is short
+    w.player.favor = BOON.tidings.cost;
+    doDeed(w, 'whisper', s.id);
+    expect(w.player.favor).toBe(0);
+    const told = btn(ownBoonHtml(w, s), 'whisper')![0];
+    expect(told).toContain('boon-state');
+    expect(told).not.toContain('boon-why');
   });
 
   it('the fleet list marks a ship that is under a blessing or has been told the prices', () => {

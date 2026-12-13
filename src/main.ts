@@ -9,6 +9,9 @@ import { SaveStore, browserBlobs, browserKV } from './saves';
 import { TICK, createWorld, serialize, stepWorld } from './sim';
 import type { Selection, World } from './sim';
 import { App, type AppHost, type RendererLike, type Settings } from './ui/app';
+import { setLang } from './ui/i18n';
+import { newerScreenHtml } from './ui/newer';
+import { BUILD } from './version';
 
 const SETTINGS_KEY = 'ltw.settings.v1';
 
@@ -58,13 +61,15 @@ function loadSettings(): Settings {
   return def;
 }
 
-async function loadWorld(store: SaveStore): Promise<{ world: World; loadedDay: number | null }> {
+async function loadWorld(store: SaveStore): Promise<{ world: World; loadedDay: number | null } | 'newer'> {
   let booted: Awaited<ReturnType<SaveStore['boot']>> = { slot: 0, world: null, seed: undefined };
   try {
     booted = await store.boot();
   } catch (err) {
     console.warn('could not read the saves', err);
   }
+  // a world written by a newer game: it is not opened, and no new world is begun in its place
+  if (booted.newer) return 'newer';
   if (booted.world) return { world: booted.world, loadedDay: Math.floor(booted.world.t / 24) };
   // undefined: the very first world, the same for everyone. null: any sea. A number: the seed that was asked for.
   const seed = booted.seed === undefined ? undefined : booted.seed ?? (Date.now() % 2147483000) + 1;
@@ -77,6 +82,30 @@ async function loadWorld(store: SaveStore): Promise<{ world: World; loadedDay: n
   return { world, loadedDay: null };
 }
 
+/**
+ * Shown instead of the game when the slot holds a world from a newer game (most likely an old program was started by
+ * mistake — Issue 23). Nothing is saved from here; the ways on are another slot, a new world in an empty one, or out.
+ */
+function showNewer(uiRoot: HTMLElement, store: SaveStore, settings: Settings) {
+  setLang(settings.lang);
+  document.getElementById('stage')?.classList.add('fallback');
+  uiRoot.innerHTML = newerScreenHtml(store.list(), store.active, BUILD);
+  uiRoot.addEventListener('click', (e) => {
+    const hit = (attr: string) => (e.target as HTMLElement).closest?.(`[${attr}]`) as HTMLElement | null;
+    let n: HTMLElement | null;
+    if ((n = hit('data-newer-load'))) {
+      store.switchTo(+n.dataset.newerLoad!);
+      location.reload();
+    } else if ((n = hit('data-newer-fresh'))) {
+      void store.startFresh(+n.dataset.newerFresh!, null).then(() => location.reload());
+    } else if (hit('data-newer-quit')) {
+      // the desktop app closes its window; a browser tab may not close itself
+      window.close();
+      setTimeout(() => uiRoot.querySelector('.newer-done')?.removeAttribute('hidden'), 400);
+    }
+  });
+}
+
 async function boot() {
   const appEl = document.getElementById('app')!;
   appEl.innerHTML = `<div id="stage"></div><div id="ui"></div>`;
@@ -85,7 +114,12 @@ async function boot() {
 
   const settings = loadSettings();
   const store = new SaveStore(browserKV(), browserBlobs());
-  const { world, loadedDay } = await loadWorld(store);
+  const loaded = await loadWorld(store);
+  if (loaded === 'newer') {
+    showNewer(uiRoot, store, settings);
+    return;
+  }
+  const { world, loadedDay } = loaded;
 
   let discardOnExit = false;
   /** the quick save (one synchronous write): used when the window closes or is hidden */

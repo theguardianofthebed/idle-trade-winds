@@ -1,9 +1,10 @@
 // Desktop shell for Idle Trade Wind.
 // The game itself is the web build in dist/; this file only opens a window on it.
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
 const path = require('node:path');
 
 const fs = require('node:fs');
+const { sweepOldVersions } = require('./old-versions.cjs');
 
 const DEV_URL = process.env.LTW_DEV_URL || '';
 
@@ -32,6 +33,7 @@ function channel() {
   try { return require('../package.json').ltwChannel || ''; } catch { return ''; }
 }
 function buildStamp() {
+  if (process.env.LTW_BUILD) return process.env.LTW_BUILD;
   try { return require('../package.json').ltwBuild || ''; } catch { return ''; }
 }
 const TEST_BUILD = channel() === 'test';
@@ -58,6 +60,33 @@ function testBuildSaves() {
 }
 if (TEST_BUILD) testBuildSaves();
 else keepOldSaves();
+
+// Old copies of the game left where they were downloaded (Issue 23): a little after the window opens, look in the
+// folder this game was started from, in Downloads and on the Desktop, and ask whether to clear them away. Nothing is
+// removed without a yes, and then only to the Recycle Bin. The rules are in old-versions.cjs.
+// (Windows only. Elsewhere it runs only when LTW_SWEEP_DIRS names the folders to look in — for trying it out.)
+let swept = false;
+function lookForOldVersions(win) {
+  if (swept || win.isDestroyed()) return;
+  swept = true;
+  const asked = process.env.LTW_SWEEP_DIRS;
+  if (process.platform !== 'win32' && !asked) return;
+  const place = (name) => { try { return app.getPath(name); } catch { return ''; } };
+  // a portable .exe unpacks itself to a temporary folder and runs from there: the file the player started is this one
+  const self = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+  const dirs = asked ? asked.split(path.delimiter) : [process.env.PORTABLE_EXECUTABLE_DIR, place('downloads'), place('desktop')];
+  sweepOldVersions({
+    dirs: dirs.filter(Boolean),
+    self,
+    me: { version: app.getVersion(), day: buildStamp().slice(0, 10) },
+    lang: app.getLocale().toLowerCase().startsWith('ko') ? 'ko' : 'en',
+    fs,
+    memoryFile: path.join(app.getPath('userData'), 'old-versions.json'),
+    ask: (options) => (win.isDestroyed() ? Promise.resolve(options.cancelId) : dialog.showMessageBox(win, options).then((r) => r.response)),
+    trash: (file) => shell.trashItem(file),
+    reveal: (file) => shell.showItemInFolder(file),
+  }).catch((err) => console.warn('could not look for old versions', err));
+}
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -95,13 +124,14 @@ function createWindow() {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-  win.once('ready-to-show', () => win.show());
-  if (TEST_BUILD) {
-    // say so in the title bar, so the two games are never mistaken for one another
-    const title = `Idle Trade Wind — test build${buildStamp() ? ' ' + buildStamp() : ''}`;
-    win.on('page-title-updated', (event) => { event.preventDefault(); win.setTitle(title); });
-    win.setTitle(title);
-  }
+  win.once('ready-to-show', () => {
+    win.show();
+    setTimeout(() => lookForOldVersions(win), 2500);
+  });
+  // say which game this is in the title bar, so that two of them are never mistaken for one another
+  const title = TEST_BUILD ? `Idle Trade Wind — test build${buildStamp() ? ' ' + buildStamp() : ''}` : `Idle Trade Wind ${app.getVersion()}`;
+  win.on('page-title-updated', (event) => { event.preventDefault(); win.setTitle(title); });
+  win.setTitle(title);
 
   if (DEV_URL) win.loadURL(DEV_URL);
   else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));

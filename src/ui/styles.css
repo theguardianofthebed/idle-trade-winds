@@ -587,6 +587,15 @@ b.rel1, b.rel2 { color: var(--good); }
 .intro-lang { font-size: 12px; color: var(--muted); }
 .intro-lang button { color: var(--muted); padding: 2px 6px; }
 .intro-lang button.on { color: var(--gold-hi); }
+.intro-ver { margin-top: 10px; font-size: 11px; color: var(--muted); opacity: 0.75; letter-spacing: 0.03em; }
+/* which game this is (src/version.ts): under the title of the menu, so that an old copy can be told from the newest */
+.menu-ver { margin: -10px 0 14px; font-size: 11.5px; color: var(--muted); letter-spacing: 0.02em; }
+/* shown instead of the game when the slot holds a world from a newer game (src/ui/newer.ts) */
+.overlay.newer h1 { font-size: clamp(26px, 4vw, 38px); margin-bottom: 18px; word-break: keep-all; }
+.overlay.newer p { word-break: keep-all; }
+.overlay.newer .newer-ver { color: var(--gold); font-size: 13px; }
+.overlay.newer .intro-btns { flex-direction: column; align-items: center; }
+.overlay.newer .newer-done { color: var(--muted); font-size: 12.5px; }
 .intro-on .topbar { transform: translateY(-120px); opacity: 0; }
 .intro-on .feed, .intro-on .toggles { transform: translateX(-420px); opacity: 0; }
 .intro-on .petitions { transform: translateX(420px); opacity: 0; }
@@ -866,12 +875,24 @@ body.ltw-picking .ltw-canvas { cursor: crosshair !important; }
 .blk-boon { background: linear-gradient(180deg, rgba(255, 226, 166, 0.08), transparent); }
 .blk-boon h4 { color: var(--gold-hi); }
 .boons { display: grid; gap: 8px; word-break: keep-all; }
-.boon { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; align-items: center; }
-.boon .deed { justify-content: space-between; min-width: 150px; }
-.boon-state { font-size: 11.5px; color: var(--muted); margin: 0; line-height: 1.45; }
-.boon.on .boon-state { color: var(--gold-hi); }
-.boon.on .deed { border-color: rgba(255, 226, 166, 0.55); }
+/* one box for each gift: the whole box is the button, and carries its own name, price and description */
+.deed.boon { display: flex; flex-direction: column; align-items: stretch; gap: 5px; width: 100%; padding: 10px 13px 11px; border-radius: 12px; text-align: left; white-space: normal; }
+.boon-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.boon .deed-name { font-size: 13.5px; font-weight: 700; color: var(--cream); }
+.boon .deed-cost { font-size: 13px; }
+.boon .deed-cost .ico { width: 13px; height: 13px; }
+.boon-say { font-size: 11.5px; line-height: 1.5; color: #b9c6d6; }
+.boon-state, .boon-why { font-size: 11.5px; line-height: 1.45; padding-top: 5px; border-top: 1px solid rgba(255, 226, 166, 0.16); }
+.boon-state { color: var(--gold-hi); font-weight: 600; }
 .boon-state .ico { width: 12px; height: 12px; vertical-align: -1px; margin-right: 4px; }
+.boon-why { color: var(--amber); }
+.deed.boon:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+/* a box that rests is not greyed out whole (its words must stay readable): only the price and the lift on hover go */
+.deed.boon:disabled { opacity: 1; background: rgba(255, 255, 255, 0.025); border-color: rgba(255, 255, 255, 0.1); }
+.deed.boon:disabled .deed-name, .deed.boon:disabled .deed-cost, .deed.boon:disabled .boon-say { opacity: 0.55; }
+.deed.boon.on:disabled { background: linear-gradient(180deg, rgba(255, 226, 166, 0.13), rgba(255, 226, 166, 0.04)); border-color: rgba(255, 226, 166, 0.55); }
+.deed.boon.on:disabled .deed-name { opacity: 1; color: var(--gold-hi); }
+.deed.boon.on:disabled .boon-say { opacity: 0.7; }
 .boon-books { font-size: 12px; color: #b9c6d6; margin: 8px 0 0; word-break: keep-all; }
 .boon-books b { color: var(--gold-hi); font-weight: 600; }
 .blk-boon .hint { margin-top: 6px; }
