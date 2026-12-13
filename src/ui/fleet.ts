@@ -14,6 +14,7 @@ import { ICON, goodIcon } from './icons';
 import { L, ent, esc, fmt, portName, t } from './i18n';
 import { firstFlagHtml, flagHtml, type FlagUi } from './flag';
 import { fleetWeekHtml } from './daybook';
+import { nextBadgeHtml, nextUpHtml } from './nextup';
 import { portraitSvg } from './portrait';
 
 /** the lines of the menu's help, in the order they are shown: what one does in this game first, the keys last */
@@ -154,7 +155,7 @@ export function fleetDockHtml(w: World, selId: string | null): string {
   const cost = launchCost(w);
   let out = '';
   if (mine.length || w.player.launched > 0) {
-    out += `<button class="fd-head" data-sel="faction:${OWN_FACTION}" title="${esc(t('own.dock.tip'))}">${ICON.ship}<b>${t('own.dock.title')}</b><span>${mine.length}/${OWN_MAX}</span><small>${ICON.coin}${fmt(Math.round(purse(w)))}</small></button>`;
+    out += `<button class="fd-head" data-sel="faction:${OWN_FACTION}" title="${esc(t('own.dock.tip'))}">${ICON.ship}<b>${t('own.dock.title')}${nextBadgeHtml(w)}</b><span>${mine.length}/${OWN_MAX}</span><small>${ICON.coin}${fmt(Math.round(purse(w)))}</small></button>`;
   }
   for (const s of mine) {
     const alert = awaiting(s);
@@ -475,6 +476,8 @@ export function keeperHtml(w: World, ui: FlagUi = { flags: false, founding: fals
   out += mine.length
     ? `<ul class="here fleet-list">${mine.map((s) => `<li class="k-mine${awaiting(s) ? ' alert' : ''}"><a class="ent ent-ship mine" data-sel="ship:${s.id}">${esc(L(s.name))}</a><small>${esc(t('own.design.' + s.own!.design))} · ${esc(t('own.strat.' + s.own!.strategy))} · ${esc(shipLine(s))} · ${t('own.paid', { gold: fmt(Math.round(s.own!.paid)) })}</small></li>`).join('')}</ul>`
     : `<p class="muted">${t('own.none')}</p>`;
+  // what is worth a look now, before anything else on the page (nextup.ts)
+  out += nextUpHtml(w);
   out += `<p class="hint">${t('own.about')}</p>`;
   out += fleetWeekHtml(w);
   out += flagHtml(w, ui);

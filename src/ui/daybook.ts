@@ -7,6 +7,7 @@ import { OWN_MAX, cheapestHull, ownShips, purse } from '../sim/fleet';
 import type { ChronicleEvent, FleetTally, World } from '../sim/types';
 import { ICON } from './icons';
 import { dayLabel, ent, esc, eventHtml, fmt, portName, t } from './i18n';
+import { NEXT, nextUpHtml } from './nextup';
 
 /** how many days the fleet's panel looks back over */
 export const BOOK_WEEK = 7;
@@ -183,15 +184,18 @@ export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w)):
   if (ships !== mark.ships) out += `<p class="bk-purse"><span>${t('away.ships')}</span> ${mark.ships} → <b>${ships}</b></p>`;
   // (the day the player left is not among the days told of: a voyage that ended that morning was seen)
   out += tallyBody(w, tl, null, fromDay + 1, toDay);
-  // how near the next ship is: the one figure an idle player comes back for
+  // how near the next ship is: the one figure an idle player comes back for (once the purse can pay, the lines
+  // below say so and lead to a yard)
   if (ships > 0 && ships < OWN_MAX) {
     const next = cheapestHull(w);
     const got = Math.max(0, Math.min(1, now / next));
-    out += now >= next
-      ? `<p class="bk-sub bk-next"><b>${t('away.next.ready')}</b></p>`
-      : `<p class="bk-sub bk-next"><span>${t('away.next')}</span> ${Math.floor(got * 100)}% <small>(${gold(Math.max(0, now))} / ${gold(next)})</small></p><div class="next-bar" role="img" aria-label="${esc(t('away.next'))}: ${Math.floor(got * 100)}%"><i style="width:${(got * 100).toFixed(1)}%"></i></div>`;
+    if (now < next) out += `<p class="bk-sub bk-next"><span>${t('away.next')}</span> ${Math.floor(got * 100)}% <small>(${gold(Math.max(0, now))} / ${gold(next)})</small></p><div class="next-bar" role="img" aria-label="${esc(t('away.next'))}: ${Math.floor(got * 100)}%"><i style="width:${(got * 100).toFixed(1)}%"></i></div>`;
   }
   out += '</section>';
+  // what might be done about it now: before the list of events, so that it is in view on the smallest window too.
+  // (The rest of the card tells of the days between the two marks and stays as it was written; this part is of the
+  // present, and app.ts keeps it so while the card is up.)
+  out += `<div class="away-next">${awayNextHtml(w)}</div>`;
   const evs = awayEvents(w, mark.t, back.t);
   if (evs.length) {
     out += `<h4 class="bk-h">${t('away.events')}</h4><ul class="log">${evs.map((e) => `<li class="log-row w${e.weight}" data-ev="${e.id}"><span class="log-day">${dayLabel(e.t)}</span><span class="log-txt">${eventHtml(e)}</span></li>`).join('')}</ul>`;
@@ -199,3 +203,6 @@ export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w)):
   out += `<div class="gz-foot"><button class="link" data-act="away-fleet">${t('away.open')} →</button><button class="link quiet" data-act="away-off">${t('away.off')}</button></div>`;
   return out;
 }
+
+/** on the card that meets a returning player: what is worth a look now (the most pressing few) */
+export const awayNextHtml = (w: World) => nextUpHtml(w, NEXT.onCard);

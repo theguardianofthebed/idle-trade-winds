@@ -546,8 +546,8 @@ describe('the daybook: telling', () => {
     expect(read(awayHtml(w, from, on({ lost: 2 }, 1000, 0)))).not.toContain(en['away.next']);
     const full = read(awayHtml(w, { ...from, ships: OWN_MAX }, on({}, 9e6, OWN_MAX)));
     expect(full).not.toContain(en['away.next']);
-    expect(full).not.toContain(en['away.next.ready']);
-    expect(read(awayHtml(w, from, on({}, 9e6)))).toContain(en['away.next.ready']);
+    // once the purse can pay, the bar gives way: "worth a look now" below says so, of the purse as it stands (tests/nextup.test.ts)
+    expect(read(awayHtml(w, from, on({}, 9e6)))).not.toContain(en['away.next']);
   });
 
   it('the Dawn Ledger and the bars read the book’s pages: a quiet day is said to be quiet, a fleet that is gone has no news, the bars are what reached the purse', () => {

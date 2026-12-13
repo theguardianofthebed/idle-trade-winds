@@ -13,7 +13,7 @@ import { FLAG, canFound, canJoin, flagHouse, foundFleet, hasFlag, joinHouse, nam
 import { patronStep } from '../sim/patron';
 import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { foundingOpen } from './flag';
-import { awayHtml, markNow, wasAway, type AwayMark } from './daybook';
+import { awayHtml, awayNextHtml, markNow, wasAway, type AwayMark } from './daybook';
 import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, helpLines, liveDecision, newFleetUi, retireAsk, type FleetUi } from './fleet';
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
@@ -445,6 +445,7 @@ export class App {
       return;
     }
     if ((n = hit('data-slot-act'))) { void this.slotAct(n.dataset.slotAct!, +n.dataset.slot!); return; }
+    if ((n = hit('data-nudge'))) { this.nudge(n); return; }
     if ((n = hit('data-own'))) { if (!(n as HTMLButtonElement).disabled) this.own(n.dataset.own!, n); return; }
     if ((n = hit('data-sel'))) { this.select(parseSel(n.dataset.sel), true); return; }
     if ((n = hit('data-act'))) { this.act(n.dataset.act!); return; }
@@ -817,6 +818,22 @@ export class App {
   private flagChanged() {
     this.lastFeedId = -1;
     this.host.renderer?.setLang(getLang());
+  }
+  /**
+   * A press on one of the lines of "worth a look now" (nextup.ts): go to where the thing is done — a ship's panel,
+   * a harbour's (with its yard opened, when the line is about a hull), or the page of the player's ships. The card
+   * that meets a returning player stays up: there may be more lines on it to see to.
+   */
+  private nudge(n: HTMLElement) {
+    const { ship, port, yard } = n.dataset;
+    if (ship && this.w.ships.some((s) => s.id === ship && s.alive)) { this.select({ kind: 'ship', id: ship }, true); return; }
+    if (port && this.w.ports[port]) {
+      if (yard) this.fleetUi.yard = true; // (set before the panel changes: a yard stays open from harbour to harbour)
+      this.select({ kind: 'port', id: port }, true);
+      if (yard) { this.renderInspector(true); this.showYard(); }
+      return;
+    }
+    this.select({ kind: 'faction', id: OWN_FACTION }, true);
   }
   /** scroll the harbour panel so that the shipyard's button and its hulls are in view */
   private showYard() {
@@ -1260,7 +1277,15 @@ export class App {
     this.timers.gazette = 0;
     this.el.gazette.classList.remove('open');
     this.el.away.innerHTML = awayHtml(this.w, this.awayCard.from, this.awayCard.back);
+    this.last.awayNext = '';
+    this.renderAwayNext();
     this.el.away.classList.add('open');
+  }
+  /** the card's lines of "worth a look now" are of the present: kept true while the card is up (a thing seen to goes from the list) */
+  private renderAwayNext() {
+    if (!this.awayCard) return;
+    const el = this.el.away.querySelector<HTMLElement>('.away-next');
+    if (el) this.set('awayNext', el, awayNextHtml(this.w));
   }
   private closeAway() {
     this.awayCard = null;
@@ -1424,6 +1449,7 @@ export class App {
       this.renderPetitions();
       this.renderBadges();
       this.renderDock();
+      this.renderAwayNext();
       this.checkFleet();
       this.tuneSound();
       if (this.hoverSel) this.el.tip.innerHTML = this.tipHtml(this.hoverSel);
