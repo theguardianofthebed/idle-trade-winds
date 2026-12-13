@@ -672,6 +672,9 @@ describe('worth a look now: how it is shown', () => {
     // every ship at sea: the home of the first
     for (const s of ships) { s.state = 'sailing'; s.portId = null; }
     expect(yardPort(w)).toBe(ships[0].homePortId);
+    // (…whichever harbour that is: not the great harbour by default)
+    ships[0].homePortId = 'wren';
+    expect(yardPort(w)).toBe('wren');
     // no ship at all: a home of the house whose flag the player flies (each house's own), else the great harbour
     const lone = createWorld(7);
     advance(lone, 24);
