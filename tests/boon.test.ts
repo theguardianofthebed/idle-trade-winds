@@ -423,14 +423,14 @@ describe('the two blessings in the interface', () => {
     for (const [deed, cost] of [['whisper', BOON.tidings.cost], ['bless', BOON.blessing.cost]] as const) {
       expect(btn(block, deed)![2]).toBe(' disabled');
       // the box itself says how much is wanting and when more comes
-      expect(read(btn(block, deed)![0])).toContain(en['own.boon.short'].replace('{n}', String(cost)).replace('{daily}', String(FAVOR_DAILY)));
+      expect(read(btn(block, deed)![0])).toContain(en['own.boon.short'].replace('{n}', String(cost)));
     }
     // enough for the cheaper gift only: that box wakes, the other says what is still wanting
     w.player.favor = BOON.blessing.cost + 0.4;
     const some = ownBoonHtml(w, s);
     expect(btn(some, 'bless')![2]).toBeUndefined();
     expect(btn(some, 'bless')![0]).not.toContain('boon-why');
-    expect(read(btn(some, 'whisper')![0])).toContain(en['own.boon.short'].replace('{n}', String(Math.ceil(BOON.tidings.cost - BOON.blessing.cost - 0.4))).replace('{daily}', String(FAVOR_DAILY)));
+    expect(read(btn(some, 'whisper')![0])).toContain(en['own.boon.short'].replace('{n}', String(Math.ceil(BOON.tidings.cost - BOON.blessing.cost - 0.4))));
     // a gift that is already running says how long it has left, not that Favour is short
     w.player.favor = BOON.tidings.cost;
     doDeed(w, 'whisper', s.id);

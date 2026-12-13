@@ -150,7 +150,7 @@ group('save slots', () => {
       const s2 = m.open();
       const b = await s2.boot();
       expect(b.world).toBeNull();
-      expect(b.newer).toBeUndefined();
+      expect(b.held).toBeUndefined();
       expect(s2.list()[0]).toBeNull();
       await m.open().saveFull(createWorld(3));
       m.kvData.delete(LIVE_KEY);
@@ -203,13 +203,19 @@ group('games of other ages', () => {
   it('the worlds an older game left are carried across once, and the old game’s own copies are never touched', async () => {
     const { m, a, b, untouched } = await leftByAnOldGame();
     let s = m.open();
-    // both slots are there before anything is read, under the names they had
+    let booted = await s.boot();
+    // both slots are there, under the names they had
     expect(s.list().map((x) => x?.seed)).toEqual([5, 42, undefined]);
     expect(s.nameOf(1)).toBe('Second sea');
-    let booted = await s.boot();
     // the newest copy: the live one, a day past the slot
     expect(booted.world?.t).toBe(a.t);
+    expect(booted.held).toBeUndefined();
     untouched();
+    // (the carrying is over: its mark is gone, and what was carried is byte for byte what the old game had)
+    expect(m.kvData.has('ltw.carry.v2')).toBe(false);
+    expect(m.kvData.get(LIVE_KEY)).toBe(m.kvData.get(OLD.live));
+    expect(m.blobData.get('v2.slot0')).toBe(m.blobData.get('slot0'));
+    expect(m.blobData.get('v2.slot1')).toBe(m.blobData.get('slot1'));
     // playing on and saving, switching slots, deleting, beginning anew: none of it reaches the old names
     advance(booted.world!, 24 * 2);
     await s.saveFull(booted.world!);
@@ -260,29 +266,83 @@ group('games of other ages', () => {
     expect((await m.open().boot()).world?.seed).toBe(42);
   });
 
-  it('carrying that was cut short is finished at the next start, without writing over anything newer', async () => {
-    const { m, a, b, untouched } = await leftByAnOldGame();
-    // the big store fails while the slots are being copied
-    const set = m.blobs.set;
-    let broken = true;
-    m.blobs.set = async (k, v) => { if (broken && k === 'v2.slot1') throw new Error('disk trouble'); return set(k, v); };
+  it('carrying that is cut short: nothing is played and nothing is changed, and the next start finishes it', async () => {
+    // wherever the trouble strikes — the list, a slot, the live copy — in either store
+    const troubles: ((m: ReturnType<typeof memory>) => () => void)[] = [
+      (m) => { const set = m.blobs.set; m.blobs.set = async (k, v) => { if (k === 'v2.slot1') throw new Error('disk trouble'); return set(k, v); }; return () => { m.blobs.set = set; }; },
+      (m) => { const set = m.blobs.set; m.blobs.set = async () => { throw new Error('disk full'); }; return () => { m.blobs.set = set; }; },
+      (m) => { const get = m.blobs.get; m.blobs.get = async () => { throw new Error('cannot open'); }; return () => { m.blobs.get = get; }; },
+      (m) => { const set = m.kv.set; m.kv.set = (k, v) => { if (k === 'ltw.slots.v2') throw new Error('no room'); set(k, v); }; return () => { m.kv.set = set; }; },
+      (m) => { const set = m.kv.set; m.kv.set = (k, v) => { if (k === 'ltw.live.v2') throw new Error('no room'); set(k, v); }; return () => { m.kv.set = set; }; },
+      (m) => { const set = m.kv.set; m.kv.set = (k, v) => { if (k === LIVE_KEY) throw new Error('the disk is on fire'); set(k, v); }; return () => { m.kv.set = set; }; },
+      (m) => { const set = m.kv.set; m.kv.set = (k, v) => { if (k === LIVE_KEY) throw new Error('QuotaExceededError'); set(k, v); }; return () => { m.kv.set = set; }; },
+    ];
+    for (const [i, trouble] of troubles.entries()) {
+      const { m, a, b, untouched } = await leftByAnOldGame();
+      const mend = trouble(m);
+      let s = m.open();
+      const booted = await s.boot();
+      // held: no world is handed out to be played, and no new one is to be begun
+      expect(booted, 'trouble ' + i).toMatchObject({ world: null, held: 'unread', stuck: true });
+      const now = { kv: new Map(m.kvData), blobs: new Map(m.blobData) };
+      // … and whatever the page then tries, nothing is written or changed
+      const fresh = createWorld(1);
+      expect(s.saveLive(fresh)).toBeNull();
+      expect(await s.saveFull(fresh)).toBe(false);
+      await s.remove(0);
+      await s.remove(1);
+      await s.startFresh(2, 7);
+      s.switchTo(1);
+      s.rename(1, 'x');
+      expect(await s.importText(serialize(fresh), 'x')).toBe('bad');
+      expect(await s.canLeave()).toBe(false);
+      expect(m.kvData, 'trouble ' + i).toEqual(now.kv);
+      expect(m.blobData, 'trouble ' + i).toEqual(now.blobs);
+      untouched();
+      // the same again while the trouble lasts
+      expect((await m.open().boot()).held).toBe('unread');
+      untouched();
+      // the trouble passes: everything arrives, as the old game left it
+      mend();
+      s = m.open();
+      const again = await s.boot();
+      expect(again.held, 'trouble ' + i).toBeUndefined();
+      expect(again.world?.t, 'trouble ' + i).toBe(a.t);
+      expect(s.list().map((x) => x?.seed)).toEqual([5, 42, undefined]);
+      expect(m.kvData.has('ltw.carry.v2')).toBe(false);
+      s.switchTo(1);
+      expect((await m.open().boot()).world?.t).toBe(b.t);
+      untouched();
+    }
+  });
+
+  it('the carrying is done once: what an old game does afterwards is not brought across again', async () => {
+    const { m } = await leftByAnOldGame();
     let s = m.open();
     const booted = await s.boot();
-    expect(booted.world?.t).toBe(a.t);
-    expect(m.blobData.has('v2.slot1')).toBe(false);
-    // the first slot is played on and saved meanwhile
-    advance(booted.world!, 24 * 4);
     await s.saveFull(booted.world!);
-    const saved = m.blobData.get('v2.slot0');
-    broken = false;
-    // next start: the second slot arrives, and the first is not put back to what the old game had
-    s = m.open();
-    expect((await s.boot()).world?.t).toBe(booted.world!.t);
-    expect(m.blobData.get('v2.slot0')).toBe(saved);
-    expect(m.blobData.get('v2.slot1')).toBe(m.blobData.get('slot1'));
+    // this game leaves the first slot (its live copy is cleared) and empties the second
     s.switchTo(1);
-    expect((await m.open().boot()).world?.t).toBe(b.t);
-    untouched();
+    s = m.open();
+    await s.boot();
+    await s.remove(1);
+    await s.remove(0);
+    // the old game is still what it was; a later start of this game must not take its worlds a second time
+    s = m.open();
+    expect((await s.boot()).world).toBeNull();
+    expect(s.list()).toEqual([null, null, null]);
+    expect(m.kvData.has(LIVE_KEY)).toBe(false);
+    expect([...m.blobData.keys()].filter((k) => k.startsWith('v2.'))).toEqual([]);
+  });
+
+  it('a flag an older game left behind ("begin a new world") does not begin one here', async () => {
+    const m = memory();
+    const w = createWorld(5);
+    advance(w, 48);
+    await m.open().saveFull(w);
+    m.kvData.set('ltw.fresh', JSON.stringify({ slot: 0, seed: 9 }));
+    expect((await m.open().boot()).world?.t).toBe(w.t);
+    expect(m.kvData.get('ltw.fresh')).toBe(JSON.stringify({ slot: 0, seed: 9 }));
   });
 
   it('when the small store cannot hold both live copies, the older game’s makes room (its slots remain)', async () => {
@@ -304,40 +364,22 @@ group('games of other ages', () => {
     expect(s.saveLive(booted.world!)).not.toBeNull();
     expect((await m.open().boot()).world?.t).toBe(booted.world!.t);
 
-    // any other trouble with the store is not a reason to give the older copy up …
-    const other = await leftByAnOldGame();
-    const before = other.m.kvData.get(OLD.live);
-    const plain = other.m.kv.set;
-    other.m.kv.set = (k, v) => { if (k === LIVE_KEY) throw new Error('the disk is on fire'); plain(k, v); };
-    await other.m.open().boot();
-    expect(other.m.kvData.get(OLD.live)).toBe(before);
-    // … and if making room does not help either, it is put back
-    const tight = await leftByAnOldGame();
-    const was = { live: tight.m.kvData.get(OLD.live), info: tight.m.kvData.get(OLD.liveInfo) };
-    const put = tight.m.kv.set;
-    tight.m.kv.set = (k, v) => { if (k === LIVE_KEY) throw new Error('QuotaExceededError'); put(k, v); };
-    const t = tight.m.open();
-    // (the game goes on from the slot, a day behind the live copy it could not take along)
-    expect(Math.floor((await t.boot()).world!.t / 24)).toBe(Math.floor(tight.a.t / 24) - 1);
-    expect(tight.m.kvData.get(OLD.live)).toBe(was.live);
-    expect(tight.m.kvData.get(OLD.liveInfo)).toBe(was.info);
-    tight.untouched();
-  });
-
-  it('a slot deleted before its carrying was finished stays deleted', async () => {
-    const { m, untouched } = await leftByAnOldGame();
-    const set = m.blobs.set;
-    let broken = true;
-    m.blobs.set = async (k, v) => { if (broken && k === 'v2.slot1') throw new Error('disk trouble'); return set(k, v); };
-    let s = m.open();
-    await s.boot();
-    await s.remove(1);
-    broken = false;
-    s = m.open();
-    await s.boot();
-    expect(s.list()[1]).toBeNull();
-    expect(m.blobData.has('v2.slot1')).toBe(false);
-    untouched();
+    // any other trouble with the store is not a reason to give the older copy up, and if making room does not
+    // help either, it is put back (in both cases the carrying waits: see the test above)
+    for (const message of ['the disk is on fire', 'QuotaExceededError']) {
+      const other = await leftByAnOldGame();
+      const was = { live: other.m.kvData.get(OLD.live), info: other.m.kvData.get(OLD.liveInfo) };
+      const removed: string[] = [];
+      const plain = other.m.kv.set;
+      const del = other.m.kv.remove;
+      other.m.kv.set = (k, v) => { if (k === LIVE_KEY) throw new Error(message); plain(k, v); };
+      other.m.kv.remove = (k) => { removed.push(k); del(k); };
+      expect((await other.m.open().boot()).held).toBe('unread');
+      expect(other.m.kvData.get(OLD.live)).toBe(was.live);
+      expect(other.m.kvData.get(OLD.liveInfo)).toBe(was.info);
+      // (only a full store makes the older copy step aside at all)
+      expect(removed.includes(OLD.live), message).toBe(message.includes('Quota'));
+    }
   });
 
   it('tells a world written by a newer game from one that cannot be read at all', () => {
@@ -345,7 +387,9 @@ group('games of other ages', () => {
     expect(fromNewerGame(serialize(w))).toBe(false);
     expect(fromNewerGame(fromTheFuture(w))).toBe(true);
     expect(deserialize(fromTheFuture(w))).toBeNull();
-    for (const junk of ['', 'not json', 'null', '{"version":999}', '{"version":"13","ships":[]}', '{"version":2,"ships":[]}']) expect(fromNewerGame(junk), junk).toBe(false);
+    for (const junk of ['', 'not json', 'null', '[]', '13', '{"ships":[]}', '{"version":"13","ships":[]}', '{"version":2,"ships":[]}']) expect(fromNewerGame(junk), junk).toBe(false);
+    // (a later world may be made of other things: only its number is asked for)
+    expect(fromNewerGame('{"version":999}')).toBe(true);
   });
 
   it('a world written by a newer game is never thrown away or written over: the slot is held, and says so', async () => {
@@ -366,7 +410,7 @@ group('games of other ages', () => {
     // this (older) game is started
     s = m.open();
     const booted = await s.boot();
-    expect(booted).toEqual({ slot: 0, world: null, seed: undefined, newer: true });
+    expect(booted).toEqual({ slot: 0, world: null, seed: undefined, held: 'newer' });
     // the slot is still listed, with what it held
     expect(s.list()[0]).toMatchObject({ seed: 5 });
     expect(m.open().list()[0]).toMatchObject({ seed: 5 });
@@ -378,12 +422,23 @@ group('games of other ages', () => {
     await s.startFresh(0, 77);
     expect(s.list()[0]).toMatchObject({ seed: 5 });
     expect(m.kvData.get(LIVE_KEY)).toBe(liveText);
-    expect(m.kvData.has('ltw.fresh')).toBe(false);
+    expect(m.kvData.has('ltw.fresh.v2')).toBe(false);
     // the newest copy of the newer world (the live one) has been put in the slot itself, as it stood
     expect(m.blobData.get('v2.slot0')).toBe(liveText);
     // starting it again changes nothing
-    expect((await m.open().boot()).newer).toBe(true);
+    expect((await m.open().boot()).held).toBe('newer');
     expect(m.blobData.get('v2.slot0')).toBe(liveText);
+
+    // while it is held, the other slots are the player's to use as ever: one can be emptied, a new world begun in it
+    s = m.open();
+    await s.boot();
+    expect(await s.canLeave()).toBe(true);
+    await s.remove(2);
+    await s.startFresh(2, 77);
+    expect(m.kvData.get('ltw.fresh.v2')).toBe(JSON.stringify({ slot: 2, seed: 77 }));
+    expect(await m.open().boot()).toEqual({ slot: 2, world: null, seed: 77 });
+    expect(m.blobData.get('v2.slot0')).toBe(liveText);
+    m.open().switchTo(0);
 
     // the player goes to the other slot and plays there
     s = m.open();
@@ -392,7 +447,7 @@ group('games of other ages', () => {
     s = m.open();
     const second = await s.boot();
     expect(second.world?.seed).toBe(42);
-    expect(second.newer).toBeUndefined();
+    expect(second.held).toBeUndefined();
     advance(second.world!, 24 * 2);
     await s.saveFull(second.world!);
     // the newer world is whole, for the newer game to pick up
@@ -401,7 +456,7 @@ group('games of other ages', () => {
     // and going back to it with this game still holds it
     s.switchTo(0);
     s = m.open();
-    expect((await s.boot()).newer).toBe(true);
+    expect((await s.boot()).held).toBe('newer');
     expect(m.blobData.get('v2.slot0')).toBe(liveText);
   });
 
@@ -414,11 +469,124 @@ group('games of other ages', () => {
       if (where === 'slot') { m.kvData.delete(LIVE_KEY); m.blobData.set('v2.slot0', text); }
       else { m.blobData.delete('v2.slot0'); m.kvData.set(LIVE_KEY, text); }
       const s = m.open();
-      expect((await s.boot()).newer, where).toBe(true);
+      expect((await s.boot()).held, where).toBe('newer');
       expect(s.list()[0], where).toMatchObject({ seed: 5 });
       expect(m.blobData.get('v2.slot0'), where).toBe(text);
       // a file from a newer game is refused by name, not as "not a chronicle"
       expect(await s.importText(text, 'x')).toBe('newer');
     }
+  });
+
+  it('a newer game’s slot is noticed even when an older live copy that can be read lies beside it', async () => {
+    const m = memory();
+    const w = createWorld(5);
+    advance(w, 24 * 3);
+    await m.open().saveFull(w);
+    // the newer game saved the slot, but its own quick save did not get written (the small store was full)
+    const live = m.kvData.get(LIVE_KEY)!;
+    advance(w, 24 * 5);
+    const text = fromTheFuture(w);
+    m.blobData.set('v2.slot0', text);
+    const s = m.open();
+    expect((await s.boot()).held).toBe('newer');
+    // the slot is as the newer game left it; the older live copy was not put over it
+    expect(m.blobData.get('v2.slot0')).toBe(text);
+    expect(m.kvData.get(LIVE_KEY)).toBe(live);
+    expect(await s.saveFull(createWorld(1))).toBe(false);
+    expect(m.blobData.get('v2.slot0')).toBe(text);
+  });
+
+  it('a newer live copy is not put over a slot that is newer still', async () => {
+    const m = memory();
+    const w = createWorld(5);
+    const s0 = m.open();
+    s0.saveLive(w);
+    const liveText = fromTheFuture(w);
+    m.kvData.set(LIVE_KEY, liveText);
+    // the slot was saved later than that live copy (the list says so)
+    advance(w, 24 * 2);
+    const slotText = fromTheFuture(w);
+    m.blobData.set('v2.slot0', slotText);
+    const index = JSON.parse(m.kvData.get('ltw.slots.v2')!) as { slots: { savedAt: number }[] };
+    index.slots[0].savedAt += 5000;
+    m.kvData.set('ltw.slots.v2', JSON.stringify(index));
+    const s = m.open();
+    expect((await s.boot()).held).toBe('newer');
+    expect(m.blobData.get('v2.slot0')).toBe(slotText);
+    expect(await s.canLeave()).toBe(true);
+  });
+
+  it('a held slot cannot be left while the newest copy of its world is only in the live copy', async () => {
+    const m = memory();
+    const w = createWorld(5);
+    await m.open().saveFull(w);
+    expect(await m.open().importText(serialize(createWorld(42)), 'Other')).toBe(1);
+    const slotText = fromTheFuture(w);
+    advance(w, 24);
+    const liveText = fromTheFuture(w);
+    m.blobData.set('v2.slot0', slotText);
+    m.kvData.set(LIVE_KEY, liveText);
+    // the big store cannot be written to just now
+    const set = m.blobs.set;
+    let broken = true;
+    m.blobs.set = async (k, v) => { if (broken) throw new Error('disk trouble'); return set(k, v); };
+    const s = m.open();
+    expect((await s.boot()).held).toBe('newer');
+    expect(await s.canLeave()).toBe(false);
+    // leaving is refused: the live copy (the only place the newest newer world is) stays where it is
+    s.switchTo(1);
+    await s.startFresh(2, 3);
+    expect(m.kvData.get(LIVE_KEY)).toBe(liveText);
+    expect(JSON.parse(m.kvData.get('ltw.slots.v2')!).active).toBe(0);
+    expect(m.kvData.has('ltw.fresh.v2')).toBe(false);
+    expect(m.blobData.get('v2.slot0')).toBe(slotText);
+    // the trouble passes: now it is put in the slot, and the player may go
+    broken = false;
+    expect(await s.canLeave()).toBe(true);
+    expect(m.blobData.get('v2.slot0')).toBe(liveText);
+    s.switchTo(1);
+    expect((await m.open().boot()).world?.seed).toBe(42);
+    expect(m.blobData.get('v2.slot0')).toBe(liveText);
+  });
+
+  it('a world that could not be read just now is not a world that is gone', async () => {
+    const m = memory();
+    const w = createWorld(5);
+    advance(w, 24 * 3);
+    await m.open().saveFull(w);
+    const get = m.blobs.get;
+    let broken = true;
+    m.blobs.get = async (k) => { if (broken) throw new Error('cannot open'); return get(k); };
+    // the live copy is there and is the newest: the game goes on from it, and the slot is still listed
+    let s = m.open();
+    expect((await s.boot()).world?.t).toBe(w.t);
+    expect(s.list()[0]).toMatchObject({ seed: 5 });
+    // only the slot holds the world (the live copy is gone): the slot is held, not forgotten, and nothing is begun over it
+    m.kvData.delete(LIVE_KEY);
+    const before = { kv: new Map(m.kvData), blobs: new Map(m.blobData) };
+    s = m.open();
+    expect(await s.boot()).toEqual({ slot: 0, world: null, seed: undefined, held: 'unread' });
+    expect(s.list()[0]).toMatchObject({ seed: 5 });
+    expect(s.saveLive(createWorld(1))).toBeNull();
+    expect(await s.saveFull(createWorld(1))).toBe(false);
+    await s.remove(0);
+    await s.startFresh(0, 1);
+    expect(m.kvData).toEqual(before.kv);
+    expect(m.blobData).toEqual(before.blobs);
+    // the same for a world from a newer game: one failed read must not get it written over
+    const text = fromTheFuture(w);
+    m.blobData.set('v2.slot0', text);
+    s = m.open();
+    expect((await s.boot()).held).toBe('unread');
+    expect(await s.saveFull(createWorld(1))).toBe(false);
+    expect(m.blobData.get('v2.slot0')).toBe(text);
+    m.blobData.set('v2.slot0', before.blobs.get('v2.slot0')!);
+    // the next start reads it
+    broken = false;
+    expect((await m.open().boot()).world?.t).toBe(w.t);
+    // (where the list names no world and no live copy exists, a store that cannot be read is simply a first start)
+    const empty = memory();
+    empty.blobs.get = async () => { throw new Error('cannot open'); };
+    expect(await empty.open().boot()).toEqual({ slot: 0, world: null, seed: undefined });
   });
 });

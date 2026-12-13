@@ -4,7 +4,7 @@ const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
 const path = require('node:path');
 
 const fs = require('node:fs');
-const { sweepOldVersions } = require('./old-versions.cjs');
+const { sweepOldVersions, WHEN } = require('./old-versions.cjs');
 
 const DEV_URL = process.env.LTW_DEV_URL || '';
 
@@ -32,9 +32,14 @@ function channel() {
   if (process.env.LTW_CHANNEL) return process.env.LTW_CHANNEL;
   try { return require('../package.json').ltwChannel || ''; } catch { return ''; }
 }
+/** "2026-12-13-1310_49f131f": when this build was made (Korean time) and from which commit; '' when run from the source */
 function buildStamp() {
   if (process.env.LTW_BUILD) return process.env.LTW_BUILD;
   try { return require('../package.json').ltwBuild || ''; } catch { return ''; }
+}
+/** the game's own version (app.getVersion() answers with Electron's when the game is started without its package) */
+function gameVersion() {
+  try { return require('../package.json').version || app.getVersion(); } catch { return app.getVersion(); }
 }
 const TEST_BUILD = channel() === 'test';
 function testBuildSaves() {
@@ -78,7 +83,7 @@ function lookForOldVersions(win) {
   sweepOldVersions({
     dirs: dirs.filter(Boolean),
     self,
-    me: { version: app.getVersion(), day: buildStamp().slice(0, 10) },
+    me: { version: gameVersion(), when: (WHEN.exec(buildStamp().split('_')[0]) || [''])[0], test: TEST_BUILD },
     lang: app.getLocale().toLowerCase().startsWith('ko') ? 'ko' : 'en',
     fs,
     memoryFile: path.join(app.getPath('userData'), 'old-versions.json'),
@@ -129,7 +134,7 @@ function createWindow() {
     setTimeout(() => lookForOldVersions(win), 2500);
   });
   // say which game this is in the title bar, so that two of them are never mistaken for one another
-  const title = TEST_BUILD ? `Idle Trade Wind — test build${buildStamp() ? ' ' + buildStamp() : ''}` : `Idle Trade Wind ${app.getVersion()}`;
+  const title = TEST_BUILD ? `Idle Trade Wind — test build${buildStamp() ? ' ' + buildStamp() : ''}` : `Idle Trade Wind ${gameVersion()}`;
   win.on('page-title-updated', (event) => { event.preventDefault(); win.setTitle(title); });
   win.setTitle(title);
 
@@ -137,10 +142,26 @@ function createWindow() {
   else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 }
 
-app.whenReady().then(() => {
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+// One game at a time on one set of saved worlds: a second copy started beside the first cannot open the saves (the
+// first holds them) and would show an empty sea. A portable .exe takes 5-15 seconds to appear, which invites a second
+// double-click; that second start now brings the first window forward and goes away.
+// (The lock belongs to the folder of saved worlds chosen above, so a test build and the installed game can still run
+// side by side.)
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
   });
-});
+  app.whenReady().then(() => {
+    createWindow();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+}
 app.on('window-all-closed', () => app.quit());

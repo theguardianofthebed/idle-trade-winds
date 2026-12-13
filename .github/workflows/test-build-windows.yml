@@ -5,7 +5,7 @@
 #
 # 무엇을 하나요?
 #   - 작업 브랜치의 지금 상태로 **설치가 필요 없는 실행 파일 하나**(portable .exe)를 만듭니다.
-#     파일 이름에 만든 날이 들어갑니다(Idle-Trade-Wind-test-build-2026-12-13.exe) — 내려받은 폴더에서 어느 것이 최신인지 보이게,
+#     파일 이름에 만든 날과 시각(한국 시간)이 들어갑니다(Idle-Trade-Wind-test-build-2026-12-13-1310.exe) — 내려받은 폴더에서 어느 것이 최신인지 보이게,
 #     그리고 새 테스트 빌드가 옛 테스트 빌드 파일을 알아보고 "치울까요?"라고 물을 수 있게(Issue 23, electron/old-versions.cjs).
 #   - 저장소 Releases 의 **"test-build" 한 자리**에 올립니다(시험판 표시, 매번 같은 자리를 새것으로 바꿈).
 #     받는 곳은 늘 같습니다:
@@ -54,6 +54,8 @@ jobs:
           # 한국 시간으로 적습니다(Windows 러너의 date 는 TZ 를 따르지 않아 node 로 계산)
           when=$(node -e "console.log(new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' '))")
           echo "day=${when:0:10}" >> "$GITHUB_OUTPUT"
+          # 파일 이름과 게임 안에 적히는 도장: 날-시각(같은 날 두 번 만들어도 구별되게). 예: 2026-12-13-1310
+          echo "stamp=${when:0:10}-${when:11:2}${when:14:2}" >> "$GITHUB_OUTPUT"
           echo "when=$when" >> "$GITHUB_OUTPUT"
           echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Build one portable file (its own save folder, marked as a test build)
@@ -62,13 +64,13 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           # the page itself is told too (vite.config.ts), so that the menu and the first screen can say which build this is
           LTW_CHANNEL: test
-          LTW_BUILD: ${{ steps.stamp.outputs.day }}_${{ steps.stamp.outputs.sha }}
+          LTW_BUILD: ${{ steps.stamp.outputs.stamp }}_${{ steps.stamp.outputs.sha }}
         run: |
           npm run dist -- --win portable --x64 --publish never \
             -c.extraMetadata.ltwChannel=test \
-            "-c.extraMetadata.ltwBuild=${{ steps.stamp.outputs.day }}_${{ steps.stamp.outputs.sha }}"
+            "-c.extraMetadata.ltwBuild=${{ steps.stamp.outputs.stamp }}_${{ steps.stamp.outputs.sha }}"
           ls -la release
-          cp release/Idle-Trade-Wind-*-portable.exe "release/Idle-Trade-Wind-test-build-${{ steps.stamp.outputs.day }}.exe"
+          cp release/Idle-Trade-Wind-*-portable.exe "release/Idle-Trade-Wind-test-build-${{ steps.stamp.outputs.stamp }}.exe"
       - name: Put it in the one "test-build" place under Releases
         shell: bash
         env:
@@ -82,8 +84,8 @@ jobs:
             echo "**최신 개발판(테스트 빌드)** 입니다. 정식 릴리스가 아니라, 밤사이 만든 것을 바로 돌려 보시라고 올려 두는 파일입니다."
             echo
             echo "- 만든 때: ${{ steps.stamp.outputs.when }} (한국 시간) · 기준 버전 ${{ steps.stamp.outputs.version }} · 커밋 \`${{ steps.stamp.outputs.sha }}\`"
-            echo "- 받을 파일: **Idle-Trade-Wind-test-build-${{ steps.stamp.outputs.day }}.exe** — 설치 없이 더블클릭하면 켜집니다(켤 때마다 압축을 풀어 5~15초쯤 걸립니다). 파일 이름의 날짜가 만든 날입니다."
-            echo "- 켜면 2~3초 뒤, 내려받은 폴더·바탕화면에 남아 있는 **옛 버전 파일을 휴지통으로 보낼지** 묻습니다(묻기만 하고, \"보내기\"를 눌러야 옮깁니다). 메뉴(☰) 맨 아래와 첫 화면에 지금 켠 것이 어느 빌드인지 나옵니다."
+            echo "- 받을 파일: **Idle-Trade-Wind-test-build-${{ steps.stamp.outputs.stamp }}.exe** — 설치 없이 더블클릭하면 켜집니다(켤 때마다 압축을 풀어 5~15초쯤 걸립니다). 파일 이름의 숫자가 만든 날과 시각입니다."
+            echo "- 내려받은 폴더·바탕화면에 **옛 버전 파일이 남아 있으면**, 켜고 2~3초 뒤 휴지통으로 보낼지 묻습니다(묻기만 하고, \"보내기\"를 눌러야 옮깁니다). 메뉴(☰)의 제목 아래와 첫 화면 맨 아래에 지금 켠 것이 어느 빌드인지 나옵니다."
             echo "- \"Windows 의 PC 보호\" 창이 뜨면 **추가 정보 → 실행** 을 누르세요."
             echo "- **저장은 따로 씁니다.** 처음 켤 때 설치된 게임의 세계를 복사해 오고, 그 뒤로는 설치된 게임의 세계를 건드리지 않습니다. 창 제목에 \"test build\" 라고 나옵니다."
             echo "- 이 자리는 새 테스트 빌드가 만들어질 때마다 새것으로 바뀝니다."
@@ -93,7 +95,7 @@ jobs:
           } > notes.md
           # 지난 테스트 빌드를 치우고 같은 자리에 새로 올립니다(없으면 그냥 넘어감)
           gh release delete test-build --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
-          gh release create test-build "release/Idle-Trade-Wind-test-build-${{ steps.stamp.outputs.day }}.exe" \
+          gh release create test-build "release/Idle-Trade-Wind-test-build-${{ steps.stamp.outputs.stamp }}.exe" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "테스트 빌드 (최신 개발판) — ${{ steps.stamp.outputs.day }}" \

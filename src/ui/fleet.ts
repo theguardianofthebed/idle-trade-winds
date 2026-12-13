@@ -194,7 +194,7 @@ export function ownBoonHtml(w: World, s: Ship): string {
       ? `<span class="boon-state">${ICON.spark}${esc(t(onKey, { left: leftWords(until - w.t) }))}</span>`
       : can.ok
         ? ''
-        : `<span class="boon-why">${esc(can.why === 'deed.noFavor' ? t('own.boon.short', { n: Math.max(1, Math.ceil(cost - w.player.favor)), daily: FAVOR_DAILY }) : t(can.why!))}</span>`;
+        : `<span class="boon-why">${esc(can.why === 'deed.noFavor' ? t('own.boon.short', { n: Math.max(1, Math.ceil(cost - w.player.favor)) }) : t(can.why!))}</span>`;
     return `<button class="deed boon${on ? ' on' : ''}" data-deed="${deed}" data-target="${s.id}"${can.ok ? '' : ' disabled'}><span class="boon-head"><span class="deed-name">${t('deed.' + deed)}</span><span class="deed-cost">${ICON.spark}${cost}</span></span><span class="boon-say">${esc(say)}</span>${why}</button>`;
   };
   let out = `<div class="boons">${box('whisper', informed(w, s), s.insightUntil, 'own.boon.told')}${box('bless', blessed(w, s), s.blessedUntil, 'own.boon.blessed')}</div>`;

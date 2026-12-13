@@ -10,7 +10,7 @@ import { TICK, createWorld, serialize, stepWorld } from './sim';
 import type { Selection, World } from './sim';
 import { App, type AppHost, type RendererLike, type Settings } from './ui/app';
 import { setLang } from './ui/i18n';
-import { newerScreenHtml } from './ui/newer';
+import { heldScreenHtml } from './ui/newer';
 import { BUILD } from './version';
 
 const SETTINGS_KEY = 'ltw.settings.v1';
@@ -61,15 +61,20 @@ function loadSettings(): Settings {
   return def;
 }
 
-async function loadWorld(store: SaveStore): Promise<{ world: World; loadedDay: number | null } | 'newer'> {
-  let booted: Awaited<ReturnType<SaveStore['boot']>> = { slot: 0, world: null, seed: undefined };
+type Held = { held: 'newer' | 'unread'; stuck: boolean };
+
+async function loadWorld(store: SaveStore): Promise<{ world: World; loadedDay: number | null } | Held> {
+  let booted: Awaited<ReturnType<SaveStore['boot']>>;
   try {
     booted = await store.boot();
   } catch (err) {
+    // the saves could not be read at all: that is not the same as there being none, so no new world is begun over them
     console.warn('could not read the saves', err);
+    return { held: 'unread', stuck: true };
   }
-  // a world written by a newer game: it is not opened, and no new world is begun in its place
-  if (booted.newer) return 'newer';
+  // a world written by a newer game, or one that could not be read just now: it is not opened, and no new world is
+  // begun in its place
+  if (booted.held) return { held: booted.held, stuck: !!booted.stuck };
   if (booted.world) return { world: booted.world, loadedDay: Math.floor(booted.world.t / 24) };
   // undefined: the very first world, the same for everyone. null: any sea. A number: the seed that was asked for.
   const seed = booted.seed === undefined ? undefined : booted.seed ?? (Date.now() % 2147483000) + 1;
@@ -83,25 +88,37 @@ async function loadWorld(store: SaveStore): Promise<{ world: World; loadedDay: n
 }
 
 /**
- * Shown instead of the game when the slot holds a world from a newer game (most likely an old program was started by
- * mistake — Issue 23). Nothing is saved from here; the ways on are another slot, a new world in an empty one, or out.
+ * Shown instead of the game when the slot must not be played: it holds a world from a newer game (most likely an old
+ * program was started by mistake — Issue 23), or the saves could not be read just now. Nothing is saved from here;
+ * the ways on are another slot, a new world in an empty one, or out.
  */
-function showNewer(uiRoot: HTMLElement, store: SaveStore, settings: Settings) {
+function showHeld(uiRoot: HTMLElement, store: SaveStore, settings: Settings, why: Held) {
   setLang(settings.lang);
   document.getElementById('stage')?.classList.add('fallback');
-  uiRoot.innerHTML = newerScreenHtml(store.list(), store.active, BUILD);
+  uiRoot.innerHTML = heldScreenHtml(why.held, store.list(), store.active, BUILD, why.stuck);
+  let busy = false;
   uiRoot.addEventListener('click', (e) => {
     const hit = (attr: string) => (e.target as HTMLElement).closest?.(`[${attr}]`) as HTMLElement | null;
-    let n: HTMLElement | null;
-    if ((n = hit('data-newer-load'))) {
-      store.switchTo(+n.dataset.newerLoad!);
-      location.reload();
-    } else if ((n = hit('data-newer-fresh'))) {
-      void store.startFresh(+n.dataset.newerFresh!, null).then(() => location.reload());
-    } else if (hit('data-newer-quit')) {
+    const load = hit('data-held-load');
+    const fresh = hit('data-held-fresh');
+    if (load || fresh) {
+      if (busy) return;
+      busy = true;
+      void (async () => {
+        // (the newest copy of a newer game's world must be safe in its slot before the slot is left)
+        if (!(await store.canLeave())) {
+          uiRoot.querySelector('.held-stay')?.removeAttribute('hidden');
+          busy = false;
+          return;
+        }
+        if (load) store.switchTo(+load.dataset.heldLoad!);
+        else await store.startFresh(+fresh!.dataset.heldFresh!, null);
+        location.reload();
+      })();
+    } else if (hit('data-held-quit')) {
       // the desktop app closes its window; a browser tab may not close itself
       window.close();
-      setTimeout(() => uiRoot.querySelector('.newer-done')?.removeAttribute('hidden'), 400);
+      setTimeout(() => uiRoot.querySelector('.held-done')?.removeAttribute('hidden'), 400);
     }
   });
 }
@@ -115,8 +132,8 @@ async function boot() {
   const settings = loadSettings();
   const store = new SaveStore(browserKV(), browserBlobs());
   const loaded = await loadWorld(store);
-  if (loaded === 'newer') {
-    showNewer(uiRoot, store, settings);
+  if ('held' in loaded) {
+    showHeld(uiRoot, store, settings, loaded);
     return;
   }
   const { world, loadedDay } = loaded;

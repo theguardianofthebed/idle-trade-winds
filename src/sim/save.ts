@@ -148,8 +148,9 @@ export function deserialize(json: string): World | null {
  */
 export function fromNewerGame(json: string): boolean {
   try {
+    // (only the number is asked for: what else a later world is made of cannot be known here)
     const w = JSON.parse(json) as Partial<World> | null;
-    return !!w && Array.isArray(w.ships) && typeof w.version === 'number' && w.version > SAVE_VERSION;
+    return !!w && typeof w === 'object' && !Array.isArray(w) && typeof w.version === 'number' && w.version > SAVE_VERSION;
   } catch {
     return false;
   }

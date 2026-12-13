@@ -590,12 +590,13 @@ b.rel1, b.rel2 { color: var(--good); }
 .intro-ver { margin-top: 10px; font-size: 11px; color: var(--muted); opacity: 0.75; letter-spacing: 0.03em; }
 /* which game this is (src/version.ts): under the title of the menu, so that an old copy can be told from the newest */
 .menu-ver { margin: -10px 0 14px; font-size: 11.5px; color: var(--muted); letter-spacing: 0.02em; }
-/* shown instead of the game when the slot holds a world from a newer game (src/ui/newer.ts) */
-.overlay.newer h1 { font-size: clamp(26px, 4vw, 38px); margin-bottom: 18px; word-break: keep-all; }
-.overlay.newer p { word-break: keep-all; }
-.overlay.newer .newer-ver { color: var(--gold); font-size: 13px; }
-.overlay.newer .intro-btns { flex-direction: column; align-items: center; }
-.overlay.newer .newer-done { color: var(--muted); font-size: 12.5px; }
+/* shown instead of the game when the slot must not be played: a world from a newer game, or saves that could not be read (src/ui/newer.ts) */
+.overlay.held h1 { font-size: clamp(26px, 4vw, 38px); margin-bottom: 18px; word-break: keep-all; }
+.overlay.held p { word-break: keep-all; }
+.overlay.held .held-ver { color: var(--gold); font-size: 13px; }
+.overlay.held .intro-btns { flex-direction: column; align-items: center; }
+.overlay.held .held-note { color: var(--muted); font-size: 12.5px; }
+.overlay.held .held-stay { color: var(--amber); }
 .intro-on .topbar { transform: translateY(-120px); opacity: 0; }
 .intro-on .feed, .intro-on .toggles { transform: translateX(-420px); opacity: 0; }
 .intro-on .petitions { transform: translateX(420px); opacity: 0; }

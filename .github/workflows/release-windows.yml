@@ -60,8 +60,8 @@ jobs:
         shell: bash
         run: |
           # 만든 날(한국 시간)과 커밋: 게임이 제가 언제 만들어졌는지 알아야, 내려받은 폴더에 남은 옛 테스트 빌드를 알아봅니다(electron/old-versions.cjs)
-          day=$(node -e "console.log(new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10))")
-          echo "build=${day}_${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          when=$(node -e "console.log(new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace('T', '-').replace(':', ''))")
+          echo "build=${when}_${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
       # (bash: PowerShell 은 "-c.extraMetadata…" 같은 인자를 점에서 쪼갭니다)
       - shell: bash
         env:

@@ -68,8 +68,9 @@ docs/reports/ 밤샘 보고(날짜별). docs/claude-project/ 는 소유자의 Cl
 - **항구의 인구는 곳간이 허락하는 만큼만 는다**(2026-12-13, `src/sim/economy.ts` 의 `GROWTH`·`thinnestStaple`·`larderRoom`). 항구를 더 크게 만드는 규칙(등급 한도, 새 공방, 성장 속도)을 손대면 `scripts/latecheck.ts` 로 800일 뒤의 소요가 다시 잦아지지 않는지 보세요.
 - **세이브는 다른 나이의 게임으로부터 안전해야 한다**(2026-12-13, Issue 23 — 소유자가 옛 exe 를 잘못 켰습니다. `src/saves.ts` 맨 위의 설명). 약속 둘:
   - **옛 게임은 지금 게임의 세이브를 보지 못한다.** v0.5.1 까지의 게임은 읽지 못하는 세이브를 버리고 그 위에 새 세계를 시작했습니다. 그래서 세이브는 그 게임들이 보지 않는 이름(`ltw.world.v4` · `ltw.slots.v2` · `ltw.live.v2` · IndexedDB 의 `v2.slotN`)에 두고, 옛 이름(`OLD`)의 것은 처음 한 번 복사해 온 뒤 **읽지도 쓰지도 지우지도 않습니다**(옛 게임을 켜면 제 옛 세계가 그대로 있음). 옛 이름에 쓰는 코드를 만들지 마세요.
-  - **더 새 게임이 쓴 세이브는 버리지도 덮어쓰지도 않는다.** `boot()` 가 `newer` 로 알리고, 그 칸은 저장·지우기·새 세계가 모두 막히며(`held`), 게임 대신 안내 화면(`src/ui/newer.ts`)이 뜹니다. 그래서 앞으로 `SAVE_VERSION` 을 올릴 때는 **열쇠 이름을 또 바꿀 필요가 없습니다** — 이 버전부터의 게임은 새 형식을 만나면 손대지 않습니다. `deserialize` 가 null 을 준다고 "없는 세이브"로 다루는 코드를 새로 만들지 마세요(`fromNewerGame` 으로 먼저 가릴 것).
-- **옛 실행 파일은 묻고 나서, 휴지통으로만 치운다**(2026-12-13, Issue 23, `electron/old-versions.cjs`). 게임이 켜지면 켠 파일의 폴더 · 다운로드 · 바탕화면에서 **이 게임의 빌드가 가졌던 이름과 정확히 같은 파일**(`SHAPES`, `TEST`) 가운데 지금 것보다 확실히 옛것만 찾아 "휴지통으로 보낼까요?"라고 묻습니다. 지킬 것: 확인 없이 아무것도 옮기지 않는다 · 영구 삭제하지 않는다(`shell.trashItem`) · 지금 켠 파일과 나이를 알 수 없는 파일은 건드리지 않는다 · 폴더는 알려 주기만 한다 · 세이브는 보지 않는다 · 상자에 적히지 않은 파일은 옮기지 않는다(한 번에 `AT_ONCE` 개). **빌드 산출물의 이름을 바꾸면(`package.json` 의 `artifactName`, 테스트 빌드 파일 이름) `SHAPES`/`TEST` 와 `tests/old-versions.test.ts` 를 함께 고치세요.** Linux 에서 해 보려면 `LTW_SWEEP_DIRS=<폴더>` 를 주고 켭니다(그 폴더만 봄).
+  - **더 새 게임이 쓴 세이브는 버리지도 덮어쓰지도 않는다.** `boot()` 가 `held: 'newer'` 로 알리고, 그 칸은 저장·지우기·새 세계가 모두 막히며, 게임 대신 안내 화면(`src/ui/newer.ts` 의 `heldScreenHtml`)이 뜹니다.
+  - **"읽지 못했다"는 "없다"가 아니다.** 저장소가 실패해 칸을 읽지 못했거나 옛 게임의 세이브를 다 옮겨 오지 못했으면 `held: 'unread'` — 새 세계를 시작하지 않고, 아무것도 쓰지 않고, 다음에 켤 때 다시 해 봅니다(옮겨 오기는 "없는 것만 복사"라 몇 번을 다시 해도 같음). 저장을 읽는 길에 `catch { /* ignore */ }` 로 실패를 삼키고 새 세계로 넘어가는 코드를 만들지 마세요. 그래서 앞으로 `SAVE_VERSION` 을 올릴 때는 **열쇠 이름을 또 바꿀 필요가 없습니다** — 이 버전부터의 게임은 새 형식을 만나면 손대지 않습니다. `deserialize` 가 null 을 준다고 "없는 세이브"로 다루는 코드를 새로 만들지 마세요(`fromNewerGame` 으로 먼저 가릴 것).
+- **옛 실행 파일은 묻고 나서, 휴지통으로만 치운다**(2026-12-13, Issue 23, `electron/old-versions.cjs`). 게임이 켜지면 켠 파일의 폴더 · 다운로드 · 바탕화면에서 **이 게임의 빌드가 가졌던 이름과 정확히 같은 파일**(`SHAPES`, `TEST`) 가운데 지금 것보다 확실히 옛것만 찾아 "휴지통으로 보낼까요?"라고 묻습니다. 지킬 것: 확인 없이 아무것도 옮기지 않는다 · 영구 삭제하지 않는다(`shell.trashItem`) · 지금 켠 파일과 나이를 알 수 없는 파일은 건드리지 않는다 · 폴더는 알려 주기만 한다 · 세이브는 보지 않는다 · 상자에 적히지 않은 파일은 옮기지 않는다(한 번에 `AT_ONCE` 개). "더 새로운 버전이 있습니다"는 파일마다 한 번만, 그리고 **설치판에게 더 늦은 테스트 빌드는 "더 새 버전"이 아닙니다**(밤마다 새 테스트 빌드가 나오므로 매번 잔소리가 됨 — `ageOf`). 게임은 한 번에 하나만 켜집니다(`requestSingleInstanceLock` — 두 번째는 첫 창을 앞으로 내고 물러남. 저장 폴더별이라 테스트 빌드와 설치판은 함께 켤 수 있음). **빌드 산출물의 이름을 바꾸면(`package.json` 의 `artifactName`, 테스트 빌드 파일 이름) `SHAPES`/`TEST` 와 `tests/old-versions.test.ts` 를 함께 고치세요.** Linux 에서 해 보려면 `LTW_SWEEP_DIRS=<폴더>` 를 주고 켭니다(그 폴더만 봄).
 - **모든 판단은 설명을 남긴다.** 에이전트가 계획을 바꿀 때 `Decision { key, params, reasons[], options[] }` 를
   채운다. 인스펙터의 "왜 그런가 / 함께 저울질한 선택지"가 이것을 그대로 보여 준다.
 - `stepWorld(w, dt)` 는 dt 가 달라져도 결과의 성격이 같아야 한다(확률은 시간당 비율 × dt).
@@ -112,9 +113,9 @@ npm run dist         # 설치 파일 만들기(release/ 폴더)
 ## Windows 테스트 빌드 — 일을 마친 밤마다(승인 필요 없음)
 
 소유자가 정식 릴리스를 기다리지 않고 바로 돌려 볼 수 있게 하는 장치입니다(2026-12-06 소유자 지시).
-`.github/workflows/test-build-windows.yml` 이 작업 브랜치로 **설치 없이 켜는 파일 하나**(`Idle-Trade-Wind-test-build-<만든 날>.exe`, 예: `…-2026-12-13.exe`)를 만들어
+`.github/workflows/test-build-windows.yml` 이 작업 브랜치로 **설치 없이 켜는 파일 하나**(`Idle-Trade-Wind-test-build-<만든 날>-<시각>.exe`, 예: `…-2026-12-13-1310.exe`)를 만들어
 Releases 의 **`test-build` 한 자리**(시험판 표시)에 올리고, 다음번에는 그 자리를 새것으로 바꿉니다. 버전 번호·릴리스 노트·승인이 필요 없습니다.
-파일 이름의 날짜는 한국 시간으로 만든 날입니다(2026-12-13 부터. 그 전의 파일은 날짜 없이 `Idle-Trade-Wind-test-build.exe`). 새 테스트 빌드는 켜질 때 날짜가 더 옛것이거나 날짜가 없는 테스트 빌드 파일을 찾아 치울지 묻습니다.
+파일 이름의 숫자는 한국 시간으로 만든 날과 시각입니다(2026-12-13 부터. 그 전의 파일은 날짜 없이 `Idle-Trade-Wind-test-build.exe`). 같은 도장(`2026-12-13-1310_커밋`)이 게임 안에도 들어가(`LTW_BUILD` → `src/version.ts`, `extraMetadata.ltwBuild` → `electron/main.cjs`), 새 테스트 빌드는 켜질 때 더 옛것이거나 날짜가 없는 테스트 빌드 파일을 찾아 치울지 묻습니다.
 
 - 돌리기: `gh api -X POST repos/theguardianofthebed/idle-trade-winds/actions/workflows/test-build-windows.yml/dispatches -f ref=claude/idle-trade-winds`
 - 받는 곳(늘 같음): <https://github.com/theguardianofthebed/idle-trade-winds/releases/tag/test-build>

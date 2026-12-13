@@ -127,7 +127,7 @@
 **만드는 법**
 1. `gh api -X POST repos/theguardianofthebed/idle-trade-winds/actions/workflows/test-build-windows.yml/dispatches -f ref=claude/idle-trade-winds`
 2. 끝날 때까지 기다립니다(보통 5~8분). `gh api 'repos/theguardianofthebed/idle-trade-winds/actions/runs?per_page=3'` 로 결과를 봅니다.
-3. `gh api repos/theguardianofthebed/idle-trade-winds/releases/tags/test-build` 로 파일(`Idle-Trade-Wind-test-build-<만든 날>.exe` — 이름에 한국 시간의 날짜가 들어갑니다)이 올라갔고 커밋이 오늘 것인지 확인합니다.
+3. `gh api repos/theguardianofthebed/idle-trade-winds/releases/tags/test-build` 로 파일(`Idle-Trade-Wind-test-build-<만든 날>-<시각>.exe` — 이름에 한국 시간의 날짜와 시각이 들어갑니다. 예: `…-2026-12-13-1310.exe`)이 올라갔고 커밋이 오늘 것인지 확인합니다.
 4. 보고에 적습니다. 받는 곳은 늘 같습니다: <https://github.com/theguardianofthebed/idle-trade-winds/releases/tag/test-build>
 
 **알아 둘 것**

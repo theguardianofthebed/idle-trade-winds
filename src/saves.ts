@@ -15,11 +15,16 @@
 //    0.5.1 threw away any save they could not read and began a new world over
 //    it. So the saves are kept under names no such game looks at (LIVE_KEY and
 //    its neighbours below); what an old game left under the old names (OLD) is
-//    copied across once and then never touched again — the old game still
-//    finds its own old world there.
+//    copied across once and then left alone — the old game still finds its
+//    own old world there. (One exception, in setLive: if the small store is
+//    too full for both live copies, the old game's makes room.)
 //  - A world written by a NEWER game is never thrown away or written over:
-//    boot() says so (`newer`), and nothing is saved until the player has gone
-//    to another slot.
+//    boot() says so (`held: 'newer'`), and nothing is saved until the player
+//    has gone to another slot.
+// And one about trouble: a world that could not be READ just now is not a
+// world that is gone. If the stores fail while the saves are being read or
+// carried across, boot() says `held: 'unread'` and nothing is written — the
+// next start tries again from where things stood.
 // ---------------------------------------------------------------------------
 import { deserialize, fromNewerGame, serialize } from './sim';
 import type { World } from './sim';
@@ -29,11 +34,12 @@ export const SLOT_COUNT = 3;
 export const LIVE_KEY = 'ltw.world.v4';
 const LIVE_INFO_KEY = 'ltw.live.v2';
 const INDEX_KEY = 'ltw.slots.v2';
-const FRESH_KEY = 'ltw.fresh';
-/** set while the slots of an older game are still being copied across (the small notes go first, the worlds after) */
+/** (a name of its own as well: a flag left behind by an older game must not begin a new world here) */
+const FRESH_KEY = 'ltw.fresh.v2';
+/** set while the saves of an older game are being copied across; still there at a start, the copying was cut short */
 const CARRY_KEY = 'ltw.carry.v2';
 /** where the games up to 0.5.1 kept their saves, and still do if one is started ("ltw.world.v3" held the single
- *  save since version 0.1). Read once, to carry the worlds across; never written, never removed. */
+ *  save since version 0.1). Read once, to carry the worlds across, and then left alone (but see setLive). */
 export const OLD = {
   live: 'ltw.world.v3',
   liveInfo: 'ltw.live.v1',
@@ -75,8 +81,14 @@ export interface Booted {
   world: World | null;
   /** seed asked for the new world (undefined: the default first world; null: any) */
   seed: number | null | undefined;
-  /** the slot holds a world written by a newer game: it was left as it is, and must not be played or written over */
-  newer?: boolean;
+  /**
+   * The slot is not to be played, and nothing may be written over it:
+   *  'newer'  — it holds a world written by a newer game, left exactly as it is;
+   *  'unread' — the saves could not be read (or carried across from an older game) just now. Nothing is gone;
+   *             the next start tries again. With `stuck`, no other slot can be trusted either.
+   */
+  held?: 'newer' | 'unread';
+  stuck?: boolean;
 }
 
 const blobKey = (slot: number) => 'v2.slot' + slot;
@@ -108,47 +120,48 @@ export class SaveStore {
   private index: SlotIndex;
   /** set once another slot has been chosen: nothing more is written until the page reloads */
   private sealed = false;
-  /** the active slot holds a world from a newer game: nothing is written to it */
+  /** the active slot is not to be played (see Booted.held): nothing is written to it */
   private held = false;
+  /** the saves of an older game could not be carried across: nothing at all is written or changed until a restart */
+  private frozen = false;
+  /** the newest copy of a newer game's world that is still only in the live copy (it could not be put in the slot) */
+  private unkept: string | null = null;
 
   constructor(private kv: KV, private blobs: BlobStore, private now: () => number = () => Date.now()) {
-    this.carryNotes();
     this.index = this.readIndex();
   }
 
   /**
-   * The first time this game meets the saves of an older one: copy the small notes (which slot holds what, and the
-   * live copy) to the new names. The worlds in the slots follow in boot(). The old names are left exactly as they are.
+   * The first time this game meets the saves of an older one: copy them to the new names — which slot holds what,
+   * the worlds in the slots, and the live copy. The old names are left as they are.
+   * Every step copies only what is not there yet, and the mark is taken away only when all of it is across; so a
+   * copying cut short (the window closed, a store that failed) is simply done again at the next start. Until it is
+   * whole the game does not play or save (boot() holds), so nothing of this game's can get in between.
    */
-  private carryNotes() {
-    try {
-      if (this.kv.get(INDEX_KEY) != null || this.kv.get(LIVE_KEY) != null || this.kv.get(CARRY_KEY) != null) return;
-      const index = this.kv.get(OLD.index);
-      const live = this.kv.get(OLD.live);
-      if (index == null && live == null) return;
-      this.kv.set(CARRY_KEY, '1');
-      if (index != null) this.kv.set(INDEX_KEY, index);
-      if (live != null) {
-        const info = this.kv.get(OLD.liveInfo);
-        if (info != null) this.kv.set(LIVE_INFO_KEY, info);
-        this.setLive(live);
-      }
-    } catch (err) {
-      console.warn('could not carry the old saves across', err);
+  private async carry() {
+    const kv = this.kv;
+    if (kv.get(CARRY_KEY) == null) {
+      // this game's own saves are there already, or no older game ever left any
+      if (kv.get(INDEX_KEY) != null || kv.get(LIVE_KEY) != null) return;
+      if (kv.get(OLD.index) == null && kv.get(OLD.live) == null) return;
+      kv.set(CARRY_KEY, '1');
     }
-  }
-
-  /** The worlds in the slots of an older game, copied to the new names: the slots the list still names, and only
-   *  where nothing is there yet (so a copy cut short can be finished later without undoing what happened since). */
-  private async carrySlots() {
-    if (this.kv.get(CARRY_KEY) == null) return;
+    const index = kv.get(OLD.index);
+    if (index != null && kv.get(INDEX_KEY) == null) kv.set(INDEX_KEY, index);
+    this.index = this.readIndex();
     for (let slot = 0; slot < SLOT_COUNT; slot++) {
       if (!this.index.slots[slot]) continue;
       if ((await this.blobs.get(blobKey(slot))) != null) continue;
       const old = await this.blobs.get(OLD.blob(slot));
       if (old != null) await this.blobs.set(blobKey(slot), old);
     }
-    this.kv.remove(CARRY_KEY);
+    const live = kv.get(OLD.live);
+    if (live != null && kv.get(LIVE_KEY) == null) {
+      const info = kv.get(OLD.liveInfo);
+      if (info != null) kv.set(LIVE_INFO_KEY, info);
+      this.setLive(live);
+    }
+    kv.remove(CARRY_KEY);
   }
 
   /**
@@ -197,6 +210,15 @@ export class SaveStore {
 
   /** Decide what to play: the newest copy of the active slot, or a new world. */
   async boot(): Promise<Booted> {
+    // the saves of an older game, the first time. If they cannot all be brought across now, nothing is played and
+    // nothing is written: a new world begun here would bury them.
+    try {
+      await this.carry();
+    } catch (err) {
+      console.warn('could not carry the old saves across', err);
+      this.held = this.frozen = true;
+      return { slot: this.index.active, world: null, seed: undefined, held: 'unread', stuck: true };
+    }
     const slot = this.index.active;
     // a new world was asked for just before the page reloaded
     let fresh: { slot: number; seed: number | null } | null = null;
@@ -208,9 +230,6 @@ export class SaveStore {
       }
     } catch { /* ignore */ }
     if (fresh && clampSlot(fresh.slot) === slot) return { slot, world: null, seed: fresh.seed ?? null };
-
-    // (the slots of an older game, the first time: a copy that fails is tried again at the next start)
-    try { await this.carrySlots(); } catch (err) { console.warn('could not carry the old slots across', err); }
 
     // the live copy is written when the window closes, so it is often newer than the slot itself
     let live: World | null = null;
@@ -230,34 +249,68 @@ export class SaveStore {
         }
       }
     } catch { /* ignore */ }
-    let stored: World | null = null;
     const meta = this.index.slots[slot];
-    if (!live || (meta && meta.savedAt > liveAt)) {
-      try {
-        const raw = await this.blobs.get(blobKey(slot));
-        if (raw) {
-          stored = deserialize(raw);
-          if (!stored && fromNewerGame(raw)) newerStored = true;
-        }
-      } catch { /* ignore */ }
+    // The slot itself is always looked at, even when the live copy will be the one played: a newer game may have
+    // written the slot and left an older live copy lying beside it.
+    let stored: World | null = null;
+    let unread = false;
+    try {
+      const raw = await this.blobs.get(blobKey(slot));
+      if (raw) {
+        if (fromNewerGame(raw)) newerStored = true;
+        else if (!live || (meta && meta.savedAt > liveAt)) stored = deserialize(raw);
+      }
+    } catch (err) {
+      // "could not be read" is not "is not there"
+      console.warn('could not read the slot', err);
+      unread = true;
     }
     if (newerLive != null || newerStored) {
       // A newer game has been here. Nothing of it is thrown away, and nothing is written over it: this slot is not
       // played. (The live copy is the newest there is of that world, and it is lost when another slot is taken up;
-      // so it is first put in the slot itself, as it stands.)
+      // so it is first put in the slot itself, as it stands — unless the slot is the newer of the two.)
       this.held = true;
       if (newerLive != null && !(meta && meta.savedAt > liveAt)) {
-        try { await this.blobs.set(blobKey(slot), newerLive); } catch (err) { console.warn('could not keep the newer world', err); }
+        this.unkept = newerLive;
+        await this.keepNewer();
       }
-      return { slot, world: null, seed: undefined, newer: true };
+      return { slot, world: null, seed: undefined, held: 'newer' };
+    }
+    // the slot could not be read, and the list says a world is in it (or the live copy is older than it): hold
+    if (unread && meta && (!live || meta.savedAt > liveAt)) {
+      this.held = true;
+      return { slot, world: null, seed: undefined, held: 'unread' };
     }
     const world = stored && (!live || (meta?.savedAt ?? 0) > liveAt) ? stored : live ?? stored;
-    if (!world && meta) {
-      // the index promised a world that is gone (or cannot be read at all): forget it
+    if (!world && meta && !unread) {
+      // the list promised a world that is not there (or is no world at all): forget it
       this.index.slots[slot] = null;
       this.writeIndex();
     }
     return { slot, world, seed: world ? undefined : this.index.slots.some(Boolean) ? null : undefined };
+  }
+
+  /** Put the newest copy of a newer game's world into its slot, if it is not there yet. False: it could not be done. */
+  private async keepNewer(): Promise<boolean> {
+    if (this.unkept == null) return true;
+    try {
+      await this.blobs.set(blobKey(this.index.active), this.unkept);
+      this.unkept = null;
+      return true;
+    } catch (err) {
+      console.warn('could not keep the newer world', err);
+      return false;
+    }
+  }
+
+  /**
+   * May the player leave the slot that is being held, for another one? Not while nothing can be trusted (`stuck`),
+   * and not while the newest copy of a newer game's world is still only in the live copy, which taking up another
+   * slot would lose (it is tried once more here).
+   */
+  async canLeave(): Promise<boolean> {
+    if (this.frozen) return false;
+    return this.keepNewer();
   }
 
   private defaultName(slot: number): string { return this.index.slots[slot]?.name || ''; }
@@ -297,13 +350,14 @@ export class SaveStore {
 
   rename(slot: number, name: string) {
     const m = this.index.slots[slot];
-    if (!m) return;
+    if (!m || this.frozen) return;
     m.name = name.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24);
     this.writeIndex();
   }
 
-  /** Make another slot the one to play (the caller saves first, then reloads). */
+  /** Make another slot the one to play (the caller saves first, then reloads; from a held slot, asks canLeave first). */
   switchTo(slot: number) {
+    if (this.frozen || this.unkept != null) return;
     this.sealed = true;
     this.index.active = clampSlot(slot);
     this.writeIndex();
@@ -314,8 +368,8 @@ export class SaveStore {
   /** Begin a new world in a slot (the caller saves first, then reloads). seed null = any. */
   async startFresh(slot: number, seed: number | null) {
     slot = clampSlot(slot);
-    // (a world from a newer game is not cleared away to make room: the player goes to another slot)
-    if (this.held && slot === this.index.active) return;
+    // (a world that is being held is not cleared away to make room: the player goes to another slot)
+    if (this.frozen || this.unkept != null || (this.held && slot === this.index.active)) return;
     await this.remove(slot);
     this.switchTo(slot);
     try { this.kv.set(FRESH_KEY, JSON.stringify({ slot, seed })); } catch { /* ignore */ }
@@ -323,7 +377,7 @@ export class SaveStore {
 
   async remove(slot: number) {
     slot = clampSlot(slot);
-    if (this.held && slot === this.index.active) return;
+    if (this.frozen || (this.held && slot === this.index.active)) return;
     this.index.slots[slot] = null;
     this.writeIndex();
     try { await this.blobs.remove(blobKey(slot)); } catch { /* ignore */ }
@@ -337,7 +391,7 @@ export class SaveStore {
   async importText(text: string, name: string): Promise<number | 'bad' | 'full' | 'newer'> {
     const world = deserialize(text);
     if (!world && fromNewerGame(text)) return 'newer';
-    if (!world || !world.ports || !world.factions || typeof world.t !== 'number') return 'bad';
+    if (!world || !world.ports || !world.factions || typeof world.t !== 'number' || this.frozen) return 'bad';
     const slot = this.index.slots.findIndex((s, i) => !s && i !== this.index.active);
     if (slot < 0) return 'full';
     await this.blobs.set(blobKey(slot), serialize(world));

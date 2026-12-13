@@ -118,8 +118,10 @@ const GUIDE_ALL = (1 << GUIDE_STEPS.length) - 1;
 
 const sameSel = (a: Selection, b: Selection) => (!a && !b) || (!!a && !!b && a.kind === b.kind && a.id === b.id);
 
-/** the buttons in the panel of the player's ship that can be worked with the keyboard: the two boxes of Favour at
- *  the top, and the strategy below them (reached with Tab). They keep the focus when the panel is rebuilt. */
+/** the buttons in the panel of the player's ship that answer to the keyboard once they have the focus (Space or
+ *  Enter presses, and the focus is kept when the panel is rebuilt): the strategy, reached with Tab from its dials,
+ *  and the two boxes of Favour at the top. (The boxes cannot yet be REACHED with Tab from the sea — Tab opens the
+ *  Almanac — so for now this serves screen readers and the like; see STATUS "알려진 문제".) */
 const STRATEGY_CONTROLS = '[data-rule], [data-own="tune"], [data-own="strategy"], .boon[data-deed]';
 
 export class App {
