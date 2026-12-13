@@ -37,7 +37,9 @@ afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, f
 
 /** a pretend PC: a Downloads folder and a Desktop with the given files, a bin, and a place for the game's own notes */
 function pc(downloads: string[], desktop: string[] = []) {
-  const root = mkdtempSync(join(tmpdir(), 'ltw-sweep-'));
+  // (by its true name: on Windows the temporary folder is handed out under a short name, C:\\Users\\RUNNER~1\\…, and the game
+  // speaks of files by their true paths)
+  const root = fs.realpathSync.native(mkdtempSync(join(tmpdir(), 'ltw-sweep-')));
   made.push(root);
   const dirs = { downloads: join(root, 'Downloads'), desktop: join(root, 'Desktop'), bin: join(root, 'Bin'), data: join(root, 'AppData') };
   for (const d of Object.values(dirs)) mkdirSync(d);
