@@ -174,6 +174,8 @@ export class App {
   private awayCard: { from: AwayMark; back: AwayMark } | null = null;
   /** …and the player has since gone on to something else (clicked elsewhere, pressed a key): the next morning's Dawn Ledger may take its place */
   private awayMovedOn = false;
+  /** a line of the card has been pressed: clicks in the panel it led to do not put the card by */
+  private awayWorking = false;
   /** when the card was put up (ms of real time) */
   private awayShownAt = 0;
 
@@ -362,7 +364,12 @@ export class App {
     //  the touch is counted, so that the touch which brings the card up is not taken for one that puts it by)
     //  (nor is a click in the first moments: the player who clicks the window to come back to it has not read anything yet)
     const read = () => !!this.awayCard && performance.now() - this.awayShownAt > AWAY_READ_MS;
-    window.addEventListener('pointerdown', (e) => { if (read() && !(e.target as HTMLElement | null)?.closest?.('.awaycard')) this.awayMovedOn = true; }, { passive: true });
+    //  (nor a click in the panel a line of the card has just led to: the player is seeing to the card's list, and the
+    //  card stays for the next line — a click anywhere else is going on to something else, as before)
+    window.addEventListener('pointerdown', (e) => {
+      const at = e.target as HTMLElement | null;
+      if (read() && !at?.closest?.('.awaycard') && !(this.awayWorking && at?.closest?.('.insp'))) this.awayMovedOn = true;
+    }, { passive: true });
     window.addEventListener('keydown', () => { if (read()) this.awayMovedOn = true; }, { passive: true });
     for (const ev of ['pointerdown', 'keydown', 'wheel', 'focus'] as const) window.addEventListener(ev, here, { passive: true });
     // (a pointer that merely crosses the window on its way elsewhere is nobody come back: the window must have the keyboard)
@@ -820,25 +827,39 @@ export class App {
     this.host.renderer?.setLang(getLang());
   }
   /**
-   * A press on one of the lines of "worth a look now" (nextup.ts): go to where the thing is done — a ship's panel,
-   * a harbour's (with its yard opened, when the line is about a hull), or the page of the player's ships. The card
-   * that meets a returning player stays up: there may be more lines on it to see to.
+   * A press on one of the lines of "worth a look now" (nextup.ts): go to where the thing is done, with it in view —
+   * a ship's panel (the boxes of Favour and the orders are at its top), a harbour's with its yard opened or its
+   * patronage in view, or the page of the player's ships (with the founding of a fleet begun, when the line is
+   * about that). The card that meets a returning player stays up: there may be more lines on it to see to.
    */
   private nudge(n: HTMLElement) {
-    const { ship, port, yard } = n.dataset;
+    const { ship, port, yard, nudge: kind } = n.dataset;
+    // (seeing to a line of the card in the panel it led to is not "going on to something else": see bind())
+    if (n.closest('.awaycard')) this.awayWorking = true;
     if (ship && this.w.ships.some((s) => s.id === ship && s.alive)) { this.select({ kind: 'ship', id: ship }, true); return; }
     if (port && this.w.ports[port]) {
       if (yard) this.fleetUi.yard = true; // (set before the panel changes: a yard stays open from harbour to harbour)
       this.select({ kind: 'port', id: port }, true);
-      if (yard) { this.renderInspector(true); this.showYard(); }
+      this.showIn(yard ? '[data-own="yard"]' : '.patron');
       return;
     }
     this.select({ kind: 'faction', id: OWN_FACTION }, true);
+    if (kind === 'found' && foundingOpen(this.w)) {
+      this.fleetUi.founding = true;
+      this.fleetUi.flags = false;
+      this.renderInspector(true);
+      this.showIn('.ensign');
+      (this.el.inspBody.querySelector('[data-own-fleet]') as HTMLInputElement | null)?.select();
+    }
+  }
+  /** scroll the open panel so that this part of it is in view, a little below its top */
+  private showIn(selector: string) {
+    const at = this.el.inspBody.querySelector<HTMLElement>(selector);
+    if (at) this.el.inspBody.scrollTop += at.getBoundingClientRect().top - this.el.inspBody.getBoundingClientRect().top - 44;
   }
   /** scroll the harbour panel so that the shipyard's button and its hulls are in view */
   private showYard() {
-    const btn = this.el.inspBody.querySelector<HTMLElement>('[data-own="yard"]');
-    if (btn) this.el.inspBody.scrollTop += btn.getBoundingClientRect().top - this.el.inspBody.getBoundingClientRect().top - 44;
+    this.showIn('[data-own="yard"]');
   }
   private renderDock() {
     this.set('dock', this.el.dock, fleetDockHtml(this.w, this.sel?.kind === 'ship' ? this.sel.id : null));
@@ -1266,6 +1287,7 @@ export class App {
       //  of everything since they first left, not only of the last stretch)
       this.awayCard = { from: this.awayCard?.from ?? this.seen, back };
       this.awayMovedOn = false;
+      this.awayWorking = false;
       this.awayShownAt = now;
       this.renderAway();
     }
@@ -1277,8 +1299,7 @@ export class App {
     this.timers.gazette = 0;
     this.el.gazette.classList.remove('open');
     this.el.away.innerHTML = awayHtml(this.w, this.awayCard.from, this.awayCard.back);
-    this.last.awayNext = '';
-    this.renderAwayNext();
+    this.last.awayNext = awayNextHtml(this.w); // (what the card was just written with)
     this.el.away.classList.add('open');
   }
   /** the card's lines of "worth a look now" are of the present: kept true while the card is up (a thing seen to goes from the list) */
@@ -1290,6 +1311,7 @@ export class App {
   private closeAway() {
     this.awayCard = null;
     this.awayMovedOn = false;
+    this.awayWorking = false;
     this.el.away.classList.remove('open');
   }
 

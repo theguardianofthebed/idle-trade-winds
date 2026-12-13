@@ -19,6 +19,9 @@ function retire(w: World, s: Ship, fate: string) {
   w.factions[s.factionId].respawnAt.push(w.t + 24 * range(w, 6, 12));
 }
 
+/** what it takes to bail out a ship with this much coin: enough to clear the debt and leave a little to trade with */
+export const bailNeed = (gold: number) => Math.max(450, Math.round(150 - gold));
+
 /**
  * A merchant deep in the red: the house covers the debt, or the captain turns pirate, or the
  * ship is sold off (one of the player's: the crew settles ashore). Returns false when the ship is
@@ -27,8 +30,7 @@ function retire(w: World, s: Ship, fate: string) {
 export function settleDebts(w: World, s: Ship): boolean {
   const tr = s.captain.traits;
   const fac = w.factions[s.factionId];
-  // enough to clear the debt and leave a little to trade with
-  const need = Math.max(450, Math.round(150 - s.gold));
+  const need = bailNeed(s.gold);
   // (the harbour lenders trust the Keeper's name: the player's purse may run a little into the red to save a ship)
   const canCover = s.own ? fac.treasury - need >= -OWN_OVERDRAFT : fac.treasury > need + 300;
   // (a house stops lending to a captain who already owes it 2,600; the player's purse is the player's own money

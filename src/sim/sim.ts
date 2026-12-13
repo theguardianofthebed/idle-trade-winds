@@ -17,7 +17,7 @@ import { stepMerchant } from './merchants';
 import { pirateDaily, stepPirate } from './pirates';
 import { driftRelations } from './relations';
 import { chance, clamp } from './rng';
-import { weatherAt } from './sailing';
+import { STORM_HARM, weatherAt } from './sailing';
 import { stepWarden } from './wardens';
 import { tickWeather } from './weather';
 import { emptyDay, netWorth } from './world';
@@ -50,7 +50,7 @@ function stormToll(w: World, dt: number) {
   for (const s of w.ships) {
     if (!s.alive || s.state === 'docked') { if (s.stormHurt) s.stormHurt = 0; continue; }
     const wx = weatherAt(w, s.pos);
-    if (wx.storm > 0.3) {
+    if (wx.storm > STORM_HARM) {
       if (chance(w, dt * 0.5 * wx.storm)) {
         // (a blessed ship is passed by most of the blows: boon.ts)
         if (turnsAside(w, s, 'storm', wx.cell?.name ? { storm: wx.cell.name.en, stormKo: wx.cell.name.ko } : {})) continue;

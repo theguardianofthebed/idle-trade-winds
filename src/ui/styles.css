@@ -400,7 +400,7 @@ b.rel1, b.rel2 { color: var(--good); }
 .nudge.good .ico { color: var(--gold-hi); }
 .nx-none { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
 .nx-more { color: var(--muted); font-size: 11.5px; margin: -3px 0 8px; }
-.fd-todo { display: inline-block; min-width: 16px; margin-left: 7px; padding: 0 4px; border-radius: 8px; background: rgba(190, 150, 255, 0.24); color: var(--mine-hi); font-family: var(--font-body); font-size: 10.5px; font-weight: 600; line-height: 16px; font-style: normal; font-variant-numeric: tabular-nums; text-align: center; vertical-align: 1px; letter-spacing: 0; }
+.fd-todo { display: inline-block; min-width: 16px; margin-left: 7px; padding: 0 4px; border-radius: 8px; background: rgba(255, 181, 97, 0.2); color: var(--amber); box-shadow: 0 0 0 1px rgba(255, 181, 97, 0.45) inset; font-family: var(--font-body); font-size: 10.5px; font-weight: 600; line-height: 16px; font-style: normal; font-variant-numeric: tabular-nums; text-align: center; vertical-align: 1px; letter-spacing: 0; }
 .away-next { padding: 0 12px; }
 .away-next .nx-h { margin-top: 8px; }
 .awaycard { width: 380px; max-height: calc(100vh - 190px); overflow-y: auto; z-index: 6; border-color: rgba(190, 160, 240, 0.45); }

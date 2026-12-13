@@ -14,7 +14,7 @@ import { ICON, goodIcon } from './icons';
 import { L, ent, esc, fmt, portName, t } from './i18n';
 import { firstFlagHtml, flagHtml, type FlagUi } from './flag';
 import { fleetWeekHtml } from './daybook';
-import { nextBadgeHtml, nextUpHtml } from './nextup';
+import { NEXT, nextBadgeHtml, nextUpHtml } from './nextup';
 import { portraitSvg } from './portrait';
 
 /** the lines of the menu's help, in the order they are shown: what one does in this game first, the keys last */
@@ -377,7 +377,7 @@ function perkLine(step: number, kin = false, dues = 0): string {
 
 /** in a harbour's panel: what the fleet is to this harbour, what that grants its ships, and the gift that keeps it so */
 /** a pledge the purse cannot pay for is only worth a warning when the step is lost or about to be */
-const PLEDGE_WARN_DAYS = 10;
+const PLEDGE_WARN_DAYS = NEXT.fadeDays;
 
 function patronHtml(w: World, portId: string): string {
   const port = w.ports[portId];

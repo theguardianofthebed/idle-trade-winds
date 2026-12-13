@@ -6,6 +6,9 @@ import { clamp } from './rng';
 import { cargoUnits } from './world';
 import type { Ship, Vec2, WeatherCell, World } from './types';
 
+/** a storm does a ship harm where it is stronger than this (sim.ts: stormToll). The interface reckons with the same figure when it warns of a storm ahead. */
+export const STORM_HARM = 0.3;
+
 export function weatherAt(w: World, p: Vec2): { rain: number; storm: number; fog: number; cell?: WeatherCell } {
   let rain = 0, storm = 0, fog = 0;
   let cell: WeatherCell | undefined;

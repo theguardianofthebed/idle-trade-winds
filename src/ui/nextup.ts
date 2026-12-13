@@ -10,12 +10,14 @@
 // line for each kind of thing, the most pressing first. A player with nothing to see to is told so — that the ships
 // are getting on by themselves is what an idle game is for.
 import { BOON, FAVOR_DAILY, blessed, informed } from '../sim/boon';
+import { bailNeed } from '../sim/crew';
 import { OWN_FACTION, PORT } from '../sim/data';
-import { OWN_MAX, awaitsWord, canLaunch, canSponsor, cheapestHull, inTheRed, launchCost, ownShips, purse } from '../sim/fleet';
-import { flagHouse, houseHomes } from '../sim/flag';
+import { OWN_MAX, OWN_OVERDRAFT, awaitsWord, canLaunch, canSponsor, cheapestHull, inTheRed, launchCost, ownShips, purse } from '../sim/fleet';
+import { FLAG, flagHouse, houseHomes } from '../sim/flag';
 import { daysToFade, patronPledge, patronStep } from '../sim/patron';
 import { DEEDS, canDeed } from '../sim/player';
-import { weatherAt } from '../sim/sailing';
+import { STORM_HARM, weatherAt } from '../sim/sailing';
+import { netWorth } from '../sim/world';
 import type { Ship, Vec2, World } from '../sim/types';
 import { foundingOpen } from './flag';
 import { ICON } from './icons';
@@ -42,12 +44,11 @@ export interface Nudge {
 export const NEXT = {
   /** a storm the ship will meet within this many hours, if both hold their course, is worth a word */
   stormHours: 24,
-  /** a storm does a ship harm where it is at least this strong (sim.ts: stormToll) */
-  stormHarm: 0.3,
-  /** a patron's step that slips within this many days is worth a word (the same days the harbour's own panel warns at) */
+  /** a patron's step that slips within this many days is worth a word (the harbour's own panel warns at the same days: fleet.ts) */
   fadeDays: 10,
-  /** a purse below this cannot be counted on to bail a ship out (crew.ts: the least a bail-out comes to) */
-  thinPurse: 450,
+  /** for this many days after a fleet of the player's own can first be founded, the list says so; after that the
+   *  player has heard it, and staying under a house is a choice the list does not go on questioning */
+  foundDays: 10,
   /** how many lines the card that meets a returning player shows (the page of the player's ships shows all) */
   onCard: 4,
 };
@@ -79,7 +80,7 @@ export function stormAhead(w: World, s: Ship): boolean {
     if (!p) break; // (in harbour by then, and a ship in harbour takes no harm of a storm)
     const then = storms.filter((c) => w.t + h < c.dieT).map((c) => ({ ...c, pos: { x: c.pos.x + c.vel.x * h, y: c.pos.y + c.vel.y * h } }));
     if (!then.length) break;
-    if (weatherAt({ ...w, cells: then }, p).storm > NEXT.stormHarm) return true;
+    if (weatherAt({ ...w, cells: then }, p).storm > STORM_HARM) return true;
   }
   return false;
 }
@@ -113,8 +114,28 @@ export function yardPort(w: World): string {
 const firstAnd = <T>(list: T[], name: (x: T) => string) => ({ name: name(list[0]), n: list.length - 1 });
 
 /**
- * What is worth the player's look now, the most pressing first. Empty for a player who has never had a ship (the
- * guide to the first voyage speaks to them).
+ * Can the purse bail out every one of these ships? As crew.ts settles it: a ship's debts are settled in harbour
+ * with its hold sold out, each takes what `bailNeed` says of the coin it then has, and the purse may run as far
+ * into the red as the harbour lenders allow. (What a cargo will fetch is reckoned as the ship's worth is.)
+ */
+export function purseCovers(w: World, red: Ship[]): boolean {
+  let left = purse(w);
+  for (const s of red) left -= bailNeed(netWorth(w, s) + s.debt);
+  return left >= -OWN_OVERDRAFT;
+}
+
+/** since when a fleet of the player's own could be founded: the hour the third ship took the water, or the wait after a change of flag ran out */
+function foundOpenSince(w: World): number {
+  const born = ownShips(w).map((s) => s.bornT).sort((a, b) => a - b);
+  const f = w.player.flag;
+  return Math.max(born[FLAG.foundShips - 1] ?? w.t, f.since ? f.since + FLAG.changeDays * 24 : 0);
+}
+
+/**
+ * What is worth the player's look now. First what will cost them if it is left (a ship the purse cannot save, a
+ * ship waiting, a storm ahead, a pledge the purse cannot keep), then what has its day (a hull the purse can pay
+ * for, a patron's step about to slip), then what is merely on offer. Empty for a player who has never had a ship
+ * (the guide to the first voyage speaks to them).
  */
 export function nextUp(w: World): Nudge[] {
   if (w.player.launched <= 0) return [];
@@ -124,15 +145,15 @@ export function nextUp(w: World): Nudge[] {
   const favor = Math.floor(w.player.favor + 1e-6);
   const shipName = (s: Ship) => L(s.name);
 
-  // ships that cannot clear what they owe: the purse keeps them afloat while it can (crew.ts). With a thin purse
-  // that is the loss of a ship coming; with a full one it is a strategy that does not pay.
+  // ships that cannot clear what they owe: the purse keeps them afloat while it can (crew.ts). If it cannot cover
+  // them all, that is the loss of a ship coming; if it can, it is a strategy that does not pay.
   const red = mine.filter((s) => inTheRed(w, s));
-  const thin = gold < NEXT.thinPurse;
+  const lost = red.length > 0 && !purseCovers(w, red);
   const debt = (): Nudge => {
     const f = firstAnd(red, shipName);
-    return { kind: 'debt', tone: thin ? 'warn' : '', key: `next.debt${thin ? '.thin' : ''}${f.n ? '.more' : ''}`, params: { ship: f.name, n: f.n }, ship: red[0].id };
+    return { kind: 'debt', tone: lost ? 'warn' : '', key: `next.debt${lost ? '.thin' : ''}${f.n ? '.more' : ''}`, params: { ship: f.name, n: f.n }, ship: red[0].id };
   };
-  if (red.length && thin) out.push(debt());
+  if (lost) out.push(debt());
 
   // ships waiting in harbour for the player's word
   const waiting = mine.filter((s) => awaitsWord(s));
@@ -141,11 +162,23 @@ export function nextUp(w: World): Nudge[] {
     out.push({ kind: 'await', tone: 'warn', key: f.n ? 'next.await.more' : 'next.await', params: { ship: f.name, n: f.n, port: portName(waiting[0].portId ?? '') }, ship: waiting[0].id });
   }
 
-  // a storm on a ship's course, and Favour enough to bless the ship: the one moment a blessing is plainly worth giving
+  // a storm a ship will meet, and Favour enough to bless the ship: the one moment a blessing is plainly worth giving
   const stormy = mine.filter((s) => !blessed(w, s) && stormAhead(w, s) && canDeed(w, 'bless', s.id).ok);
   if (stormy.length) {
     const f = firstAnd(stormy, shipName);
     out.push({ kind: 'storm', tone: 'warn', key: f.n ? 'next.storm.more' : 'next.storm', params: { ship: f.name, n: f.n, cost: DEEDS.bless.cost, deed: t('deed.bless') }, ship: stormy[0].id });
+  }
+
+  // a pledge to a harbour that the purse cannot keep (told when the step is lost already or about to be, as the harbour's own panel does)
+  const ports = Object.values(w.ports).filter((p) => !!PORT[p.id]);
+  const slipping = (id: string) => daysToFade(w.ports[id], OWN_FACTION) <= NEXT.fadeDays;
+  const broken = ports.filter((p) => {
+    const keep = patronPledge(p, OWN_FACTION);
+    return keep > 0 && canSponsor(w, p.id).why === 'own.noGold' && (keep > patronStep(p, OWN_FACTION) || slipping(p.id));
+  });
+  if (broken.length) {
+    const f = firstAnd(broken, (p) => portName(p.id));
+    out.push({ kind: 'pledge', tone: 'warn', key: f.n ? 'next.pledge.more' : 'next.pledge', params: { port: f.name, n: f.n, pledge: t('own.pledge') }, port: broken[0].id });
   }
 
   if (!mine.length) {
@@ -162,37 +195,7 @@ export function nextUp(w: World): Nudge[] {
     out.push({ kind: 'hull', tone: 'good', key: 'next.hull', params: { n: mine.length + 1, gold: fmt(cheapestHull(w)) }, port: yardPort(w), yard: true });
   }
 
-  // three ships afloat under a house's flag: a fleet of the player's own can be founded
-  if (foundingOpen(w)) out.push({ kind: 'found', tone: 'good', key: 'flag.next.found', params: { n: mine.length } });
-
-  // Favour that could be given now. Tidings first (they are what earns); the ship whose captain will next choose a
-  // course soonest, and one that chooses for himself before one the player steers. A blessing is only pressed on
-  // the player when Favour is about to brim over and every captain has been told the prices already.
-  const brimming = w.player.favor + FAVOR_DAILY > w.player.favorMax;
-  const soonest = (a: Ship, b: Ship) => Number(!a.own!.auto) - Number(!b.own!.auto) || courseLeft(a) - courseLeft(b);
-  const untold = mine.filter((s) => !informed(w, s) && canDeed(w, 'whisper', s.id).ok).sort(soonest);
-  const unblessed = mine.filter((s) => !blessed(w, s) && canDeed(w, 'bless', s.id).ok && !stormy.includes(s)).sort(soonest);
-  if (untold.length) {
-    const s = untold[0];
-    out.push(brimming
-      ? { kind: 'favor', tone: 'good', key: 'next.favor.full', params: { favor, max: w.player.favorMax, ship: shipName(s), deed: t('deed.whisper') }, ship: s.id }
-      : { kind: 'favor', tone: 'good', key: 'next.favor', params: { favor, ship: shipName(s), deed: t('deed.whisper'), cost: DEEDS.whisper.cost, days: BOON.tidings.days }, ship: s.id });
-  } else if (brimming && unblessed.length && !stormy.length) {
-    const s = unblessed[0];
-    out.push({ kind: 'favor', tone: 'good', key: 'next.favor.full', params: { favor, max: w.player.favorMax, ship: shipName(s), deed: t('deed.bless') }, ship: s.id });
-  }
-
-  // harbours the fleet is a patron of: a pledge the purse cannot keep, and a step about to slip that one more gift would hold
-  const ports = Object.values(w.ports).filter((p) => !!PORT[p.id]);
-  const slipping = (id: string) => daysToFade(w.ports[id], OWN_FACTION) <= NEXT.fadeDays;
-  const broken = ports.filter((p) => {
-    const keep = patronPledge(p, OWN_FACTION);
-    return keep > 0 && canSponsor(w, p.id).why === 'own.noGold' && (keep > patronStep(p, OWN_FACTION) || slipping(p.id));
-  });
-  if (broken.length) {
-    const f = firstAnd(broken, (p) => portName(p.id));
-    out.push({ kind: 'pledge', tone: 'warn', key: f.n ? 'next.pledge.more' : 'next.pledge', params: { port: f.name, n: f.n }, port: broken[0].id });
-  }
+  // a patron's step about to slip that one more gift would hold (a pledged step is the purse's own care)
   const fading = ports
     .filter((p) => patronStep(p, OWN_FACTION) > 0 && !patronPledge(p, OWN_FACTION) && slipping(p.id) && canSponsor(w, p.id).ok)
     .sort((a, b) => daysToFade(a, OWN_FACTION) - daysToFade(b, OWN_FACTION) || a.id.localeCompare(b.id));
@@ -202,7 +205,27 @@ export function nextUp(w: World): Nudge[] {
     out.push({ kind: 'patron', tone: '', key: f.n ? 'next.patron.more' : days > 1 ? 'next.patron' : 'next.patron.one', params: { port: f.name, n: f.n, step: t('patron.step.' + patronStep(fading[0], OWN_FACTION)), days }, port: fading[0].id });
   }
 
-  if (red.length && !thin) out.push(debt());
+  // Favour that could be given now. Tidings first (they are what earns); the ship whose captain will next choose a
+  // course soonest, and one that chooses for himself before one the player steers. A blessing is only pressed on
+  // the player when Favour is about to brim over, every captain has been told the prices already, and no storm
+  // line has offered one above.
+  const brimming = w.player.favor + FAVOR_DAILY > w.player.favorMax;
+  const soonest = (a: Ship, b: Ship) => Number(!a.own!.auto) - Number(!b.own!.auto) || courseLeft(a) - courseLeft(b);
+  const untold = mine.filter((s) => !informed(w, s) && canDeed(w, 'whisper', s.id).ok).sort(soonest);
+  if (untold.length) {
+    const s = untold[0];
+    out.push(brimming
+      ? { kind: 'favor', tone: 'good', key: 'next.favor.full', params: { favor, max: w.player.favorMax, ship: shipName(s), deed: t('deed.whisper') }, ship: s.id }
+      : { kind: 'favor', tone: 'good', key: 'next.favor', params: { favor, ship: shipName(s), cost: DEEDS.whisper.cost, days: BOON.tidings.days }, ship: s.id });
+  } else if (brimming && !stormy.length) {
+    const unblessed = mine.filter((s) => !blessed(w, s) && canDeed(w, 'bless', s.id).ok).sort(soonest);
+    if (unblessed.length) out.push({ kind: 'favor', tone: 'good', key: 'next.favor.full', params: { favor, max: w.player.favorMax, ship: shipName(unblessed[0]), deed: t('deed.bless') }, ship: unblessed[0].id });
+  }
+
+  // three ships afloat under a house's flag: a fleet of the player's own can be founded — said for some days, not for ever
+  if (foundingOpen(w) && w.t - foundOpenSince(w) < NEXT.foundDays * 24) out.push({ kind: 'found', tone: 'good', key: 'flag.next.found', params: { n: mine.length } });
+
+  if (red.length && !lost) out.push(debt());
   return out;
 }
 
@@ -230,11 +253,15 @@ export function nextUpHtml(w: World, limit = Infinity): string {
 }
 
 /**
- * Beside the heading of the player's ships in the dock: how many things are worth a look, as a small figure that
- * makes no sound and opens nothing by itself (a press on the heading opens the page, where they are listed).
- * Nothing when there is nothing — the figure goes when the things are seen to.
+ * Beside the heading of the player's ships in the dock: how many things will cost the player if they are left (a
+ * ship waiting, a storm ahead, a ship or a pledge the purse cannot keep) — a small amber figure that makes no
+ * sound and opens nothing by itself (a press on the heading opens the page, where they are listed). What is merely
+ * on offer (Favour to give, a hull to build) is not counted: the figure is there when something is amiss, and
+ * gone when it is seen to.
  */
 export function nextBadgeHtml(w: World): string {
-  const n = nextUp(w).length;
-  return n ? `<i class="fd-todo" title="${esc(t('next.badge', { n }))}">${n}</i>` : '';
+  const n = nextUp(w).filter((x) => x.tone === 'warn').length;
+  if (!n) return '';
+  const say = esc(t('next.badge', { n }));
+  return `<i class="fd-todo" title="${say}" aria-label="${say}">${n}</i>`;
 }

@@ -5,12 +5,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BOON, FAVOR_DAILY, blessed } from '../src/sim/boon';
 import { emit } from '../src/sim/chronicle';
-import { OWN_FACTION } from '../src/sim/data';
-import { OWN_MAX, canLaunch, canSponsor, cheapestHull, inTheRed, launchCost, orderHold, ownShips, purse, retireOwn, setAuto, setPledge, sponsor } from '../src/sim/fleet';
-import { canFound, foundFleet, joinHouse } from '../src/sim/flag';
+import { settleDebts } from '../src/sim/crew';
+import { OWN_FACTION, PORT } from '../src/sim/data';
+import { OWN_MAX, OWN_OVERDRAFT, canLaunch, canSponsor, cheapestHull, inTheRed, launchCost, orderHold, ownShips, purse, retireOwn, setAuto, setPledge, sponsor } from '../src/sim/fleet';
+import { FLAG, canFound, foundFleet, houseHomes, joinHouse } from '../src/sim/flag';
 import { daysToFade, fadePatronage, patronStep } from '../src/sim/patron';
 import { canDeed, doDeed } from '../src/sim/player';
-import { weatherAt } from '../src/sim/sailing';
+import { STORM_HARM, weatherAt } from '../src/sim/sailing';
 import { serialize } from '../src/sim/save';
 import { advance } from '../src/sim/sim';
 import { DESIGN_IDS } from '../src/sim/yard';
@@ -21,7 +22,7 @@ import { fleetDockHtml, keeperHtml } from '../src/ui/fleet';
 import { bindWorld, setLang } from '../src/ui/i18n';
 import { en } from '../src/ui/lang/en';
 import { ko } from '../src/ui/lang/ko';
-import { NEXT, nextBadgeHtml, nextUp, nextUpHtml, stormAhead, yardPort, type Nudge, type NudgeKind } from '../src/ui/nextup';
+import { NEXT, nextBadgeHtml, nextUp, nextUpHtml, purseCovers, stormAhead, yardPort, type Nudge, type NudgeKind } from '../src/ui/nextup';
 import { grantShip } from '../scripts/grant';
 
 const PORTS = ['auremar', 'wren', 'saffron', 'tidewick', 'corran'];
@@ -46,8 +47,8 @@ const one = (w: World, kind: NudgeKind): Nudge | undefined => nextUp(w).find((n)
 const read = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 const say = (n: Nudge, lang: 'ko' | 'en' = 'en') => (lang === 'ko' ? ko : en)[n.key];
 /** let the sea run until this ship is under way with a good stretch of its course before it */
-function toSea(w: World, s: Ship) {
-  for (let i = 0; i < 24 * 40 && !(s.state === 'sailing' && courseLeft(s) > 260); i++) advance(w, 1);
+function toSea(w: World, s: Ship, stretch = 260) {
+  for (let i = 0; i < 24 * 60 && !(s.state === 'sailing' && courseLeft(s) > stretch); i++) advance(w, 1);
   expect(s.state).toBe('sailing');
   w.cells = [];
 }
@@ -140,25 +141,36 @@ describe('worth a look now: each line is true of the world', () => {
     n = one(w, 'await')!;
     expect(n.key).toBe('next.await.more');
     expect(n.params.n).toBe(1);
+    expect(n.ship).toBe(ships[0].id);
     expect(read(nextUpHtml(w))).toContain(`${ships[0].name.en} and 1 more are waiting in harbour for your word.`);
+    // the harbour named is the one the ship lies in, not her home
+    setAuto(w, ships[1].id, true);
+    ships[0].portId = 'saffron';
+    expect(ships[0].homePortId).toBe('auremar');
+    expect(one(w, 'await')!.params.port).toBe(PORT.saffron.name.en);
+    ships[0].portId = 'auremar';
+    setAuto(w, ships[1].id, false);
     // told to stay, or handed back to her captain: nobody is waiting
     expect(orderHold(w, ships[0].id)).toBe(true);
     setAuto(w, ships[1].id, true);
     expect(kinds(w)).not.toContain('await');
   });
 
-  it('a storm the ship will meet is worth a blessing — where the simulation’s storms do harm, while Favour can pay, and not once the ship is blessed', () => {
+  it('a storm the ship will meet is worth a blessing — where the simulation’s storms do harm, while Favour can pay, and not once the ship is blessed', { timeout: 30000 }, () => {
     const { w, ships } = quiet(2);
     const s = ships[0];
     toSea(w, s);
     w.player.favor = BOON.blessing.cost;
     // the ship is in it now: exactly where the simulation lets a storm strike (sim.ts: above 0.3)
     w.cells = [storm(w, s.pos)];
-    expect(weatherAt(w, s.pos).storm).toBeGreaterThan(NEXT.stormHarm);
+    expect(weatherAt(w, s.pos).storm).toBeGreaterThan(STORM_HARM);
     expect(stormAhead(w, s)).toBe(true);
     const n = one(w, 'storm')!;
     expect(n).toMatchObject({ key: 'next.storm', tone: 'warn', ship: s.id });
-    expect(read(nextUpHtml(w))).toContain(`A storm lies on ${s.name.en}’s course. “Bless this ship” (${BOON.blessing.cost} Favour)`);
+    expect(read(nextUpHtml(w))).toContain(`${s.name.en} looks set to meet a storm. “Bless this ship” (${BOON.blessing.cost} Favour) turns most of its blows aside.`);
+    // (in it now, and blown out within the hour: still "now")
+    w.cells = [storm(w, s.pos, { dieT: w.t + 0.5 })];
+    expect(stormAhead(w, s)).toBe(true);
     expect(canDeed(w, 'bless', n.ship!).ok).toBe(true);
     // a storm standing ahead on the course, half a day off
     w.cells = [storm(w, along(s, s.baseSpeed * 12))];
@@ -176,12 +188,40 @@ describe('worth a look now: each line is true of the world', () => {
     expect(stormAhead(w, s)).toBe(true);
     // …and one that lies on the course now but will have drifted off before the ship is there is not
     w.cells = [storm(w, meet, { vel: { x: 0, y: 60 } })];
-    expect(weatherAt(w, meet).storm).toBeGreaterThan(NEXT.stormHarm);
+    expect(weatherAt(w, meet).storm).toBeGreaterThan(STORM_HARM);
+    expect(stormAhead(w, s)).toBe(false);
+    // the ship is reckoned at her own speed: a small storm standing twenty hours ahead is met, one she would only reach at half speed's twenty hours is not passed over
+    toSea(w, s, s.baseSpeed * 21);
+    w.cells = [storm(w, along(s, s.baseSpeed * 20), { radius: 60 })];
+    expect(stormAhead(w, s)).toBe(true);
+    // a storm that comes over the harbour she is bound for after she has made it is no harm to her
+    for (let i = 0; i < 24 * 20 && s.state === 'sailing' && courseLeft(s) > s.baseSpeed * 8; i++) advance(w, 1);
+    expect(s.state).toBe('sailing');
+    w.cells = [];
+    const end = s.path[s.path.length - 1];
+    const hoursIn = courseLeft(s) / s.baseSpeed;
+    expect(hoursIn).toBeLessThan(NEXT.stormHours - 2);
+    expect(hoursIn).toBeGreaterThan(2);
+    w.cells = [storm(w, { x: end.x + 400, y: end.y }, { radius: 60, vel: { x: -400 / (hoursIn + 1.5), y: 0 } })];
     expect(stormAhead(w, s)).toBe(false);
     // rain and fog are no storm
     w.cells = [storm(w, s.pos, { kind: 'rain' }), storm(w, s.pos, { kind: 'fog' })];
     expect(stormAhead(w, s)).toBe(false);
 
+    // two ships in it: the first is named and led to, the other counted
+    const other = ships[1];
+    toSea(w, other);
+    w.cells = [storm(w, s.pos), storm(w, other.pos)];
+    w.player.favor = 100;
+    const both = one(w, 'storm')!;
+    expect(both).toMatchObject({ key: 'next.storm.more', ship: s.id });
+    expect(both.params).toMatchObject({ ship: s.name.en, n: 1 });
+    // …and with a storm line up, brimming Favour does not also press a blessing on the player (every captain told already)
+    const told = JSON.parse(JSON.stringify(w)) as World;
+    for (const x of ownShips(told)) { told.player.favor = 100; expect(doDeed(told, 'whisper', x.id)).toBe(true); }
+    told.player.favor = 100;
+    expect(kinds(told)).toContain('storm');
+    expect(kinds(told)).not.toContain('favor');
     // no Favour for a blessing: nothing can be done, so nothing is said
     w.cells = [storm(w, s.pos)];
     w.player.favor = BOON.blessing.cost - 1;
@@ -196,7 +236,7 @@ describe('worth a look now: each line is true of the world', () => {
     const lying = grantShip(w, 'saffron')!;
     w.cells = [storm(w, lying.pos)];
     expect(lying.state).toBe('docked');
-    expect(weatherAt(w, lying.pos).storm).toBeGreaterThan(NEXT.stormHarm);
+    expect(weatherAt(w, lying.pos).storm).toBeGreaterThan(STORM_HARM);
     expect(stormAhead(w, lying)).toBe(false);
   });
 
@@ -236,7 +276,7 @@ describe('worth a look now: each line is true of the world', () => {
     w.player.favor = cost.favor - 1;
     setPurse(w, cheapestHull(w));
     n = one(w, 'afloat')!;
-    expect(n.key).toBe('next.afloat.gold');
+    expect(n).toMatchObject({ key: 'next.afloat.gold', yard: true });
     expect(DESIGN_IDS.some((d) => canLaunch(w, n.port!, 'gold', d).ok)).toBe(true);
     // neither: a wait of one dawn, said as tomorrow…
     setPurse(w, 0);
@@ -272,13 +312,25 @@ describe('worth a look now: each line is true of the world', () => {
     // (it leads to the page of the player's ships, where the fleet is founded: no ship, no harbour)
     expect(n.ship ?? n.port).toBeUndefined();
     expect(read(nextUpHtml(w))).toContain('You have 3 ships afloat. You may now leave the house and found a fleet of your own.');
+    // said for some days from when it first could be done — then the player has heard it, and staying under the house is their choice
+    const later = JSON.parse(JSON.stringify(w)) as World;
+    const opened = Math.max(...ownShips(later).map((s) => s.bornT));
+    later.t = opened + NEXT.foundDays * 24 - 1;
+    expect(kinds(later)).toContain('found');
+    later.t = opened + NEXT.foundDays * 24;
+    expect(canFound(later).ok).toBe(true);
+    expect(kinds(later)).not.toContain('found');
+    // (a change of flag makes the player wait: the days are counted from the end of that wait)
+    later.player.flag.since = later.t - FLAG.changeDays * 24 - 24;
+    expect(canFound(later).ok).toBe(true);
+    expect(kinds(later)).toContain('found');
     expect(foundFleet(w, 'Mine')).toBe(true);
     expect(kinds(w)).not.toContain('found');
   });
 
-  it('Favour that can be given: tidings for a captain who has not been told, pressed harder when Favour is about to brim over; a blessing only then', () => {
+  it('Favour that can be given: tidings for a captain who has not been told, pressed harder when Favour is about to brim over; a blessing only then', { timeout: 30000 }, () => {
     const { w, ships } = quiet(2);
-    const [a, b] = ships;
+    let [a, b] = ships;
     const tidings = BOON.tidings.cost;
     w.player.favor = tidings - 1;
     expect(kinds(w)).not.toContain('favor');
@@ -295,7 +347,17 @@ describe('worth a look now: each line is true of the world', () => {
     orderHold(w, b.id);
     setAuto(w, a.id, true);
     expect(one(w, 'favor')!.ship).toBe(a.id);
+    // of two captains who choose for themselves, the one who will next choose soonest: in harbour before at sea, the nearer to harbour before the farther
+    setAuto(w, b.id, true);
+    toSea(w, a);
+    w.player.favor = tidings;
+    if (b.state === 'docked') expect(one(w, 'favor')!.ship).toBe(b.id);
+    toSea(w, b);
+    const [near, far] = courseLeft(a) < courseLeft(b) ? [a, b] : [b, a];
+    expect(courseLeft(near)).toBeLessThan(courseLeft(far));
+    expect(one(w, 'favor')!.ship).toBe(near.id);
     // given: that captain is not offered it again, the other is while Favour lasts
+    [a, b] = [near, far];
     w.player.favor = tidings * 2;
     expect(doDeed(w, 'whisper', a.id)).toBe(true);
     expect(one(w, 'favor')!.ship).toBe(b.id);
@@ -319,7 +381,7 @@ describe('worth a look now: each line is true of the world', () => {
     expect(n.key).toBe('next.favor.full');
     expect(n.params.deed).toBe(en['deed.bless']);
     expect(canDeed(w2, 'bless', n.ship!).ok).toBe(true);
-    expect(read(nextUpHtml(w2))).toContain(`Favour stands at 100 of 100: what overflows at the next dawn is lost. “Bless this ship” could be given to ${s2.find((s) => s.id === n.ship)!.name.en}.`);
+    expect(read(nextUpHtml(w2))).toContain(`Favour stands at 100 of 100: what overflows at the next dawn is lost. You could use “Bless this ship” on ${s2.find((s) => s.id === n.ship)!.name.en}.`);
     for (const s of s2) { w2.player.favor = 100; expect(doDeed(w2, 'bless', s.id)).toBe(true); }
     w2.player.favor = w2.player.favorMax;
     expect(kinds(w2)).not.toContain('favor');
@@ -358,30 +420,95 @@ describe('worth a look now: each line is true of the world', () => {
     n = one(w, 'pledge')!;
     expect(n).toMatchObject({ key: 'next.pledge', port: 'auremar', tone: 'warn' });
     expect(kinds(w)).not.toContain('patron');
+    expect(read(nextUpHtml(w))).toContain('The purse cannot keep its promise at Auremar (“Keep this step”) just now.');
     // pledged with a purse that can pay: the purse sees to it by itself, and the player is not asked to
     setPurse(w, 1e6);
     expect(kinds(w)).not.toContain('pledge');
     expect(kinds(w)).not.toContain('patron');
   });
 
-  it('a ship that cannot clear its debts: with a thin purse it is the first thing said, with a full one the last', () => {
+  it('several harbours: the one that slips soonest is named and the rest counted; the step named is the step held; a pledge far from slipping is no news', () => {
+    const { w } = quiet(2);
+    setPurse(w, 1e6);
+    // a great patron at Auremar, a patron at Saffron
+    while (patronStep(w.ports.auremar, OWN_FACTION) < 2) expect(sponsor(w, 'auremar')).toBe(true);
+    expect(sponsor(w, 'saffron')).toBe(true);
+    const fade = (id: string, days: number) => { while (daysToFade(w.ports[id], OWN_FACTION) > days) fadePatronage(w.ports[id]); };
+    fade('auremar', 3);
+    expect(patronStep(w.ports.auremar, OWN_FACTION)).toBe(2);
+    let n = one(w, 'patron')!;
+    expect(n.params.step).toBe(en['patron.step.2']);
+    fade('saffron', 7);
+    n = one(w, 'patron')!;
+    expect(n).toMatchObject({ key: 'next.patron.more', port: 'auremar' });
+    expect(n.params).toMatchObject({ port: 'Auremar', n: 1 });
+    // (soonest first, whatever the order of the harbours)
+    fade('saffron', 1);
+    expect(daysToFade(w.ports.saffron, OWN_FACTION)).toBeLessThan(daysToFade(w.ports.auremar, OWN_FACTION));
+    expect(one(w, 'patron')).toMatchObject({ port: 'saffron' });
+    // pledges the purse cannot keep, at both: one line, the rest counted
+    expect(setPledge(w, 'auremar', true)).toBe(true);
+    expect(setPledge(w, 'saffron', true)).toBe(true);
+    setPurse(w, 0);
+    n = one(w, 'pledge')!;
+    expect(n.key).toBe('next.pledge.more');
+    expect(n.params.n).toBe(1);
+    // a pledge with an empty purse but the step still safe for weeks: nothing is amiss yet
+    const calm = quiet(2).w;
+    setPurse(calm, 1e6);
+    expect(sponsor(calm, 'auremar')).toBe(true);
+    expect(setPledge(calm, 'auremar', true)).toBe(true);
+    setPurse(calm, 0);
+    expect(daysToFade(calm.ports.auremar, OWN_FACTION)).toBeGreaterThan(NEXT.fadeDays);
+    expect(kinds(calm)).not.toContain('pledge');
+  });
+
+  it('a ship that cannot clear its debts: said first, as a loss coming, exactly when the purse will not cover it — as the rule that settles debts decides', () => {
+    /** what really becomes of the ships in the red, by the simulation's own rule: are they all still afloat once their debts are settled? */
+    const allSaved = (w: World) => {
+      const twin = JSON.parse(JSON.stringify(w)) as World;
+      for (const s of ownShips(twin).filter((x) => inTheRed(twin, x))) settleDebts(twin, s);
+      return ownShips(twin).length === ownShips(w).length;
+    };
+    const cases: { gold: number[]; purse: number }[] = [
+      { gold: [-600], purse: 449 }, // a thin purse that still covers one small debt (it may run into the red)
+      { gold: [-4000], purse: 450 }, // a debt far beyond the purse and its credit
+      { gold: [-650, -650, -650], purse: 450 }, // each could be covered alone, not all three
+      { gold: [-650, -650], purse: 450 },
+      { gold: [-4000], purse: 5000 },
+      { gold: [-1000], purse: -OWN_OVERDRAFT + 1150 }, // to the coin
+      { gold: [-1000], purse: -OWN_OVERDRAFT + 1149 },
+    ];
+    const seen = new Set<boolean>();
+    for (const c of cases) {
+      const { w, ships } = quiet(3);
+      setAuto(w, ships[2].id, false);
+      c.gold.forEach((g, i) => { ships[i].gold = g; ships[i].cargo = {}; ships[i].debt = 0; });
+      setPurse(w, c.purse);
+      const red = ownShips(w).filter((s) => inTheRed(w, s));
+      expect(red.length).toBe(c.gold.length);
+      const saved = allSaved(w);
+      seen.add(saved);
+      expect(purseCovers(w, red), JSON.stringify(c)).toBe(saved);
+      const all = nextUp(w);
+      expect(all.filter((n) => n.kind === 'debt').length).toBe(1);
+      const more = c.gold.length > 1 ? '.more' : '';
+      if (saved) {
+        // the purse will cover them: plain news, the last thing said
+        expect(all[all.length - 1], JSON.stringify(c)).toMatchObject({ kind: 'debt', key: 'next.debt' + more, tone: '', ship: ships[0].id });
+        expect(all[0].kind).toBe('await');
+      } else {
+        expect(all[0], JSON.stringify(c)).toMatchObject({ kind: 'debt', key: 'next.debt.thin' + more, tone: 'warn', ship: ships[0].id });
+      }
+      if (more) expect(one(w, 'debt')!.params).toMatchObject({ ship: ships[0].name.en, n: c.gold.length - 1 });
+    }
+    expect(seen.size).toBe(2);
+    // a ship with coin in hand is in nobody's debt
     const { w, ships } = quiet(2);
-    setAuto(w, ships[1].id, false);
     ships[0].gold = -4000;
     ships[0].cargo = {};
-    expect(inTheRed(w, ships[0])).toBe(true);
-    setPurse(w, NEXT.thinPurse - 1);
-    let all = nextUp(w);
-    expect(all[0]).toMatchObject({ kind: 'debt', key: 'next.debt.thin', tone: 'warn', ship: ships[0].id });
-    expect(all.filter((n) => n.kind === 'debt').length).toBe(1);
-    setPurse(w, NEXT.thinPurse);
-    all = nextUp(w);
-    expect(all[all.length - 1]).toMatchObject({ kind: 'debt', key: 'next.debt', tone: '', ship: ships[0].id });
-    expect(all[0].kind).toBe('await');
-    ships[1].gold = -4000;
-    ships[1].cargo = {};
-    expect(one(w, 'debt')!.key).toBe('next.debt.more');
-    ships[0].gold = ships[1].gold = 500;
+    expect(kinds(w)).toContain('debt');
+    ships[0].gold = 500;
     expect(kinds(w)).not.toContain('debt');
   });
 });
@@ -408,8 +535,17 @@ describe('worth a look now: how it is shown', () => {
   it('the most pressing first, one line for each kind of thing', () => {
     const { w } = busy();
     const got = kinds(w);
-    expect(got).toEqual(['await', 'storm', 'hull', 'favor', 'patron']);
+    expect(got).toEqual(['await', 'storm', 'hull', 'patron', 'favor']);
     expect(new Set(got).size).toBe(got.length);
+    // what will cost the player if left comes before what is merely on offer, whatever else there is
+    const all = nextUp(w);
+    const lastWarn = Math.max(...all.map((n, i) => (n.tone === 'warn' ? i : -1)));
+    const firstOffer = all.findIndex((n) => n.tone !== 'warn');
+    expect(lastWarn).toBeLessThan(firstOffer);
+    // a pledge the purse cannot keep is among them, above the hull and the Favour
+    expect(setPledge(w, 'auremar', true)).toBe(true);
+    setPurse(w, 0);
+    expect(kinds(w)).toEqual(['await', 'storm', 'pledge', 'favor']);
   }, 30000);
 
   it('each line is a button that says where it leads; the card shows the first few and says how many more there are', () => {
@@ -444,27 +580,48 @@ describe('worth a look now: how it is shown', () => {
     expect(onCard.match(/<button class="nudge/g)!.length).toBe(Math.min(NEXT.onCard, all.length));
     expect(onCard).toContain('data-nudge="hull"');
     expect(all.length).toBeGreaterThan(NEXT.onCard);
-    expect(read(onCard)).toContain('1 more — all of them');
-    // (the bar "towards the next ship" has given way: the purse can pay, and the line says so)
+    expect(read(onCard)).toContain(`${all.length - NEXT.onCard} more — all of them`);
+    // (the bar "towards the next ship" has given way: the purse can pay, and the line says so — from the very coin)
     expect(card).not.toContain(en['away.next']);
+    setPurse(w, cheapestHull(w));
+    expect(awayHtml(w, from)).not.toContain(en['away.next']);
+    expect(kinds(w)).toContain('hull');
+    setPurse(w, cheapestHull(w) - 1);
+    expect(awayHtml(w, from)).toContain(en['away.next']);
+    expect(kinds(w)).not.toContain('hull');
   }, 30000);
 
-  it('the dock shows how many things there are as a small figure by the heading, and nothing when there is nothing', () => {
-    const { w } = busy();
-    const n = nextUp(w).length;
-    expect(nextBadgeHtml(w)).toBe(`<i class="fd-todo" title="Worth a look now: ${n} (press for the list)">${n}</i>`);
+  it('the dock shows a small figure by the heading for what will cost the player if left — not for what is merely on offer', () => {
+    const { w, ships } = busy();
+    const warn = nextUp(w).filter((n) => n.tone === 'warn').length;
+    expect(warn).toBe(2);
+    expect(nextUp(w).length).toBeGreaterThan(warn);
+    expect(nextBadgeHtml(w)).toBe('<i class="fd-todo" title="Needing a look: 2 (press for the list)" aria-label="Needing a look: 2 (press for the list)">2</i>');
     const dock = fleetDockHtml(w, null);
     expect(dock).toContain(`${en['own.dock.title']}${nextBadgeHtml(w)}</b>`);
     // (the figure sits in the heading that opens the page of the player's ships)
     expect(dock.slice(0, dock.indexOf('fd-todo'))).toContain(`data-sel="faction:${OWN_FACTION}"`);
     expect(dock.slice(0, dock.indexOf('fd-todo'))).not.toContain('fd-ship');
-    const calm = quiet(2);
-    expect(nextBadgeHtml(calm.w)).toBe('');
-    expect(fleetDockHtml(calm.w, null)).not.toContain('fd-todo');
+    // seen to: the figure goes, though Favour and the hull are still on offer
+    setAuto(w, ships[0].id, true);
+    w.cells = [];
+    expect(kinds(w)).toContain('favor');
+    expect(kinds(w)).toContain('hull');
+    expect(nextBadgeHtml(w)).toBe('');
+    expect(fleetDockHtml(w, null)).not.toContain('fd-todo');
     const fresh = createWorld(5);
     fresh.player.favor = 100;
     expect(fleetDockHtml(fresh, null)).not.toContain('fd-todo');
   }, 30000);
+
+  it('a name the player typed is written as text, not as markup', () => {
+    const { w, ships } = quiet(2);
+    ships[0].name = { en: 'Salt & "Vinegar"', ko: '소금 & "식초"' };
+    setAuto(w, ships[0].id, false);
+    const html = nextUpHtml(w);
+    expect(html).toContain('Salt &amp; &quot;Vinegar&quot; is waiting');
+    expect(html).not.toContain('Salt & "Vinegar"');
+  });
 
   it('every line reads as a sentence in both languages: no key, no empty place left', () => {
     const { w } = busy();
@@ -483,7 +640,7 @@ describe('worth a look now: how it is shown', () => {
     const text = read(nextUpHtml(w));
     // (particles are chosen by the word before them)
     expect(text).toMatch(/에서 지시를 기다립니다\./);
-    expect(text).toContain('‘축복 내리기’가 타격을 대부분 비껴가게 합니다.');
+    expect(text).toContain('곧 폭풍을 만날 듯합니다. 은총 15의 ‘축복 내리기’를 쓰면 폭풍의 타격이 대부분 비껴갑니다.');
     expect(text).toContain('‘시세 알려 주기’를 쓸 수 있습니다.');
     setLang('en');
   }, 30000);
@@ -503,15 +660,31 @@ describe('worth a look now: how it is shown', () => {
     for (const k of Object.keys(en)) if (/^(next\.|flag\.next\.)/.test(k)) expect(keys.has(k), k).toBe(true);
   });
 
-  it('the harbour a line about a hull leads to has a yard: where a ship lies, else a home of the flag’s house, never the pirates’ anchorage', () => {
+  it('the harbour a line about a hull leads to has a yard: where a ship lies, else a ship’s home, else a home of the flag’s house — never the pirates’ anchorage', () => {
+    const haven = Object.values(PORT).find((p) => p.kind === 'haven')!.id;
     const { w, ships } = quiet(2);
-    expect(yardPort(w)).toBe(ships[0].portId);
+    // where a ship lies — also when that is not her home
+    ships[0].portId = 'saffron';
+    expect(yardPort(w)).toBe('saffron');
+    // …but not the pirates' anchorage: the other ship's harbour then
+    ships[0].portId = haven;
+    expect(yardPort(w)).toBe(ships[1].portId);
+    // every ship at sea: the home of the first
+    for (const s of ships) { s.state = 'sailing'; s.portId = null; }
+    expect(yardPort(w)).toBe(ships[0].homePortId);
+    // no ship at all: a home of the house whose flag the player flies (each house's own), else the great harbour
     const lone = createWorld(7);
     advance(lone, 24);
-    expect(canLaunch(lone, yardPort(lone), 'gold').why).not.toBe('own.badPort');
-    expect(joinHouse(lone, 'saffron')).toBe(true);
-    const home = yardPort(lone);
-    expect(canLaunch(lone, home, 'gold').why).not.toBe('own.badPort');
-    expect(lone.ports[home]).toBeTruthy();
+    expect(yardPort(lone)).toBe('auremar');
+    const seen = new Set<string>();
+    for (const house of ['saffron', 'lowwater', 'freesails']) {
+      const x = createWorld(7);
+      expect(joinHouse(x, house)).toBe(true);
+      const home = yardPort(x);
+      expect(houseHomes(house)).toContain(home);
+      expect(canLaunch(x, home, 'gold').why).not.toBe('own.badPort');
+      seen.add(home);
+    }
+    expect(seen.size).toBeGreaterThan(1);
   });
 });
