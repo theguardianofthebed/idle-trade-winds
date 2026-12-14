@@ -5,7 +5,8 @@
 // calls better or worse seldom comes about by chance. This cuts the lives of ships that never change their
 // setting into blocks of N voyages and compares each block with the next: the share of pairs that differ by more
 // than a threshold is how often the card would cry wolf. Then the same with a real change in the middle
-// (greed 0 → 100, 'steady' → 'daring'), to see how often a true difference is told.
+// (greed 0 → 100, 'steady' → 'daring'), to see how often a true difference is told. Last, new ships: a ship makes more
+// by the month in its youth whatever its strategy, and a change made then must not be praised for it.
 // If the figures in shipbook.ts (SCORE) are touched, run this. COUNT=0,0.3,1 tries several values of SCORE.count on
 // the first part (and the first of them on the second).
 import { DIALS, setDial, setStrategy } from '../src/sim/fleet';
@@ -76,6 +77,36 @@ function verdicts(name: string, before: (w: World, s: Ship) => void, after: (w: 
   console.log(`${name.padEnd(34)} ${Object.entries(said).map(([k, n]) => `${k} ${n}`).join(' · ')}`);
 }
 
+/**
+ * A new ship earns more by the month whatever its strategy (it starts with little coin and no roads it knows). A
+ * change made in its first weeks must not be praised for that: here a change that changes nothing is made on day
+ * 20 of the ships' lives, and the card is read every day until day 110.
+ */
+function young() {
+  let ships = 0, more = 0, wolf = 0;
+  const said: Record<string, number> = {};
+  for (const seed of seeds) {
+    for (const strat of ['steady', 'daring'] as const) {
+      const w = createWorld(seed);
+      advance(w, 24 * 5);
+      const mine = HOMES.map((home) => grantShip(w, home, strat)!);
+      advance(w, 24 * 20);
+      for (const s of mine) if (s.alive) setDial(w, s.id, 'honor', s.captain.traits.honor + 0.01);
+      const ever = mine.map(() => new Set<string>());
+      for (let d = 0; d < 90; d++) { advance(w, 24); mine.forEach((s, i) => { if (s.alive) ever[i].add(scoreOf(w, s).verdict); }); }
+      mine.forEach((s, i) => {
+        if (!s.alive) return;
+        ships++;
+        const { now, before } = scoreOf(w, s);
+        if (now && before && ratesOf(now).profitADay > ratesOf(before).profitADay) more++;
+        if (ever[i].has('better') || ever[i].has('worse')) wolf++;
+        for (const v of ever[i]) said[v] = (said[v] ?? 0) + 1;
+      });
+    }
+  }
+  console.log(`ships ${ships} · made more a day after the "change" than before it: ${more} · ever told better or worse: ${wolf} · verdicts seen (ships): ${Object.entries(said).map(([k, n]) => `${k} ${n}`).join(' · ')}`);
+}
+
 console.log(`${days} days, seeds ${seeds.join(', ')} (three ships each). The card asks for ${SCORE.enough} voyages on each side and calls a gap better or worse beyond ${SCORE.sure} times its scatter.`);
 console.log('--- the same setting all along: how far apart are two blocks of voyages, one after the other?');
 noise('steady', () => {});
@@ -88,3 +119,5 @@ verdicts('honor 60 → 61 (no real change)', () => {}, (w, s) => { setDial(w, s.
 verdicts('steady → daring', () => {}, (w, s) => { setStrategy(w, s.id, 'daring'); });
 verdicts('daring → steady', (w, s) => { setStrategy(w, s.id, 'daring'); }, (w, s) => { setStrategy(w, s.id, 'steady'); });
 verdicts('greed 0 → 100', (w, s) => { setDial(w, s.id, 'greed', 0); }, (w, s) => { setDial(w, s.id, 'greed', 1); });
+console.log(`--- a change that changes nothing, made on day 20 of a new ship's life (the card read daily to day 110; SCORE.young is ${SCORE.young} days)`);
+young();

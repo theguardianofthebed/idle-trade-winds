@@ -114,7 +114,30 @@ describe('the ship’s book: counting', () => {
     // (a passage with an empty hold is no voyage; one with a cargo is the player's)
     expect(d.bidden).toBe(d.voyages);
     expect(d.voyages).toBeLessThanOrEqual(1);
-  }, 30000);
+    // at sea: sent to another harbour than the captain chose, the voyage becomes the player's; sent where it was
+    // bound anyway, it stays the captain's
+    setAuto(w, s.id, true);
+    expect(sailUntil(w, () => s.state === 'sailing' && !!s.merchant!.trip && s.merchant!.trip.spent > 0)).toBe(true);
+    const bound = s.merchant!.trip!.to;
+    expect(s.merchant!.trip!.bidden).toBeFalsy();
+    expect(orderSail(w, s.id, bound)).toBe(true);
+    expect(s.merchant!.trip!.bidden).toBeFalsy();
+    const other = PORTS.find((p) => p !== bound && p !== s.portId)!;
+    expect(orderSail(w, s.id, other)).toBe(true);
+    expect(s.merchant!.trip!.bidden).toBe(true);
+    const had = { ...s.own!.tally };
+    expect(sailUntil(w, () => s.own!.tally.voyages > had.voyages)).toBe(true);
+    expect(s.own!.tally.bidden).toBe(had.bidden + 1);
+    // …and the same for a ship that is running from a pirate when the word comes
+    expect(sailUntil(w, () => s.state === 'sailing' && !!s.merchant!.trip)).toBe(true);
+    s.state = 'fleeing';
+    s.pursuerId = 'nobody';
+    const to = s.merchant!.trip!.to;
+    expect(orderSail(w, s.id, to)).toBe(true);
+    expect(s.merchant!.trip!.bidden).toBeFalsy();
+    expect(orderSail(w, s.id, PORTS.find((p) => p !== to)!)).toBe(true);
+    expect(s.merchant!.trip!.bidden).toBe(true);
+  }, 60000);
 
   it('each closed day keeps every ship’s count, and the last days of the ships add up to the last days of them all', () => {
     const { w, ships } = fleet(3);
@@ -173,7 +196,38 @@ describe('the ship’s book: stretches of a strategy', () => {
     expect(s.own!.stretches.length).toBe(1);
     expect(s.own!.stretches[0].strategy).toBe('daring');
     expect(s.own!.stretches[0].dials.greed).toBe(0.88);
+    // the stretch that is set anew begins anew: from this hour, and from the count as it stands
+    advance(w, 1);
+    expect(s.merchant!.trip).toBeUndefined();
+    s.own!.tally.finds = 2; // (something befell the ship meanwhile, though no voyage ended)
+    setStrategy(w, s.id, 'provider');
+    expect(s.own!.stretches.length).toBe(1);
+    expect(s.own!.stretches[0]).toMatchObject({ strategy: 'provider', t: w.t });
+    expect(s.own!.stretches[0].t).toBeGreaterThan(s.bornT);
+    expect(s.own!.stretches[0].at.finds).toBe(2);
   });
+
+  it('a switch alone, or a dial moved by a hundredth, is a change of strategy like any other', () => {
+    const { w, ships } = fleet(1);
+    const s = ships[0];
+    days(w, 20);
+    expect(sailUntil(w, () => s.state === 'docked' && !s.merchant!.trip)).toBe(true);
+    expect(setRule(w, s.id, 'feedHungry', false)).toBe(true);
+    expect(s.own!.stretches.length).toBe(2);
+    expect(s.own!.stretches[1]).toMatchObject({ strategy: 'custom', rules: { feedHungry: false, waitStorm: true } });
+    expect(s.own!.stretches[0].rules.feedHungry).toBe(true);
+    const had = s.own!.tally.voyages;
+    expect(sailUntil(w, () => s.own!.tally.voyages > had && s.state === 'docked' && !s.merchant!.trip, 60)).toBe(true);
+    expect(setDial(w, s.id, 'honor', 0.61)).toBe(true);
+    expect(s.own!.stretches.length).toBe(3);
+    expect(s.own!.stretches[2].dials.honor).toBe(0.61);
+    expect(s.own!.stretches[1].dials.honor).toBe(0.6);
+    // setting it to what it already is changes nothing
+    expect(setDial(w, s.id, 'honor', 0.61)).toBe(true);
+    expect(s.own!.stretches.length).toBe(3);
+    expect(sameSetting(s.own!.stretches[2], settingOf(s))).toBe(true);
+    expect(sameSetting(s.own!.stretches[1], settingOf(s))).toBe(false);
+  }, 30000);
 
   it('a change made in harbour after voyages begins a new stretch at once, and the old one keeps what it did', () => {
     const { w, ships } = fleet(1);
@@ -212,7 +266,10 @@ describe('the ship’s book: stretches of a strategy', () => {
     expect(s.own!.stretches.length).toBe(1);
     expect(scoreOf(w, s).verdict).toBe('waiting');
     expect(sailUntil(w, () => !s.own!.turned)).toBe(true);
-    // the voyage that was under way has been counted — to the old stretch
+    // the voyage that was under way has been counted — to the old stretch; the new one begins at the quay, that hour
+    expect(s.state).toBe('docked');
+    expect(s.merchant!.trip).toBeUndefined();
+    expect(w.t - s.own!.stretches[s.own!.stretches.length - 1].t).toBeLessThan(0.2);
     expect(s.own!.stretches.length).toBe(2);
     expect(s.own!.tally.voyages).toBe(before + 1);
     expect(s.own!.stretches[1].at.voyages).toBe(before + 1);
@@ -316,28 +373,103 @@ describe('the ship’s book: what may be said of two stretches', () => {
     expect(judge(calm, { ...calm, profitADay: 100 / (1 - SCORE.apart) + 2 })).toBe('better');
     expect(judge(calm, { ...calm, profitADay: 100 * (1 - SCORE.apart) - 2 })).toBe('worse');
     expect(judge(calm, { ...calm, profitADay: 100 * (1 - SCORE.apart) + 2 })).toBe('same');
+    // voyages that tell nothing of their scatter (none at all) are not thereby beyond luck
+    const blind = { ...a, luckADay: 0 };
+    expect(judge(blind, { ...blind, profitADay: 900 })).toBe('same');
+    // a stretch that has only just begun has a rate all the same, and not a boundless one
+    const fresh = ratesOf(span(0, { voyages: 1, profit: 240, profit2: 57600 }));
+    expect(fresh.profitADay).toBeCloseTo(240 * 24, 6);
+    expect(fresh.perTenDays).toBeCloseTo(240, 6);
+    // the figures of the rule were measured (scripts/scorecheck.ts; the youth of a ship in simulation-notes.md):
+    // whoever changes one measures again, and then writes the new figure here
+    expect(SCORE).toEqual({ enough: 8, sure: 2, count: 0.5, apart: 0.3, young: 90, bidden: 0.25 });
+    expect(STRETCHES_KEPT).toBe(4);
   });
 
-  it('nothing is said of a stretch with too few voyages, on either side; and how many more it takes is told', () => {
+  it('nothing is said of a stretch with too few voyages, on either side; and only a wait that will end is promised', () => {
+    const { w, ships } = fleet(1);
+    const s = ships[0];
+    const o = s.own!;
+    s.bornT = w.t - 24 * 400; // (an old ship: its first months are long past)
+    const at = (voyages: number, each: number): ShipTally => tallyOf({ voyages, profit: voyages * each, profit2: voyages * each * each });
+    // twenty steady voyages under 'steady', then a change; three voyages since, each making six times as much
+    const first = { ...settingOf(s), t: w.t - 24 * 60, at: emptyShipTally() };
+    setStrategy(w, s.id, 'daring');
+    o.stretches = [first, { ...settingOf(s), t: w.t - 24 * 6, at: at(20, 200) }];
+    o.tally = { ...at(20, 200), voyages: 23, profit: 20 * 200 + 3 * 1200, profit2: 20 * 200 * 200 + 3 * 1200 * 1200 };
+    o.turned = 0;
+    expect(scoreOf(w, s)).toMatchObject({ verdict: 'early', need: SCORE.enough - 3 });
+    // one voyage short still
+    const n = SCORE.enough;
+    const grown = (k: number): ShipTally => ({ ...at(20, 200), voyages: 20 + k, profit: 20 * 200 + k * 1200, profit2: 20 * 200 * 200 + k * 1200 * 1200 });
+    o.stretches[1].t = w.t - 24 * 2 * n;
+    o.tally = grown(n - 1);
+    expect(scoreOf(w, s)).toMatchObject({ verdict: 'early', need: 1 });
+    // enough voyages now: a real difference
+    o.tally = grown(n);
+    expect(scoreOf(w, s)).toMatchObject({ verdict: 'better', need: 0 });
+    // …but if it was the stretch before that was short, nothing can be said however long this one grows — and no
+    // wait is promised, for that stretch is over and will never hold more
+    o.stretches[1].at = at(n - 1, 200);
+    o.tally = { ...at(n - 1, 200), voyages: n - 1 + 3, profit: (n - 1) * 200 + 3 * 1200, profit2: (n - 1) * 200 * 200 + 3 * 1200 * 1200 };
+    expect(scoreOf(w, s)).toMatchObject({ verdict: 'early', need: 0 });
+    o.tally = { ...at(n - 1, 200), voyages: n - 1 + 40, profit: (n - 1) * 200 + 40 * 1200, profit2: (n - 1) * 200 * 200 + 40 * 1200 * 1200 };
+    expect(scoreOf(w, s)).toMatchObject({ verdict: 'early', need: 0 });
+  });
+
+  it('a new ship’s first months are no measure: a change made then is never praised or blamed for the ship finding its feet', () => {
     const { w, ships } = fleet(1);
     const s = ships[0];
     const o = s.own!;
     const at = (voyages: number, each: number): ShipTally => tallyOf({ voyages, profit: voyages * each, profit2: voyages * each * each });
-    // twenty steady voyages under 'steady', then a change; three voyages since, each making three times as much
-    const first = { ...settingOf(s), t: w.t - 24 * 60, at: emptyShipTally() };
+    const n = SCORE.enough + 12;
+    const first = { ...settingOf(s), t: w.t - 24 * 100, at: emptyShipTally() };
     setStrategy(w, s.id, 'daring');
-    o.stretches = [first, { ...settingOf(s), t: w.t - 24 * 6, at: at(20, 200) }];
-    o.tally = { ...at(20, 200), voyages: 23, profit: 20 * 200 + 3 * 600, profit2: 20 * 200 * 200 + 3 * 600 * 600 };
-    o.turned = 0;
-    expect(scoreOf(w, s)).toMatchObject({ verdict: 'early', need: SCORE.enough - 3 });
-    // enough voyages now, at the same rate: a real difference
-    const n = SCORE.enough;
-    o.stretches[1].t = w.t - 24 * 2 * n;
+    o.stretches = [first, { ...settingOf(s), t: w.t - 24 * 2 * n, at: at(20, 200) }];
     o.tally = { ...at(20, 200), voyages: 20 + n, profit: 20 * 200 + n * 1200, profit2: 20 * 200 * 200 + n * 1200 * 1200 };
-    expect(scoreOf(w, s)).toMatchObject({ verdict: 'better', need: 0 });
-    // …but if it was the stretch before that was short, nothing can be said however long this one grows
-    o.stretches[1].at = at(3, 200);
-    expect(scoreOf(w, s)).toMatchObject({ verdict: 'early', need: 0 });
+    o.turned = 0;
+    // the stretch before began on the day the ship was launched
+    s.bornT = first.t;
+    expect(scoreOf(w, s).verdict).toBe('green');
+    // …or a day short of the age at which a ship has found its feet
+    s.bornT = first.t - 24 * (SCORE.young - 1);
+    expect(scoreOf(w, s).verdict).toBe('green');
+    // from that age on the two stretches are laid side by side
+    s.bornT = first.t - 24 * SCORE.young;
+    expect(scoreOf(w, s).verdict).toBe('better');
+    // (the same on a living sea: three young ships, a change that changes nothing a captain weighs, a hundred days —
+    //  whatever the card says on the way, it is never "better" or "worse")
+    const sea = fleet(3, 11);
+    days(sea.w, 20);
+    for (const x of sea.ships) setDial(sea.w, x.id, 'honor', sea.ships.indexOf(x) === 0 ? 0.61 : x.captain.traits.honor + 0.01);
+    const said = new Set<string>();
+    for (let d = 0; d < 90; d++) { days(sea.w, 1); for (const x of sea.ships) if (x.alive) said.add(scoreOf(sea.w, x).verdict); }
+    expect([...said].filter((v) => v === 'better' || v === 'worse')).toEqual([]);
+    expect(said.has('green')).toBe(true);
+  }, 60000);
+
+  it('voyages sailed on the player’s word say nothing of a strategy: with many of them, nothing is said', () => {
+    const { w, ships } = fleet(1);
+    const s = ships[0];
+    const o = s.own!;
+    s.bornT = w.t - 24 * 400;
+    const at = (voyages: number, each: number, bidden = 0): ShipTally => tallyOf({ voyages, profit: voyages * each, profit2: voyages * each * each, bidden });
+    const first = { ...settingOf(s), t: w.t - 24 * 80, at: emptyShipTally() };
+    setStrategy(w, s.id, 'daring');
+    const set = (bBefore: number, bNow: number) => {
+      o.stretches = [first, { ...settingOf(s), t: w.t - 24 * 40, at: at(20, 200, bBefore) }];
+      o.tally = { ...at(20, 200, bBefore + bNow), voyages: 40, profit: 20 * 200 + 20 * 1200, profit2: 20 * 200 * 200 + 20 * 1200 * 1200 };
+      o.turned = 0;
+    };
+    set(0, 0);
+    expect(scoreOf(w, s).verdict).toBe('better');
+    // a quarter of the voyages at the most
+    set(0, Math.floor(20 * SCORE.bidden));
+    expect(scoreOf(w, s).verdict).toBe('better');
+    set(0, Math.floor(20 * SCORE.bidden) + 1);
+    expect(scoreOf(w, s).verdict).toBe('steered');
+    set(Math.floor(20 * SCORE.bidden) + 1, 0);
+    expect(scoreOf(w, s).verdict).toBe('steered');
   });
 
   it('ships that never changed anything of weight are seldom told that their strategy got better or worse', () => {
@@ -427,7 +559,9 @@ describe('the ship’s book: telling', () => {
         expect(txt, lang).not.toMatch(raw);
         expect(html).toContain('class="bk sb"');
         expect(txt).toContain(String(s.own!.tally.voyages));
-        expect(txt).toContain(lang === 'ko' ? '물에 오른 지 15일째' : 'Day 15 afloat');
+        // (launched on the third day, fourteen days ago: its fifteenth day afloat — and its fifteenth under this strategy)
+        expect(txt).toContain(lang === 'ko' ? '띄운 지 15일째' : 'Day 15 afloat');
+        expect(txt).toContain(lang === 'ko' ? '으로 15일째' : 'Day 15 under the present strategy');
         // nothing has been changed: nothing is compared, and the card says what it is waiting for
         expect(html).not.toContain('sb-score');
         expect(txt).toContain(read((lang === 'ko' ? ko : en)['sb.score.alone']));
@@ -435,11 +569,34 @@ describe('the ship’s book: telling', () => {
         expect(txt).not.toContain(String(s.capacity));
       }
     }
-    // a ship the purse had to help says so, in red
-    ships[0].own!.tally.bail = 320;
+    // "paid into the purse" is the very figure the fleet's list gives under the same words
     say(w, 'ko');
+    for (const s of ships) {
+      expect(read(ownBookHtml(w, s))).toContain(read(`지갑에 보탠 돈 ${Math.round(s.own!.paid).toLocaleString('en-US')}금`));
+      expect(read(keeperHtml(w))).toContain(`지갑에 보탠 돈 ${Math.round(s.own!.paid).toLocaleString('en-US')}금`);
+    }
+    // a ship the purse had to help says so, in red — and what it has paid back of that is said beside it, not added to what it paid in
+    ships[0].own!.tally.bail = 320;
     expect(ownBookHtml(w, ships[0])).toContain('지갑이 메워 준 빚 <b class="neg">320금</b>');
+    expect(read(ownBookHtml(w, ships[0]))).not.toContain('갚음');
+    ships[0].own!.tally.repaid = 120;
+    expect(read(ownBookHtml(w, ships[0]))).toContain('320금 (그중 120금은 갚음)');
+    expect(read(ownBookHtml(w, ships[0]))).toContain(`지갑에 보탠 돈 ${Math.round(ships[0].own!.tally.earned).toLocaleString('en-US')}금`);
     expect(ownBookHtml(w, ships[1])).not.toContain('메워 준 빚');
+    // the ship's last days: its voyages, and what it was to the purse on balance (what it paid in less what it was lent)
+    const page = w.player.book.days[w.player.book.days.length - 1];
+    const s1 = ships[1];
+    const week = shipLastDays(w, s1, 7)!;
+    expect(read(ownBookHtml(w, s1))).toContain(`지갑에 +${Math.round(toPurse(week.tally)).toLocaleString('en-US')}금`);
+    page.byShip![s1.id].bail += 9000;
+    expect(read(ownBookHtml(w, s1))).toContain(`지갑에 −${Math.round(9000 - toPurse(week.tally)).toLocaleString('en-US')}금`);
+    // a count that lost money on balance says so once, and not "n of them at a loss" on top
+    const lossy = tallyOf({ voyages: 3, losing: 2, profit: -400, profit2: 200000 });
+    s1.own!.tally = lossy;
+    expect(read(ownBookHtml(w, s1))).toContain('항해 3번 · 손해 400금');
+    expect(read(ownBookHtml(w, s1))).not.toContain('그중 2번은 손해');
+    s1.own!.tally = { ...lossy, profit: 400 };
+    expect(read(ownBookHtml(w, s1))).toContain('항해 3번 · 이익 400금 (그중 2번은 손해)');
   }, 30000);
 
   it('after a change the two stretches stand side by side, with what was changed and no more said than the rule allows', () => {
@@ -447,6 +604,7 @@ describe('the ship’s book: telling', () => {
     const s = ships[0];
     const o = s.own!;
     days(w, 3);
+    s.bornT = w.t - 24 * 400; // (an old ship)
     const at = (voyages: number, each: number, more: Partial<ShipTally> = {}): ShipTally => tallyOf({ voyages, profit: voyages * each, profit2: voyages * each * each, ...more });
     const first = { ...o.stretches[0] };
     setDial(w, s.id, 'greed', 0.8);
@@ -459,7 +617,7 @@ describe('the ship’s book: telling', () => {
     };
     const mid = at(20, 200, { raids: 2, losing: 3, earned: 480 });
     // early
-    set({ ...mid, voyages: 23, profit: 4000 + 1800, profit2: 800000 + 3 * 360000, earned: 700 }, 6, mid);
+    set({ ...mid, voyages: 23, profit: 4000 + 1800, profit2: 800000 + 3 * 360000, earned: 700, losing: 4, raids: 7 }, 5.4, mid);
     for (const lang of ['ko', 'en'] as const) {
       say(w, lang);
       const html = scoreHtml(w, s);
@@ -474,8 +632,19 @@ describe('the ship’s book: telling', () => {
       expect(txt).toContain((lang === 'ko' ? ko : en)['own.strat.steady']);
       expect(txt).toContain((lang === 'ko' ? ko : en)['own.strat.custom']);
       expect(txt).toContain(lang === 'ko' ? '바꾸기 전 · 34일 동안' : 'before · 34 d');
+      // (five days and a part of the sixth: the sixth day under the new setting)
       expect(txt).toContain(lang === 'ko' ? '지금 · 6일째' : 'now · day 6');
       expect(txt).toContain(lang === 'ko' ? `${SCORE.enough - 3}번을 더` : `after ${SCORE.enough - 3} more`);
+      // each row: the stretch before on the left, the one now on the right
+      const row = (key: string) => `${read((lang === 'ko' ? ko : en)[key])} `;
+      const unit = lang === 'ko' ? '번' : '';
+      const g = lang === 'ko' ? '금' : '';
+      expect(txt).toContain(`${row('sb.row.voyages')}20${unit} 3${unit}`);
+      expect(txt).toContain(`${row('sb.row.day')}118${g} 333${g}`); // 4,000 in 34 days · 1,800 in 5.4
+      expect(txt).toContain(`${row('sb.row.voyage')}200${g} 600${g}`);
+      expect(txt).toContain(`${row('sb.row.losing')}3${unit} 1${unit}`);
+      expect(txt).toContain(`${row('sb.row.purse')}+14${g} +41${g}`); // 480 in 34 days · 220 in 5.4
+      expect(txt).toContain(`${row('sb.row.raids')}2${unit} 5${unit}`);
       expect(txt).not.toContain(read((lang === 'ko' ? ko : en)['sb.say.better']));
     }
     // enough voyages and a gap beyond luck: said, in so many words
@@ -499,6 +668,25 @@ describe('the ship’s book: telling', () => {
     expect(scoreHtml(w, s)).not.toContain(ko['sb.row.bidden']);
     set({ ...mid, voyages: 20 + n, profit: 4000 + n * 1200, profit2: 800000 + n * 1440000, bidden: 4 }, 2 * n, mid);
     expect(read(scoreHtml(w, s))).toContain(`${ko['sb.row.bidden']} 0번 4번`);
+    expect(scoreHtml(w, s)).toContain('sb-steered');
+    expect(read(scoreHtml(w, s))).toContain(ko['sb.say.steered']);
+    // a stretch before that was too short: no wait is promised, in either language
+    set({ ...at(3, 200), voyages: 5, profit: 600 + 2400, profit2: 120000 + 2 * 1440000 }, 4, at(3, 200));
+    expect(read(scoreHtml(w, s))).toContain('바꾸기 전에 마친 항해가 3번뿐이라');
+    expect(read(scoreHtml(w, s))).not.toContain('더 마치면');
+    say(w, 'en');
+    expect(read(scoreHtml(w, s))).toContain(`Voyages ended before the change: 3. That is too few`);
+    expect(read(scoreHtml(w, s))).not.toContain('compared after');
+    // one voyage is not "1 voyages"
+    for (const k of Object.keys(en).filter((k) => k.startsWith('sb.'))) expect(en[k].replace(/\{n\} voyages · /, ''), k).not.toMatch(/\{(n|voyages|need)\} voyages?\b/);
+    // the ship's youth
+    say(w, 'ko');
+    set({ ...mid, voyages: 20 + n, profit: 4000 + n * 1200, profit2: 800000 + n * 1440000 }, 2 * n, mid);
+    s.bornT = o.stretches[0].t;
+    expect(scoreHtml(w, s)).toContain('sb-green');
+    expect(read(scoreHtml(w, s))).toContain(`처음 ${SCORE.young}일쯤`);
+    expect(read(scoreHtml(w, s))).not.toContain(ko['sb.say.better']);
+    s.bornT = w.t - 24 * 400;
     // and while a change waits for a voyage to end, the card says so and compares nothing yet
     o.turned = w.t;
     expect(scoreHtml(w, s)).not.toContain('sb-score');
@@ -518,6 +706,9 @@ describe('the ship’s book: telling', () => {
         const line = read(shipWeekLine(w, s));
         const week = shipLastDays(w, s, 7)!;
         expect(line).toContain(lang === 'ko' ? '지난 7일' : 'Last 7 days');
+        // its voyages' profit and what it was to the purse on balance: the figures of its own seven days
+        if (week.tally.voyages > 0) expect(line).toContain(Math.round(Math.abs(week.tally.profit)).toLocaleString('en-US'));
+        expect(line).toContain(`+${Math.round(toPurse(week.tally)).toLocaleString('en-US')}`);
         if (week.tally.voyages > 0) expect(line).toContain(lang === 'ko' ? `항해 ${week.tally.voyages}번` : week.tally.voyages === 1 ? '1 voyage ·' : `${week.tally.voyages} voyages`);
         // each ship is still named once on the page
         expect(html.split(`<a class="ent ent-ship mine" data-sel="ship:${s.id}">`).length - 1).toBe(1);

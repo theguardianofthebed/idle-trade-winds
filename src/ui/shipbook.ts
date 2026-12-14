@@ -13,8 +13,10 @@ import { L, esc, fmt, t } from './i18n';
 /** gold as it is printed (a true minus sign for a loss) */
 const gold = (x: number) => (Math.round(x) < 0 ? '−' : '') + fmt(Math.abs(Math.round(x)));
 const signed = (x: number) => (Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : '') + fmt(Math.abs(Math.round(x)));
-/** whole days of a span, as a player counts them (a stretch begun this morning is in its first day) */
-const wholeDays = (days: number) => Math.max(1, Math.round(days));
+/** how long a stretch that is over lasted, in whole days (at least one) */
+const daysLong = (days: number) => Math.max(1, Math.round(days));
+/** which day of a stretch still running this is, as a player counts them (one begun this morning is in its first day) */
+const dayOf = (days: number) => Math.floor(days + 1e-6) + 1;
 
 /** what befell the ship: the same words as the fleet's daybook uses, for one ship's count */
 const befell = (tl: ShipTally) => befellParts({ ...tl, back: 0, gifts: 0, hulls: 0, launched: 0, lost: 0 } as FleetTally);
@@ -29,9 +31,9 @@ function voyagesLine(tl: ShipTally): string {
 
 /** what the ship has been to the purse: what it paid in, and what the purse had to lend it */
 function purseLine(tl: ShipTally): string {
-  const paid = tl.earned + tl.repaid;
-  let s = paid >= 0.5 ? t('sb.purse.in', { gold: gold(paid) }) : t('sb.purse.none');
-  if (tl.bail >= 0.5) s += ' · ' + t('sb.purse.bail', { gold: gold(tl.bail) });
+  // (the same figure as the fleet's list gives under the same words: what the ship has paid in — fleet.ts, `own.paid`)
+  let s = tl.earned >= 0.5 ? t('sb.purse.in', { gold: gold(tl.earned) }) : t('sb.purse.none');
+  if (tl.bail >= 0.5) s += ' · ' + t('sb.purse.bail', { gold: gold(tl.bail) }) + (tl.repaid >= 0.5 ? ' ' + t('sb.purse.repaid', { gold: gold(tl.repaid) }) : '');
   return s;
 }
 
@@ -49,9 +51,9 @@ export function changedParts(a: Setting, b: Setting): string[] {
 /** the two stretches side by side: one row for each figure that can be laid beside its like */
 function scoreTable(before: StretchSpan, now: StretchSpan): string {
   const a = ratesOf(before), b = ratesOf(now);
-  const head = (sp: StretchSpan, key: string) => `<th><b>${esc(t('own.strat.' + sp.strategy))}</b><small>${t(key, { n: wholeDays(sp.days) })}</small></th>`;
+  const head = (sp: StretchSpan, key: string, n: number) => `<th><b>${esc(t('own.strat.' + sp.strategy))}</b><small>${t(key, { n })}</small></th>`;
   const row = (label: string, f: (r: Rates) => string, tip = '') => `<tr${tip ? ` title="${esc(tip)}"` : ''}><td>${label}</td><td>${f(a)}</td><td>${f(b)}</td></tr>`;
-  let out = `<table class="sb-score"><thead><tr><th></th>${head(before, 'sb.col.before')}${head(now, 'sb.col.now')}</tr></thead><tbody>`;
+  let out = `<table class="sb-score"><thead><tr><th></th>${head(before, 'sb.col.before', daysLong(before.days))}${head(now, 'sb.col.now', dayOf(now.days))}</tr></thead><tbody>`;
   out += row(t('sb.row.voyages'), (r) => t('sb.times', { n: r.voyages }));
   out += row(t('sb.row.day'), (r) => `<b>${t('sb.gold', { gold: gold(r.profitADay) })}</b>`, t('sb.row.day.tip'));
   out += row(t('sb.row.voyage'), (r) => (r.perVoyage == null ? '—' : t('sb.gold', { gold: gold(r.perVoyage) })));
@@ -73,7 +75,7 @@ export function scoreHtml(w: World, s: Ship): string {
   }
   if (!before) {
     const r = ratesOf(now);
-    out += `<p class="bk-sub">${t('sb.score.one', { strategy: `<b>${esc(t('own.strat.' + now.strategy))}</b>`, n: wholeDays(now.days), voyages: r.voyages, gold: gold(r.profitADay) })}</p>`;
+    out += `<p class="bk-sub">${t('sb.score.one', { strategy: `<b>${esc(t('own.strat.' + now.strategy))}</b>`, n: dayOf(now.days), voyages: r.voyages, gold: gold(r.profitADay) })}</p>`;
     return out + `<p class="hint">${t('sb.score.alone')}</p>`;
   }
   const changed = changedParts(before, now);
@@ -82,7 +84,7 @@ export function scoreHtml(w: World, s: Ship): string {
   const say =
     verdict === 'early'
       ? need > 0 ? t('sb.say.early', { n: now.tally.voyages, need }) : t('sb.say.early.before', { n: before.tally.voyages, enough: SCORE.enough })
-      : t('sb.say.' + verdict);
+      : t('sb.say.' + verdict, { days: SCORE.young });
   out += `<p class="note sb-say sb-${verdict}">${say}</p>`;
   return out + `<p class="hint">${t('sb.score.hint')}</p>`;
 }
@@ -99,7 +101,7 @@ export function ownBookHtml(w: World, s: Ship): string {
   out += `<p class="bk-line">${ICON.coin}<span>${purseLine(tl)}</span></p>`;
   out += `<p class="bk-line">${ICON.ship}<span>${voyagesLine(tl)}</span></p>`;
   const parts = befell(tl);
-  out += `<p class="bk-sub"><span>${t('book.befell')}</span> ${parts.length ? parts.join(' · ') : t('book.quiet')}</p>`;
+  out += `<p class="bk-sub"><span>${t('sb.befell')}</span> ${parts.length ? parts.join(' · ') : t('book.quiet')}</p>`;
   const week = shipLastDays(w, s, BOOK_WEEK);
   if (week && week.days > 0) {
     out += `<p class="bk-sub sb-week"><span>${t(week.days > 1 ? 'sb.week' : 'sb.week.one', { n: week.days })}</span> ${voyagesLine(week.tally)} · ${t('sb.week.purse', { gold: signed(toPurse(week.tally)) })}</p>`;

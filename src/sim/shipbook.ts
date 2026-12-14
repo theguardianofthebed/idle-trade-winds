@@ -71,7 +71,7 @@ function beginStretch(w: World, s: Ship) {
   const now = settingOf(s);
   const cur = current(s);
   o.turned = 0;
-  if (sameSetting(cur, now)) { cur.strategy = now.strategy; return; }
+  if (sameSetting(cur, now)) return;
   if (o.tally.voyages === cur.at.voyages) {
     // (no voyage was ended under the setting that is now given up: there is nothing of it to lay beside anything.
     //  The stretch is simply set anew — and if that brings back the setting of the stretch before, the ship has
@@ -95,21 +95,15 @@ export function strategyTurned(w: World, s: Ship) {
   if (!o?.stretches?.length) return;
   if (s.merchant?.trip) {
     o.turned = sameSetting(current(s), settingOf(s)) ? 0 : w.t;
-    if (!o.turned) current(s).strategy = o.strategy;
     return;
   }
   beginStretch(w, s);
 }
 
-/** a voyage of this ship has been reckoned to the end (merchants.ts): a change of strategy made meanwhile counts from here */
+/** a voyage of this ship has been reckoned to the end (merchants.ts — the one place where a voyage ends): a change
+ *  of strategy made meanwhile counts from here */
 export function voyageOver(w: World, s: Ship) {
   if (s.own?.turned && s.own.stretches?.length) beginStretch(w, s);
-}
-
-/** the day is over: a change of strategy that was waiting for a voyage that is no longer under way (the ship was
- *  turned back, or lost its cargo to the sea) need wait no longer. Called for every ship of the player's. */
-export function settleStretch(w: World, s: Ship) {
-  if (s.own?.turned && !s.merchant?.trip && s.own.stretches?.length) beginStretch(w, s);
 }
 
 export interface StretchSpan extends Setting {
@@ -188,9 +182,11 @@ export function ratesOf(span: { days: number; tally: ShipTally }): Rates {
  * the luck of the sea would make it: each stretch's profit a day has a scatter that the voyages themselves tell
  * (`luckADay`, from `scatterOf`), and only a gap of more than `sure` times the two scatters taken together — and
  * of at least `apart` of the larger figure — is called better or worse. Anything less is "no telling".
- * scorecheck measures how often that rule cries wolf (two stretches under one setting told apart): about one pair
- * in twenty for stretches of a dozen voyages, up to one in seven for the longest. It is as wary as it is because
- * the strategies of this sea lie close together: most real differences are smaller than its luck. And nothing at all is said of a stretch with fewer than `enough` voyages.
+ * scorecheck measures how often that rule cries wolf (two stretches under one setting told apart): over 600 days
+ * on four seas, 2–9% of the pairs for stretches of 8 to 30 voyages and up to 14% for stretches of 60 (few pairs;
+ * shorter runs on fewer seas have shown up to one pair in six). It is as wary as it is because the strategies of
+ * this sea lie close together: most real differences are smaller than its luck, and the card will mostly say
+ * "no telling". What it does say is only this much: luck alone seldom makes a gap of this size.
  */
 export const SCORE = {
   /** voyages a stretch must hold before it is laid beside another */
@@ -204,6 +200,14 @@ export const SCORE = {
    *  one stretch and the next (towns grow, pirates come and go): over long stretches the scatter of the voyages
    *  shrinks, and what is left of a small gap is as likely the sea's doing as the strategy's. */
   apart: 0.3,
+  /** a ship's first days are no measure of a strategy: a new ship begins with little coin and no roads it knows,
+   *  and makes half again as much in a day by its fourth month as in its first (profit a day, eight seas: about
+   *  110 in the first month, 180 in the fourth). A stretch begun before the ship was this many days old is never
+   *  called better or worse than: the change would be praised for what was only the ship finding its feet. */
+  young: 90,
+  /** …nor is a stretch judged in which more than this share of the voyages were to harbours the player named:
+   *  those are the player's doing, not the strategy's */
+  bidden: 0.25,
 };
 
 export type Verdict =
@@ -213,6 +217,10 @@ export type Verdict =
   | 'waiting'
   /** one of the two stretches is too short to say anything */
   | 'early'
+  /** the stretch before was the ship's own beginning: no measure of anything */
+  | 'green'
+  /** too many of the voyages were sailed on the player's word */
+  | 'steered'
   | 'better' | 'worse'
   /** the gap is no larger than luck makes it */
   | 'same';
@@ -227,7 +235,8 @@ export function judge(a: Rates, b: Rates): 'better' | 'worse' | 'same' {
 }
 
 /** the stretch now and the one before it, and what may honestly be said of the two.
- *  `need`: voyages the current stretch still lacks before anything is said (verdict 'early'). */
+ *  `need`: voyages the current stretch still lacks before anything is said (verdict 'early'; 0 when it is the
+ *  stretch before that is too short — that one will never grow, and nothing is promised). */
 export function scoreOf(w: World, s: Ship): { now: StretchSpan | null; before: StretchSpan | null; verdict: Verdict; need: number } {
   const spans = stretchSpans(w, s);
   const now = spans[spans.length - 1] ?? null;
@@ -236,7 +245,10 @@ export function scoreOf(w: World, s: Ship): { now: StretchSpan | null; before: S
   if (s.own?.turned) return { now, before, verdict: 'waiting', need: 0 };
   if (!now || !before) return { now, before, verdict: 'alone', need: 0 };
   const a = ratesOf(before), b = ratesOf(now);
-  if (a.voyages < SCORE.enough || b.voyages < SCORE.enough) return { now, before, verdict: 'early', need: Math.max(0, SCORE.enough - b.voyages) };
+  if (a.voyages < SCORE.enough) return { now, before, verdict: 'early', need: 0 };
+  if (b.voyages < SCORE.enough) return { now, before, verdict: 'early', need: SCORE.enough - b.voyages };
+  if (before.from < s.bornT + SCORE.young * 24) return { now, before, verdict: 'green', need: 0 };
+  if ([a, b].some((r) => r.voyages - r.chosen > SCORE.bidden * r.voyages)) return { now, before, verdict: 'steered', need: 0 };
   return { now, before, verdict: judge(a, b), need: 0 };
 }
 

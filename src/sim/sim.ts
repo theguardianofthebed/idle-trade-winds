@@ -5,7 +5,6 @@ import { TICK, dayOf, emit } from './chronicle';
 import { FAVOR_DAILY, turnsAside } from './boon';
 import { sinkShip } from './combat';
 import { closeDaybook, note } from './daybook';
-import { settleStretch } from './shipbook';
 import { dailyCrews } from './crew';
 import { dailyPatronage } from './fleet';
 import { FACTIONS, GOOD_IDS, PORTS, WATERS, openPorts, waterAt } from './data';
@@ -134,8 +133,6 @@ function endOfDay(w: World) {
   st.days.push(today);
   if (st.days.length > 90) st.days.shift();
   st.today = emptyDay(day + 1);
-  // (a change of strategy that waited for a voyage no longer under way need wait no longer: shipbook.ts)
-  for (const s of w.ships) if (s.alive && s.own) settleStretch(w, s);
   closeDaybook(w, day);
 
   w.player.favor = Math.min(w.player.favorMax, w.player.favor + FAVOR_DAILY);
