@@ -38,13 +38,13 @@
 ```
 src/sim/      시뮬레이션. 화면과 무관한 순수 로직. 상태는 전부 평범한 JSON(World).
 src/render/   Three.js 3D 화면. World 를 읽기만 한다.
-src/ui/       DOM 인터페이스(인스펙터, 연감, 연대기, HUD). 글귀는 lang/ko.ts, lang/en.ts. daybook.ts = 내 배들이 한 일 들려주기, nextup.ts = "지금 할 만한 일".
+src/ui/       DOM 인터페이스(인스펙터, 연감, 연대기, HUD). 글귀는 lang/ko.ts, lang/en.ts. daybook.ts = 내 배들이 한 일 들려주기, shipbook.ts = 배마다의 일지와 전략 성적표, nextup.ts = "지금 할 만한 일".
 src/ui/audio/ 음악과 효과음(전부 코드로 합성). score.ts = 악보, music.ts = 연주, sfx.ts = 효과음, index.ts = 믹서.
 src/main.ts   세계 만들기/불러오기, 게임 루프.
 src/saves.ts  저장 칸 3개(본문은 IndexedDB, 목록과 '닫힐 때 쓰는 사본'은 localStorage). 저장소를 주입받아 테스트 가능.
 src/version.ts 지금 켠 것이 어느 빌드인지(버전 · 정식/테스트 · 만든 날). 메뉴와 첫 화면이 보여 줌(src/ui/newer.ts 의 versionLine).
 electron/     데스크톱 창(main.cjs — dist/ 를 띄우기만 함)과 옛 실행 파일 치우기(old-versions.cjs).
-scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서, longrun.ts = 장기 실행, fleetcheck.ts = 플레이어 배가 균형을 흔드는지, dialcheck.ts = 전략 다이얼·규칙이 실제로 무엇을 바꾸는지, yardcheck.ts = 조선소의 배 설계 넷 중 하나만 유리하지 않은지, pacecheck.ts = 몇째 날에 몇 척이 되는지, cargocheck.ts = 짐이 선장의 기대만큼 버는지·외딴 항구가 먹고사는지, sponsorcheck.ts = 후원이 낸 만큼 돌아오는지·바다를 흔드는지, booncheck.ts = 축복 두 가지(시세 알려 주기·축복)가 선단에 무엇을 주는지, flagcheck.ts = 상단의 깃발이 내 배에 무엇을 주고 얼마를 가져가는지·바다를 흔드는지, latecheck.ts = 후반의 바다: 소요가 얼마나 잦은지·상단들이 서로 어떤 사이인지, grant.ts = 점검·테스트에서 배 값을 대 주고 띄우는 도우미).
+scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서, longrun.ts = 장기 실행, fleetcheck.ts = 플레이어 배가 균형을 흔드는지, dialcheck.ts = 전략 다이얼·규칙이 실제로 무엇을 바꾸는지, yardcheck.ts = 조선소의 배 설계 넷 중 하나만 유리하지 않은지, pacecheck.ts = 몇째 날에 몇 척이 되는지, cargocheck.ts = 짐이 선장의 기대만큼 버는지·외딴 항구가 먹고사는지, sponsorcheck.ts = 후원이 낸 만큼 돌아오는지·바다를 흔드는지, booncheck.ts = 축복 두 가지(시세 알려 주기·축복)가 선단에 무엇을 주는지, flagcheck.ts = 상단의 깃발이 내 배에 무엇을 주고 얼마를 가져가는지·바다를 흔드는지, latecheck.ts = 후반의 바다: 소요가 얼마나 잦은지·상단들이 서로 어떤 사이인지, scorecheck.ts = 전략 성적표가 우연한 차이를 "나아졌다/나빠졌다"고 하지 않는지, grant.ts = 점검·테스트에서 배 값을 대 주고 띄우는 도우미).
 tests/        vitest 테스트.
 docs/         기획 원문과 설계 문서.
 docs/agent/   밤샘 개발 세션 안내(NIGHTLY.md)와 예약 작업에 붙일 글(nightly-prompt.md).
@@ -64,6 +64,11 @@ docs/reports/ 밤샘 보고(날짜별). docs/claude-project/ 는 소유자의 Cl
 - **축복이 무엇을 하는지는 `src/sim/boon.ts` 한 곳에서만 정한다.** 축복(`blessedUntil`)은 갑작스러운 불운(폭풍의 타격·탈주·반란)만 비껴가게 하고, 장사·해적·속력·수리에는 닿지 않는다(소유자 지시). 다른 sim 파일에서 `blessedUntil` 을 읽지 마세요(테스트가 검사). 새 "갑작스러운 불운"을 만들면 일어나기로 정해진 뒤에 `turnsAside` 를 부르세요(축복 없는 세계의 주사위가 달라지지 않게).
 - **깃발이 무엇을 하는지는 `src/sim/flag.ts` 한 곳에서만 정한다.** 내 배는 상단의 깃발 아래서도 내 배다(`factionId` 는 그대로 `keeper`, 지갑·후원도 그대로). 깃발은 세상이 내 배를 누구의 배로 보는가(`knownAs`)와 항구세·본거지 대접·상단의 몫만 바꾼다. 다른 sim 파일에서 `player.flag` 를 읽지 마세요(테스트가 검사). 지킬 약속 둘: 상단의 깃발이 없는 세계는 주사위 하나까지 예전과 같고, 내 배가 한 일은 상단의 평판·관계를 움직이지 않는다(상단이 얻는 것은 몫뿐).
 - **내 배들이 한 일은 `src/sim/daybook.ts` 가 센다**(2026-12-12). 지갑에 들어오고 나간 돈, 항해, 습격·폭풍·잃은 배를 늘기만 하는 숫자로 세고 날마다 한 쪽을 닫습니다. 새벽 장부의 "어제 내 배들", 선단 창의 "지난 며칠", 돌아온 유저에게 뜨는 "그동안 있었던 일"이 이것을 읽습니다(`src/ui/daybook.ts`). **지갑(`factions.keeper.treasury`)을 움직이는 규칙이나 내 배에 닥치는 일을 새로 만들면 `note(w, s, …)` 를 함께 부르세요**(지갑의 장부가 맞는지 테스트가 검사). 일지는 세기만 합니다: 주사위를 던지거나 세계를 바꾸지 마세요.
+- **배마다의 일지는 `src/sim/shipbook.ts` 가 맡는다**(2026-12-15). 내 배는 저마다 제 숫자(`own.tally`)를 세고, 전략이 바뀔 때마다 그때의 숫자를 적어 둡니다(`own.stretches` — "이 전략으로 바꾼 뒤"와 "그 전"을 견주는 **전략 성적표**의 바탕). 지킬 것 넷:
+  - **따로 적지 않는다.** 배의 숫자는 일지의 `note()` · `noteVoyage()` 가 함께 적습니다. 내 배에 닥치는 일을 새로 세려면 `FleetTally` 와 `ShipTally` 양쪽에 칸을 두고 `note(w, s, …)` 를 부르면 됩니다(배들의 숫자를 더하면 일지와 같은지 테스트가 검사).
+  - **세기만 한다, 그리고 아무 규칙도 읽지 않는다.** `src/sim` 의 다른 파일에서 `own.tally` · `stretches` · `turned` · `byShip` 을 읽지 마세요(테스트가 검사). 선장이 제 성적을 보고 판단을 바꾸는 규칙을 만들고 싶다면 그것은 새 규칙이니 따로 설계하고 장기 점검을 하세요.
+  - **전략을 바꾸는 길을 새로 만들면 `strategyTurned(w, s)` 를 부른다**(지금은 `setStrategy` · `setDial` · `setRule`). 가는 중인 항해는 그 길을 고른 옛 전략의 것으로 세고, 새 구간은 그 항해가 끝날 때 시작합니다.
+  - **성적표는 운보다 큰 차이만 말한다**(`judge` · `SCORE`). 같은 전략으로 다닌 배도 구간마다 하루 이익이 30~50%씩 다릅니다. "나아졌다/나빠졌다"의 문턱을 손대면 `npx tsx scripts/scorecheck.ts 600 5 7 11 13` 으로 **바꾸지 않은 전략을 "달라졌다"고 하는 비율**이 열에 하나를 넘지 않는지 보세요. 화면에 새 비교 문장을 더할 때도 같습니다(크기만 보고 "더 법니다"라고 쓰지 말 것).
 - **"지금 할 만한 일"은 `src/ui/nextup.ts` 한 곳에서 고른다**(2026-12-14). 돌아온 유저에게 "그래서 지금 무엇을 하면 좋은지"를 한 줄씩 말해 주는 목록입니다("그동안 있었던 일" 카드 · 선단 창 · 왼쪽 "나의 배" 옆 숫자). 지킬 것 넷:
   - **세계를 읽기만 한다.** 주사위를 던지거나 무엇을 바꾸지 않습니다(테스트가 저장 글자 하나까지 비교).
   - **줄은 참이어야 한다.** "할 수 있습니다"라고 말하면 누른 곳에서 정말 할 수 있어야 하고, 날 수·값은 시뮬레이션의 규칙에서 가져옵니다(빚은 `crew.ts` 의 `bailNeed`·`OWN_OVERDRAFT`, 폭풍은 `sailing.ts` 의 `STORM_HARM`, 후원은 `daysToFade`·`canSponsor`, 은총은 `canDeed`). 새 줄을 더하면 그 줄을 규칙에 맞대는 테스트를 `tests/nextup.test.ts` 에 더하세요(숫자를 따로 베껴 두지 말 것 — 검토에서 "지갑이 메워 줍니다"가 거짓인 경우가 나왔습니다).
@@ -101,6 +106,7 @@ npx tsx scripts/sponsorcheck.ts 300 5 7 11 # 후원(항구 금고에 내는 선�
 npx tsx scripts/booncheck.ts 300 5 7 11  # 은총을 쓰는 버릇(시세 알려 주기 / 축복 / 둘 다 / 안 씀)마다 선단의 벌이와 비껴간 불운. `butterfly` 줄(주사위만 한 번 더 던진 같은 선단)이 우연의 크기. 축복의 숫자(src/sim/boon.ts 의 BOON)를 손댔다면 꼭 돌리기
 npx tsx scripts/flagcheck.ts 300 5 7 11 13 # 깃발(없음 / 상단 넷)마다 지갑에 쌓이는 돈, 상단이 가져간 몫, 깃발 덕에 아낀 돈, 바다의 비교. 앞에 SHIPS=1,4 로 선단 크기, HOUSES=compact 로 상단을 고름. 깃발의 숫자(src/sim/flag.ts 의 FLAG)를 손댔다면 꼭 돌리기
 npx tsx scripts/latecheck.ts 1500 5 7 11 rel # 후반의 바다: 250일 구간마다 소요(몇 번·어디서·무엇이 모자라서), 곳간이 얇았던 날, 상단 여섯 쌍의 사이와 그것을 움직인 일(rel), 불화·화해·동맹. 인구 성장(GROWTH)·굶주림(HUNGER)·상단 관계(REGARD)를 손댔다면 꼭 돌리기
+npx tsx scripts/scorecheck.ts 600 5 7 11 13 # 전략 성적표: 같은 전략의 이어진 두 구간이 운으로 얼마나 다른지, 성적표가 그것을 "나아졌다/나빠졌다"고 하는 비율(열에 하나 아래여야 함). 9분쯤 걸림. src/sim/shipbook.ts 의 SCORE 를 손댔다면 꼭 돌리기
 npx tsx scripts/cargocheck.ts 250 5 7 11 # 짐 크기별 (실제 이익 ÷ 기대 이익), 짐 싣고 다닌 시간, 값이 상한에 붙은 칸, 굶는 항구. 선장의 짐 계산이나 가격 곡선을 손댔다면 꼭 돌리기
 npm run dist         # 설치 파일 만들기(release/ 폴더)
 ```
