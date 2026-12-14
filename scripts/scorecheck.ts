@@ -62,16 +62,24 @@ function noise(name: string, tune: (w: World, s: Ship, i: number) => void) {
   }
 }
 
-/** what the card itself says some days after a change (or after a change to the very same kind of setting) */
+/**
+ * What the card itself says some days after a change (or after a change that changes nothing). The ships sail as
+ * 'provider' until they have found their feet (the card compares nothing with a ship's first days: SCORE.young);
+ * then the setting `before` is given them, and half-way through the run the setting `after`.
+ */
+const GROWN = SCORE.young + 5;
 function verdicts(name: string, before: (w: World, s: Ship) => void, after: (w: World, s: Ship) => void) {
   const said: Record<string, number> = {};
+  const half = Math.max(GROWN + 60, Math.round(days / 2));
   for (const seed of seeds) {
     const w = createWorld(seed);
     advance(w, 24 * 5);
-    const mine = HOMES.map((home) => { const s = grantShip(w, home, 'steady')!; before(w, s); return s; });
-    advance(w, 24 * (days / 2 - 5));
+    const mine = HOMES.map((home) => grantShip(w, home, 'provider')!);
+    advance(w, 24 * GROWN);
+    for (const s of mine) if (s.alive) { setStrategy(w, s.id, 'steady'); before(w, s); }
+    advance(w, 24 * (half - GROWN - 5));
     for (const s of mine) if (s.alive) after(w, s);
-    advance(w, 24 * (days / 2));
+    advance(w, 24 * Math.max(60, days - half));
     for (const s of mine) if (s.alive) { const v = scoreOf(w, s).verdict; said[v] = (said[v] ?? 0) + 1; }
   }
   console.log(`${name.padEnd(34)} ${Object.entries(said).map(([k, n]) => `${k} ${n}`).join(' · ')}`);
@@ -113,7 +121,7 @@ noise('steady', () => {});
 noise('daring', (w, s) => { setStrategy(w, s.id, 'daring'); });
 noise('all dials 50', (w, s) => { for (const d of DIALS) setDial(w, s.id, d, 0.5); });
 SCORE.count = COUNTS[0];
-console.log(`--- what the card says ${days / 2} days after a change made on day ${days / 2}`);
+console.log(`--- what the card says at the end of the run, of a change made half-way (the ships were given the first setting on day ${GROWN + 5}, past their youth)`);
 // (a change that changes nothing a captain weighs: the honour dial by a hundredth. Whatever is said but "same" is chance.)
 verdicts('honor 60 → 61 (no real change)', () => {}, (w, s) => { setDial(w, s.id, 'honor', 0.61); });
 verdicts('steady → daring', () => {}, (w, s) => { setStrategy(w, s.id, 'daring'); });
