@@ -387,6 +387,25 @@ b.rel1, b.rel2 { color: var(--good); }
 .bk-bars i { flex: 1; min-width: 6px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, var(--gold-hi), #b98a3a); opacity: 0.9; }
 .bk-bars i.nil { background: rgba(255, 255, 255, 0.14); }
 .bk-bars + .hint { margin: 2px 0 0; font-size: 11px; }
+/* the book of one ship, and the ships side by side (shipbook.ts) */
+.sb h5 { margin-top: 12px; }
+.sb-week { margin-top: 6px; }
+.sb-score { width: 100%; border-collapse: collapse; font-size: 12px; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+.sb-score th { text-align: right; font-weight: 500; color: var(--muted); padding: 2px 0 4px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: bottom; }
+.sb-score th b { display: block; color: var(--cream); font-weight: 600; white-space: normal; }
+.sb-score th small { display: block; font-size: 10.5px; }
+.sb-score th:last-child b { color: #cdb7f2; }
+.sb-score td { text-align: right; padding: 3px 0 3px 8px; color: var(--text); border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+.sb-score td:first-child { text-align: left; padding-left: 0; color: #b4c2d2; }
+.sb-score td b { color: var(--gold-hi); }
+.sb-say { margin: 6px 0 2px; }
+.sb-say.sb-better { color: #a9d8a6; }
+.sb-say.sb-worse { color: #f0a08c; }
+.here li small.sb-row { color: #93a3b5; font-variant-numeric: tabular-nums; }
+.here li small.sb-row > span { color: var(--muted); margin-right: 3px; }
+.here li small.sb-row b { font-weight: 600; color: var(--cream); }
+.here li small.sb-row b.pos { color: #a9d8a6; }
+.here li small.sb-row b.neg { color: #f0a08c; }
 /* "worth a look now" (nextup.ts): on the card that meets a returning player, and on the page of the player's ships */
 .nx-h { font-family: var(--ltw-font-display); font-size: 13.5px; color: #cdb7f2; margin: 10px 0 5px; letter-spacing: 0.02em; }
 .nx { display: grid; gap: 5px; margin: 0 0 8px; }

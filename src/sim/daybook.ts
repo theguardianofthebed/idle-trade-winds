@@ -14,7 +14,7 @@
 // and a world in which the player has no ships never writes in it.
 // ---------------------------------------------------------------------------
 import { OWN_FACTION } from './data';
-import type { Daybook, DaybookPage, FleetTally, Ship, World } from './types';
+import type { Daybook, DaybookPage, FleetTally, Ship, ShipTally, World } from './types';
 
 /** closing pages kept: enough for a month of days (the difference between two pages is a span of days) */
 export const DAYBOOK_DAYS = 31;
@@ -32,20 +32,31 @@ export const newDaybook = (): Daybook => ({ total: emptyTally(), days: [] });
 /**
  * Write into the daybook: `what` happened to this ship (or was done with the purse), `amount` of it.
  * Given a ship that is not the player's, nothing is written — so the callers need not ask whose ship it is.
+ * What is a ship's own doing is written in that ship's book as well (shipbook.ts).
  */
 export function note(w: World, s: Ship | null, what: keyof FleetTally, amount = 1) {
   if (s && !s.own) return;
   w.player.book.total[what] += amount;
+  const mine = s?.own?.tally as Partial<Record<keyof FleetTally, number>> | undefined;
+  if (mine && mine[what] !== undefined) mine[what]! += amount;
 }
 
 /** a voyage of this ship has come to an end with this profit (a loss, if it is below nothing). The caller leaves out
- *  the passages on which nothing was carried and nothing bought, as the sea's own count of voyages does. */
-export function noteVoyage(w: World, s: Ship, profit: number) {
+ *  the passages on which nothing was carried and nothing bought, as the sea's own count of voyages does.
+ *  `bidden`: the harbour was named by the player — the ship's own book keeps count of those. */
+export function noteVoyage(w: World, s: Ship, profit: number, bidden = false) {
   if (!s.own) return;
-  const b = w.player.book.total;
-  b.voyages++;
-  b.profit += profit;
-  if (profit < 0) b.losing++;
+  const books: (FleetTally | ShipTally | undefined)[] = [w.player.book.total, s.own.tally];
+  for (const b of books) {
+    if (!b) continue;
+    b.voyages++;
+    b.profit += profit;
+    if (profit < 0) b.losing++;
+  }
+  if (s.own.tally) {
+    s.own.tally.profit2 += profit * profit;
+    if (bidden) s.own.tally.bidden++;
+  }
 }
 
 /** the day is over: close its page (from sim.ts, when everything else of the day has been reckoned) */
@@ -53,11 +64,16 @@ export function closeDaybook(w: World, day: number) {
   // (a player with no ship yet has nothing to keep a book of)
   if (w.player.launched <= 0) return;
   const book = w.player.book;
+  const afloat = w.ships.filter((s) => s.alive && !!s.own);
+  // (each ship's own count as it stands tonight: what a ship did over some days is the difference of two pages)
+  const byShip: Record<string, ShipTally> = {};
+  for (const s of afloat) if (s.own!.tally) byShip[s.id] = { ...s.own!.tally };
   book.days.push({
     day,
     purse: Math.round(w.factions[OWN_FACTION]?.treasury ?? 0),
-    ships: w.ships.filter((s) => s.alive && !!s.own).length,
+    ships: afloat.length,
     tally: { ...book.total },
+    byShip,
   });
   if (book.days.length > DAYBOOK_DAYS) book.days.splice(0, book.days.length - DAYBOOK_DAYS);
 }

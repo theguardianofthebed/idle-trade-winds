@@ -15,6 +15,7 @@ import { L, ent, esc, fmt, portName, t } from './i18n';
 import { firstFlagHtml, flagHtml, type FlagUi } from './flag';
 import { fleetWeekHtml } from './daybook';
 import { NEXT, nextBadgeHtml, nextUpHtml } from './nextup';
+import { fleetShipsHint, shipWeekLine } from './shipbook';
 import { portraitSvg } from './portrait';
 
 /** the lines of the menu's help, in the order they are shown: what one does in this game first, the keys last */
@@ -474,7 +475,7 @@ export function keeperHtml(w: World, ui: FlagUi = { flags: false, founding: fals
   const p = purse(w);
   let out = `<div class="stats"><div class="stat"><span>${t('own.purse')}</span><b class="${p < 0 ? 'neg' : ''}">${fmt(Math.round(p))}</b></div><div class="stat"><span>${t('own.ships')}</span><b>${mine.length}<small>/${OWN_MAX}</small></b></div><div class="stat"><span>${t('own.launched')}</span><b>${w.player.launched}</b></div></div>`;
   out += mine.length
-    ? `<ul class="here fleet-list">${mine.map((s) => `<li class="k-mine${awaiting(s) ? ' alert' : ''}"><a class="ent ent-ship mine" data-sel="ship:${s.id}">${esc(L(s.name))}</a><small>${esc(t('own.design.' + s.own!.design))} · ${esc(t('own.strat.' + s.own!.strategy))} · ${esc(shipLine(s))} · ${t('own.paid', { gold: fmt(Math.round(s.own!.paid)) })}</small></li>`).join('')}</ul>`
+    ? `<ul class="here fleet-list">${mine.map((s) => `<li class="k-mine${awaiting(s) ? ' alert' : ''}"><a class="ent ent-ship mine" data-sel="ship:${s.id}">${esc(L(s.name))}</a><small>${esc(t('own.design.' + s.own!.design))} · ${esc(t('own.strat.' + s.own!.strategy))} · ${esc(shipLine(s))} · ${t('own.paid', { gold: fmt(Math.round(s.own!.paid)) })}</small>${shipWeekLine(w, s)}</li>`).join('')}</ul>${fleetShipsHint(w)}`
     : `<p class="muted">${t('own.none')}</p>`;
   // what is worth a look now, before anything else on the page (nextup.ts)
   out += nextUpHtml(w);

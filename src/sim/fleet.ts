@@ -22,6 +22,7 @@ import { seaPath } from './nav';
 import { PATRON, fadePatronage, giftSize, patronGifts, patronStep } from './patron';
 import { clamp, range } from './rng';
 import { setPath, weatherAt } from './sailing';
+import { emptyShipTally, openShipBook, strategyTurned } from './shipbook';
 import { cargoUnits, makeShip, netWorth } from './world';
 import { DESIGNS, DESIGN_IDS, isDesign, yardHull } from './yard';
 import type { DesignId, OwnDial, OwnPreset, OwnRules, PortState, Ship, Traits, World } from './types';
@@ -183,8 +184,9 @@ export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnPrese
   s.gold = OWN_FLOAT;
   s.morale = 0.78;
   s.busyUntil = w.t + 1.5;
-  s.own = { strategy, auto: true, order: null, waitT: 0, unbidden: 0, paid: 0, rules: { ...STRATEGY_RULES[strategy] }, idleT: 0, design, packed: 0 };
+  s.own = { strategy, auto: true, order: null, waitT: 0, unbidden: 0, paid: 0, rules: { ...STRATEGY_RULES[strategy] }, idleT: 0, design, packed: 0, tally: emptyShipTally(), bookT: w.t, stretches: [], turned: 0 };
   applyStrategy(s, strategy);
+  openShipBook(s, w.t); // (the ship's own book begins with the setting it is launched with)
   w.ships.push(s);
   w.player.launched++;
   note(w, s, 'launched');
@@ -200,6 +202,7 @@ export function setStrategy(w: World, shipId: string, strategy: OwnPreset): bool
   const s = own(w, shipId);
   if (!s || !STRATEGIES[strategy]) return false;
   applyStrategy(s, strategy);
+  strategyTurned(w, s);
   return true;
 }
 
@@ -210,6 +213,7 @@ export function setDial(w: World, shipId: string, dial: OwnDial, value: number):
   if (!s || !DIALS.includes(dial) || !Number.isFinite(value)) return false;
   s.captain.traits[dial] = Math.round(clamp(value, 0, 1) * 100) / 100;
   nameStrategy(s);
+  strategyTurned(w, s);
   return true;
 }
 
@@ -219,6 +223,7 @@ export function setRule(w: World, shipId: string, rule: keyof OwnRules, on: bool
   if (!s || !RULE_IDS.includes(rule)) return false;
   s.own!.rules[rule] = !!on;
   nameStrategy(s);
+  strategyTurned(w, s);
   return true;
 }
 
@@ -291,12 +296,13 @@ export function orderSail(w: World, shipId: string, portId: string, load = true)
   } else if (s.state === 'fleeing' && s.pursuerId) {
     // running from a pirate: first get clear. The order stands, and the ship turns for that harbour once it is safe
     const m = s.merchant!;
-    if (m.trip) m.trip.to = portId;
+    if (m.trip) { m.trip.to = portId; m.trip.bidden = true; }
   } else {
     // already under way: put the helm over now; whatever is in the hold is sold there
     const m = s.merchant!;
     if (m.trip) m.trip.to = portId;
     else m.trip = { from: s.homePortId, to: portId, startT: w.t, expected: 0, spent: 0, goods: { ...s.cargo }, incident: false };
+    m.trip.bidden = true; // (the player named the harbour: this voyage is not the strategy's doing)
     s.state = 'sailing';
     s.destPortId = portId;
     setPath(s, seaPath(s.pos, portId));

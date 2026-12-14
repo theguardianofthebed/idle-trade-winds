@@ -1,0 +1,132 @@
+// The book of one ship of the player's, told (the counting is the simulation's: sim/shipbook.ts): what the ship
+// has done since its book was opened, what it did these last days, and — the reason the book is kept — how it
+// fared under the strategy it sails by now beside how it fared under the one before. And in the fleet's panel,
+// the ships side by side: which one fills the purse and which one drains it.
+import { lastDays } from '../sim/daybook';
+import { DIALS, RULE_IDS, ownShips } from '../sim/fleet';
+import { SCORE, ratesOf, scoreOf, shipLastDays, toPurse, type Rates, type StretchSpan } from '../sim/shipbook';
+import type { FleetTally, Setting, Ship, ShipTally, World } from '../sim/types';
+import { befellParts, BOOK_WEEK } from './daybook';
+import { ICON } from './icons';
+import { L, esc, fmt, t } from './i18n';
+
+/** gold as it is printed (a true minus sign for a loss) */
+const gold = (x: number) => (Math.round(x) < 0 ? '−' : '') + fmt(Math.abs(Math.round(x)));
+const signed = (x: number) => (Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : '') + fmt(Math.abs(Math.round(x)));
+/** whole days of a span, as a player counts them (a stretch begun this morning is in its first day) */
+const wholeDays = (days: number) => Math.max(1, Math.round(days));
+
+/** what befell the ship: the same words as the fleet's daybook uses, for one ship's count */
+const befell = (tl: ShipTally) => befellParts({ ...tl, back: 0, gifts: 0, hulls: 0, launched: 0, lost: 0 } as FleetTally);
+
+/** the voyages of a count in a line */
+function voyagesLine(tl: ShipTally): string {
+  if (tl.voyages <= 0) return t('book.voyages.none');
+  let s = t(tl.profit < 0 ? 'book.voyages.loss' : 'book.voyages', { n: tl.voyages, gold: gold(Math.abs(tl.profit)) });
+  if (tl.losing > 0 && tl.profit >= 0) s += ' ' + t('book.voyages.losing', { n: tl.losing });
+  return s;
+}
+
+/** what the ship has been to the purse: what it paid in, and what the purse had to lend it */
+function purseLine(tl: ShipTally): string {
+  const paid = tl.earned + tl.repaid;
+  let s = paid >= 0.5 ? t('sb.purse.in', { gold: gold(paid) }) : t('sb.purse.none');
+  if (tl.bail >= 0.5) s += ' · ' + t('sb.purse.bail', { gold: gold(tl.bail) });
+  return s;
+}
+
+/** what was changed between two settings, in words: "Greed 45 → 80 · Wait out storms: off" */
+export function changedParts(a: Setting, b: Setting): string[] {
+  const out: string[] = [];
+  for (const d of DIALS) {
+    const x = Math.round(a.dials[d] * 100), y = Math.round(b.dials[d] * 100);
+    if (x !== y) out.push(`${t('trait.' + d)} ${x} → ${y}`);
+  }
+  for (const r of RULE_IDS) if (a.rules[r] !== b.rules[r]) out.push(`${t('own.rule.' + r)}: ${t(b.rules[r] ? 'ui.on' : 'ui.off')}`);
+  return out;
+}
+
+/** the two stretches side by side: one row for each figure that can be laid beside its like */
+function scoreTable(before: StretchSpan, now: StretchSpan): string {
+  const a = ratesOf(before), b = ratesOf(now);
+  const head = (sp: StretchSpan, key: string) => `<th><b>${esc(t('own.strat.' + sp.strategy))}</b><small>${t(key, { n: wholeDays(sp.days) })}</small></th>`;
+  const row = (label: string, f: (r: Rates) => string, tip = '') => `<tr${tip ? ` title="${esc(tip)}"` : ''}><td>${label}</td><td>${f(a)}</td><td>${f(b)}</td></tr>`;
+  let out = `<table class="sb-score"><thead><tr><th></th>${head(before, 'sb.col.before')}${head(now, 'sb.col.now')}</tr></thead><tbody>`;
+  out += row(t('sb.row.voyages'), (r) => t('sb.times', { n: r.voyages }));
+  out += row(t('sb.row.day'), (r) => `<b>${t('sb.gold', { gold: gold(r.profitADay) })}</b>`, t('sb.row.day.tip'));
+  out += row(t('sb.row.voyage'), (r) => (r.perVoyage == null ? '—' : t('sb.gold', { gold: gold(r.perVoyage) })));
+  out += row(t('sb.row.losing'), (r) => t('sb.times', { n: r === a ? before.tally.losing : now.tally.losing }));
+  out += row(t('sb.row.purse'), (r) => t('sb.gold', { gold: signed(r.purseADay) }), t('sb.row.purse.tip'));
+  out += row(t('sb.row.raids'), (r) => t('sb.times', { n: r === a ? before.tally.raids : now.tally.raids }));
+  if (before.tally.bidden + now.tally.bidden > 0) out += row(t('sb.row.bidden'), (r) => t('sb.times', { n: r.voyages - r.chosen }), t('sb.row.bidden.tip'));
+  return out + '</tbody></table>';
+}
+
+/** the strategy's report: the stretch under the setting as it now stands beside the one before, and what may be said of the two */
+export function scoreHtml(w: World, s: Ship): string {
+  const { now, before, verdict, need } = scoreOf(w, s);
+  let out = `<h5>${t('sb.score')}</h5>`;
+  if (!now) return out + `<p class="muted">${t('sb.score.alone')}</p>`;
+  if (verdict === 'waiting') {
+    // (the change is not counted yet: the ship is still on a voyage chosen by the old setting)
+    return out + `<p class="note sb-say">${t('sb.score.waiting')}</p>`;
+  }
+  if (!before) {
+    const r = ratesOf(now);
+    out += `<p class="bk-sub">${t('sb.score.one', { strategy: `<b>${esc(t('own.strat.' + now.strategy))}</b>`, n: wholeDays(now.days), voyages: r.voyages, gold: gold(r.profitADay) })}</p>`;
+    return out + `<p class="hint">${t('sb.score.alone')}</p>`;
+  }
+  const changed = changedParts(before, now);
+  if (changed.length) out += `<p class="bk-sub sb-changed"><span>${t('sb.changed')}</span> ${changed.map(esc).join(' · ')}</p>`;
+  out += scoreTable(before, now);
+  const say =
+    verdict === 'early'
+      ? need > 0 ? t('sb.say.early', { n: now.tally.voyages, need }) : t('sb.say.early.before', { n: before.tally.voyages, enough: SCORE.enough })
+      : t('sb.say.' + verdict);
+  out += `<p class="note sb-say sb-${verdict}">${say}</p>`;
+  return out + `<p class="hint">${t('sb.score.hint')}</p>`;
+}
+
+/** in the panel of one of the player's ships: the ship's own book */
+export function ownBookHtml(w: World, s: Ship): string {
+  const o = s.own;
+  if (!o?.tally) return '';
+  const tl = o.tally;
+  const day = Math.floor(o.bookT / 24);
+  // (a ship older than its book — one of a world begun before ships kept books — says since when it has been written)
+  const since = o.bookT > s.bornT + 1 ? t('sb.since.late', { n: day + 1 }) : t('sb.since', { n: Math.max(1, Math.floor((w.t - s.bornT) / 24) + 1) });
+  let out = `<section class="bk sb"><p class="bk-days">${since}</p>`;
+  out += `<p class="bk-line">${ICON.coin}<span>${purseLine(tl)}</span></p>`;
+  out += `<p class="bk-line">${ICON.ship}<span>${voyagesLine(tl)}</span></p>`;
+  const parts = befell(tl);
+  out += `<p class="bk-sub"><span>${t('book.befell')}</span> ${parts.length ? parts.join(' · ') : t('book.quiet')}</p>`;
+  const week = shipLastDays(w, s, BOOK_WEEK);
+  if (week && week.days > 0) {
+    out += `<p class="bk-sub sb-week"><span>${t(week.days > 1 ? 'sb.week' : 'sb.week.one', { n: week.days })}</span> ${voyagesLine(week.tally)} · ${t('sb.week.purse', { gold: signed(toPurse(week.tally)) })}</p>`;
+  }
+  out += scoreHtml(w, s);
+  return out + '</section>';
+}
+
+/** what a ship did over the last days, for its row in the fleet's list ('' while the book has no closed day with it) */
+export function shipWeekLine(w: World, s: Ship): string {
+  const week = shipLastDays(w, s, BOOK_WEEK);
+  if (!week || week.days <= 0) return '';
+  const tl = week.tally;
+  const net = toPurse(tl);
+  const voyages = tl.voyages > 0 ? t((tl.profit < 0 ? 'sb.row.week.loss' : 'sb.row.week') + (tl.voyages === 1 ? '.one' : ''), { n: tl.voyages, gold: gold(Math.abs(tl.profit)) }) : t('book.voyages.none');
+  return `<small class="sb-row${net < -0.5 ? ' drain' : ''}"><span>${t(week.days > 1 ? 'sb.week' : 'sb.week.one', { n: week.days })}</span> ${voyages} · ${t('sb.week.purse', { gold: `<b class="${net < -0.5 ? 'neg' : net > 0.5 ? 'pos' : ''}">${signed(net)}</b>` })}</small>`;
+}
+
+/** does this ship take more out of the purse these days than it pays in? */
+export function drains(w: World, s: Ship): boolean {
+  const week = shipLastDays(w, s, BOOK_WEEK);
+  return !!week && toPurse(week.tally) < -0.5;
+}
+
+/** under the fleet's list: how to read the figures on the rows ('' while there are none) */
+export function fleetShipsHint(w: World): string {
+  const mine = ownShips(w);
+  if (!lastDays(w, BOOK_WEEK) || !mine.some((s) => shipLastDays(w, s, BOOK_WEEK))) return '';
+  return `<p class="hint">${t(mine.some((s) => drains(w, s)) ? 'sb.ships.hint.drain' : 'sb.ships.hint')}</p>`;
+}

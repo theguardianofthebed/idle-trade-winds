@@ -7,6 +7,7 @@ import { STRATEGY_RULES } from './fleet';
 import { isDesign } from './yard';
 import { RANK_CAP, RANK_OF_KIND } from './growth';
 import { standingFeuds } from './relations';
+import { openShipBook } from './shipbook';
 import type { World } from './types';
 
 export function serialize(w: World): string {
@@ -118,6 +119,14 @@ function upgradeFrom11(w: World) {
   w.version = 12;
 }
 
+/** version 12 → 13: each ship of the player's keeps a book of its own, and remembers how it stood each time its
+ *  strategy was changed (shipbook.ts). A ship of an old world begins its book on the day that world is opened:
+ *  what it did before was only ever counted for all the ships together. */
+function upgradeFrom12(w: World) {
+  for (const s of w.ships) if (s.own) openShipBook(s, w.t);
+  w.version = 13;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -131,6 +140,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 9) upgradeFrom9(w);
     if (w.version === 10) upgradeFrom10(w);
     if (w.version === 11) upgradeFrom11(w);
+    if (w.version === 12) upgradeFrom12(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     // (houses left at one another's throats by the rules before 2026-12-13 are counted as at feud: relations.ts)

@@ -17,6 +17,7 @@ import { fleetDues, flagHouse, knownAs } from '../sim/flag';
 import { flagKicker, ownKicker } from './flag';
 import { deedTipParams, keeperHtml, liveDecision, newFleetUi, ownBoonHtml, ownBuildHtml, ownCaptainHtml, ownOrdersHtml, portFleetHtml, shownFactions, type FleetUi } from './fleet';
 import { OWN_FACTION } from '../sim/data';
+import { ownBookHtml } from './shipbook';
 
 export function findEvent(w: World, id: number): ChronicleEvent | undefined {
   const a = w.chronicle;
@@ -154,6 +155,8 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   if (s.own) out += blk(t('own.orders'), ownOrdersHtml(w, s, ui), 'blk-orders');
   // (one of the player's ships counts its hours of waiting from the clock, as the order line above does)
   out += blk(t('insp.now'), decisionHtml(s.own ? liveDecision(w, s) : s.decision), 'blk-now');
+  // (one of the player's ships: its own book — what it has earned and met with, and how its strategy has served: shipbook.ts)
+  if (s.own && s.alive) out += blk(t('sb.title'), ownBookHtml(w, s), 'blk-book');
   // (other ships: the old deeds, the two blessings among them, until the owner says whether they stay)
   if (!s.own) {
     const deeds: DeedId[] = s.kind === 'merchant' ? ['bless', 'whisper'] : s.kind === 'pirate' ? ['omen'] : ['bless'];

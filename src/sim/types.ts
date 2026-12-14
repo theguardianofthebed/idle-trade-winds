@@ -189,6 +189,8 @@ export interface MerchantMemory {
     spent: number;
     goods: Partial<Record<GoodId, number>>;
     incident: boolean;
+    /** the harbour was named by the player (one of their own ships): the voyage is not the strategy's doing */
+    bidden?: boolean;
   };
   /** last few finished trips, newest first */
   ledger: { from: string; to: string; day: number; profit: number; expected: number; good?: GoodId }[];
@@ -272,6 +274,34 @@ export interface OwnShip {
   design: DesignId;
   /** 0..1: how often of late the hold was full when the ship put to sea. The captain widens the hold only when it is. */
   packed: number;
+  /** what this ship has done and met with since its book was opened (shipbook.ts): figures that only ever grow */
+  tally: ShipTally;
+  /** when the book was opened (hour): at the launch — or, for a ship older than these books, when its world was next opened */
+  bookT: number;
+  /**
+   * The stretches of its life, each under one setting of its strategy, oldest first; the last is the one it sails
+   * by now. Only the last few are kept. What a stretch came to is the count at its end less the count at its
+   * beginning — so a change of strategy can be judged by what the ship did before it and after.
+   */
+  stretches: Stretch[];
+  /** the strategy was changed while a voyage was under way (hour; 0: no): that voyage was chosen by the old
+   *  setting and is counted to it, and the new stretch begins when it ends */
+  turned: number;
+}
+
+/** a setting of a ship's strategy: the four dials and the five switches */
+export interface Setting {
+  strategy: OwnStrategy;
+  dials: Pick<Traits, OwnDial>;
+  rules: OwnRules;
+}
+
+/** a stretch of the life of one of the player's ships, sailed under one setting of its strategy */
+export interface Stretch extends Setting {
+  /** when it began (hour) */
+  t: number;
+  /** the ship's count as it stood then */
+  at: ShipTally;
 }
 
 export interface Ship {
@@ -680,12 +710,26 @@ export interface FleetTally {
   lost: number;
 }
 
+/**
+ * The count of one ship of the player's (shipbook.ts): the part of the fleet's count that is a ship's own doing,
+ * and how many of its voyages were made on the player's word (those say nothing about the strategy).
+ */
+export type ShipTally = Pick<FleetTally, 'earned' | 'repaid' | 'bail' | 'share' | 'voyages' | 'losing' | 'profit' | 'raids' | 'beaten' | 'robbed' | 'storms' | 'spared' | 'crew' | 'finds'> & {
+  /** voyages to a harbour the player named */
+  bidden: number;
+  /** the profits of the voyages, each squared, added up: how widely they scatter — which is what tells a real
+   *  difference between two stretches from the luck of the sea (shipbook.ts, scoreOf) */
+  profit2: number;
+};
+
 /** one closed day of the daybook: the count as it stood at the end of that day, the purse and the ships afloat then */
 export interface DaybookPage {
   day: number;
   purse: number;
   ships: number;
   tally: FleetTally;
+  /** each ship's own count at the end of that day (the ships afloat then; absent on pages closed before ships kept one) */
+  byShip?: Record<string, ShipTally>;
 }
 
 export interface Daybook {

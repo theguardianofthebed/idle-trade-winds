@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 import { dayOf, emit, fx } from './chronicle';
 import { note, noteVoyage } from './daybook';
+import { voyageOver } from './shipbook';
 import { FACTION, GOOD, GOOD_IDS, PORT, WATER, openPorts } from './data';
 import { settleDebts } from './crew';
 import { IDLE_HOURS, ownStandingOrders } from './fleet';
@@ -404,6 +405,7 @@ export function sailByOrder(w: World, s: Ship, dest: string, load: boolean) {
   let trip = m.trip && cargoUnits(s) > 0 ? m.trip : undefined;
   if (trip) trip.to = dest;
   else trip = m.trip = { from: here.id, to: dest, startT: w.t, expected: 0, spent: 0, goods: {}, incident: false };
+  trip.bidden = true; // (the player named the harbour: the ship's book counts this voyage apart, shipbook.ts)
   let top: GoodId | undefined;
   if (load) {
     const b = buildBundle(w, s, here, dest, true);
@@ -606,7 +608,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
 
     // --- records (a passage that carried nothing and bought nothing is no voyage to tell of)
     if (units > 0 || trip.spent > 0) {
-      noteVoyage(w, s, profit);
+      noteVoyage(w, s, profit, !!trip.bidden);
       const st = w.stats;
       const lane = (st.lanes[key] ||= { key, from: trip.from, to: trip.to, trips: 0, value: 0, profit: 0, raids: 0, goods: {} });
       lane.trips += 1;
@@ -641,6 +643,8 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
       }
     }
     m.trip = undefined;
+    // (a change of strategy made while this voyage was under way counts from here: shipbook.ts)
+    voyageOver(w, s);
   }
 
   shareNews(w, s, port);
