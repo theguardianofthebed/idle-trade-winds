@@ -265,7 +265,7 @@ export function merchantPlan(w: World, s: Ship) {
     return;
   }
 
-  const options: (DecisionOption & { bundle?: Bundle; dest?: string; reasons: Reason[]; shun?: boolean })[] = [];
+  const options: (DecisionOption & { bundle?: Bundle; dest?: string; reasons: Reason[]; shun?: boolean; stake?: 'low' | 'high' | null })[] = [];
   const shuns = !!s.own?.rules.shunDanger;
   const awayDays = m.ledger.length ? 0 : 0;
   const homesick = s.morale < 0.45 || (tr.honor > 0.6 && here.id !== s.homePortId && rand(w) < 0.15);
@@ -334,13 +334,13 @@ export function merchantPlan(w: World, s: Ship) {
     if (key === 'opt.trade' && tr.greed > 0.7 && days > 2.4) reasons.push({ key: 'why.longHaul', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     else if (key === 'opt.trade' && tr.greed < 0.3 && days < 1.4) reasons.push({ key: 'why.quickTurn', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     if (s.insightUntil > w.t) reasons.push({ key: 'why.insight', weight: 0.6 });
-    // (how much this captain of the player's stakes: told where it had a hand in the cargo — nerve.ts)
-    else if (key === 'opt.trade' && told) reasons.push({ key: told === 'high' ? 'why.stakeHigh' : 'why.stakeLow', weight: told === 'high' ? 0.25 : 0.2 });
 
     options.push({
       key, params: { port: d.id, good: bundle.top ?? '', qty: bundle.qty }, score, chosen: false,
       parts: { profit: Math.round(profit), risk: -Math.round(riskCost), habit: Math.round(habit * 100) / 100, days: Math.round(days * 10) / 10, danger: Math.round(risk.p * 100) },
       bundle, dest: d.id, reasons, shun: shuns && risk.p > SHUN_RISK,
+      // (how this captain of the player's stakes had a hand in the cargo — not in one chosen with the prices told: nerve.ts)
+      stake: key === 'opt.trade' && s.insightUntil <= w.t ? told : null,
     });
   }
   // a ship told to shun danger leaves the dangerous roads aside, as long as some safer road is open
@@ -397,7 +397,8 @@ export function merchantPlan(w: World, s: Ship) {
     t: w.t,
     key: best.key === 'opt.trade' ? 'goal.trade' : 'goal.ballast',
     params: { port: dest, from: here.id, good: top ?? '', qty: cargoUnits(s), expected: Math.round(expected) },
-    reasons: best.reasons.slice(0, 6),
+    // (the captain's habit of staking little or much is said last, and gives way to the reasons of this one choice)
+    reasons: [...best.reasons, ...(best.stake ? [{ key: best.stake === 'high' ? 'why.stakeHigh' : 'why.stakeLow', weight: best.stake === 'high' ? 0.25 : 0.2 }] : [])].slice(0, 6),
     options: shown,
   };
   depart(w, s, dest);

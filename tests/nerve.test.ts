@@ -10,10 +10,11 @@ import { dayOf } from '../src/sim/chronicle';
 import { GOOD, GOOD_IDS } from '../src/sim/data';
 import { noteVoyage } from '../src/sim/daybook';
 import { orderSail, setDial, setRule, setStrategy } from '../src/sim/fleet';
-import { CARGO, believedPrice, routeRisk, tradeOutlook } from '../src/sim/merchants';
+import { CARGO, SHUN_RISK, believedPrice, merchantPlan, routeRisk, tradeOutlook } from '../src/sim/merchants';
 import { portPathWaters } from '../src/sim/nav';
-import { NERVE, NERVE_TOLD, dangerSeen, nerve, nerveTold, type NerveKey } from '../src/sim/nerve';
-import { noticeRange } from '../src/sim/pirates';
+import { NERVE, NERVE_REST, dangerSeen, nerve, nerveTold, type NerveKey } from '../src/sim/nerve';
+import { noticeRange, stepPirate } from '../src/sim/pirates';
+import { visibility } from '../src/sim/sailing';
 import { deserialize, serialize } from '../src/sim/save';
 import { stretchSpans } from '../src/sim/shipbook';
 import { advance } from '../src/sim/sim';
@@ -79,8 +80,26 @@ describe('nerve: the dial', () => {
     setStrategy(w, mine.id, 'daring');
     expect((nerve(mine, 'trust') - 1) / (NERVE.trust[2] - 1)).toBeGreaterThan(0.8);
     expect(nerveTold(mine)).toBe('high');
-    bold(w, mine, 0.5 + NERVE_TOLD - 0.02);
-    expect(nerveTold(mine)).toBe(null);
+  });
+
+  it('rests about the middle: from 40 to 60 it changes nothing and nothing is said — beyond, it acts and the captain says so', () => {
+    const { w, mine } = sea();
+    for (const v of [0.5 - NERVE_REST, 0.45, 0.5, 0.55, 0.5 + NERVE_REST]) {
+      bold(w, mine, v);
+      for (const k of KEYS) expect(nerve(mine, k), `${k} at ${v}`).toBe(1);
+      expect(nerveTold(mine), `at ${v}`).toBe(null);
+    }
+    for (const [v, side] of [[0.38, 'low'], [0.62, 'high']] as const) {
+      bold(w, mine, v);
+      expect(nerveTold(mine)).toBe(side);
+      expect(KEYS.some((k) => nerve(mine, k) !== 1), `at ${v}`).toBe(true);
+    }
+    // the two ready-made settings that stand near the middle trade as they always did
+    for (const preset of ['pathfinder', 'provider'] as const) {
+      setStrategy(w, mine.id, preset);
+      for (const k of KEYS) expect(nerve(mine, k), `${preset} ${k}`).toBe(1);
+      expect(nerveTold(mine), preset).toBe(null);
+    }
   });
 
   it('is the player’s ships’ alone: any other captain goes by the middle, however bold or timid', () => {
@@ -196,6 +215,32 @@ describe('nerve: what a careful and a bold captain do differently', () => {
     expect(theirs(0)).toBe(theirs(1));
   });
 
+  it('the lookout counts in the chase itself: a pirate closing in is seen by a careful captain where another would still sail on', () => {
+    const chased = (v: number) => {
+      const { w, mine } = sea();
+      for (let i = 0; i < 2000 && !(mine.state === 'sailing' && mine.merchant!.trip); i++) advance(w, 0.5);
+      expect(mine.state).toBe('sailing');
+      bold(w, mine, v);
+      w.cells = [];
+      const pirate = w.ships.find((s) => s.alive && s.kind === 'pirate')!;
+      pirate.state = 'hunting';
+      pirate.targetShipId = mine.id;
+      pirate.phaseT = w.t;
+      // half as far again as an ordinary captain would make her out
+      const vis = visibility(w, mine.pos);
+      const usual = 95 * (0.35 + 0.65 * vis) * (0.7 + 0.6 * mine.captain.traits.cunning);
+      pirate.pos = { x: mine.pos.x + usual * 1.5, y: mine.pos.y };
+      // (the pirate's own eyes are where she lies: the same light for both in clear weather)
+      expect(visibility(w, pirate.pos)).toBeCloseTo(vis, 9);
+      mine.pursuerId = null;
+      stepPirate(w, pirate, 0.1);
+      return mine.pursuerId === pirate.id;
+    };
+    expect(chased(0.5)).toBe(false);
+    expect(chased(1)).toBe(false);
+    expect(chased(0)).toBe(true);
+  });
+
   it('the harbour master’s word: a ship told to go around dangerous waters knows of raids its captain has not heard of', () => {
     const { w, mine, other } = sea();
     const [from, to] = ['auremar', 'corran'];
@@ -220,6 +265,44 @@ describe('nerve: what a careful and a bold captain do differently', () => {
     expect(routeRisk(w, other, from, to).p).toBeCloseTo(calm, 9);
   });
 
+  it('…and does not take the road: the harbour the captain would have made for is left aside when its waters have been raided', () => {
+    let tried = 0;
+    for (const seed of [5, 7, 11, 13]) {
+      const { w, mine } = sea(seed);
+      advance(w, 24 * 5);
+      for (let i = 0; i < 800 && !(mine.state === 'docked' && w.t >= mine.busyUntil - 0.2); i++) advance(w, 0.1);
+      if (mine.state !== 'docked') continue;
+      w.cells = [];
+      mine.busyUntil = w.t;
+      for (const wid in mine.merchant!.danger) mine.merchant!.danger[wid] = 0.03;
+      for (const wid in w.waters) w.waters[wid].danger = 0;
+      const here = mine.portId!;
+      // where would the captain go, left to hearsay? (the same dice, on a copy of the sea)
+      const asItWas = serialize(w);
+      const copy = deserialize(asItWas)!;
+      const twin = copy.ships.find((s) => s.id === mine.id)!;
+      merchantPlan(copy, twin);
+      const wanted = twin.destPortId;
+      if (!wanted) continue;
+      // raids on that road, of which the captain has heard nothing
+      for (const wid of Object.keys(portPathWaters(here, wanted))) w.waters[wid].danger = 1;
+      setRule(w, mine.id, 'shunDanger', true);
+      expect(routeRisk(w, mine, here, wanted).p).toBeGreaterThan(SHUN_RISK);
+      const safer = tradeOutlook(w, mine).some((o) => o.port !== wanted && o.risk <= SHUN_RISK);
+      if (!safer) continue;
+      tried++;
+      merchantPlan(w, mine);
+      expect(mine.destPortId, `seed ${seed}`).not.toBe(wanted);
+      // with the switch off the same captain on the same sea sails as hearsay has it
+      const off = deserialize(asItWas)!;
+      for (const wid of Object.keys(portPathWaters(here, wanted))) off.waters[wid].danger = 1;
+      const plain = off.ships.find((s) => s.id === mine.id)!;
+      merchantPlan(off, plain);
+      expect(plain.destPortId, `seed ${seed}`).toBe(wanted);
+    }
+    expect(tried).toBeGreaterThan(0);
+  });
+
   it('a captain says so when the dial had a hand in the cargo — and only a captain of the player’s', () => {
     const { w, mine, other } = sea(7);
     const said = (s: Ship) => (s.decision?.reasons ?? []).map((r) => r.key);
@@ -241,6 +324,30 @@ describe('nerve: what a careful and a bold captain do differently', () => {
       for (const s of [mine, other]) if (s.alive && s.decision && s.decision.t > w.t - 1) expect(said(s).some((k) => k.startsWith('why.stake')), s.id).toBe(false);
     }
     for (const lang of [ko, en]) for (const k of ['why.stakeHigh', 'why.stakeLow']) expect(lang[k]).toBeTruthy();
+  });
+
+  it('says it last, never in place of a reason of the choice itself, and not of a cargo chosen with the prices told', () => {
+    const { w, mine } = sea(7);
+    setStrategy(w, mine.id, 'steady');
+    let seen = 0;
+    for (let h = 0; h < 40 * 24; h++) {
+      advance(w, 1);
+      const d = mine.decision;
+      if (!d || d.key !== 'goal.trade' || d.t <= w.t - 1) continue;
+      const keys = d.reasons.map((r) => r.key);
+      const at = keys.findIndex((k) => k.startsWith('why.stake'));
+      if (at >= 0) { seen++; expect(at).toBe(keys.length - 1); }
+      expect(keys.length).toBeLessThanOrEqual(6);
+    }
+    expect(seen).toBeGreaterThan(3);
+    // told the prices: the cargo is chosen by what the markets pay today, and the captain's habit has no hand in it
+    setStrategy(w, mine.id, 'daring');
+    for (let h = 0; h < 30 * 24; h++) {
+      mine.insightUntil = w.t + 48;
+      advance(w, 1);
+      const d = mine.decision;
+      if (d && d.key === 'goal.trade' && d.t > w.t - 1) expect(d.reasons.some((r) => r.key.startsWith('why.stake'))).toBe(false);
+    }
   });
 
   it('no setting of the dial lays a ship up: at either end the ships keep trading', () => {
@@ -288,6 +395,15 @@ describe('the ship’s book: the most and the least a voyage made', () => {
     expect(spans[1].tally.voyages).toBe(0);
     expect(spans[1].best).toBe(null);
     expect(spans[1].worst).toBe(null);
+    // the voyage that ends while a change waits is the old setting's doing: it is that stretch's to remember
+    {
+      const { w: w3, mine: m3 } = afloat(7);
+      for (let i = 0; i < 4000 && !(m3.own!.tally.voyages > 0 && (m3.merchant!.trip?.spent ?? 0) > 0 && m3.state === 'sailing'); i++) advance(w3, 0.5);
+      setStrategy(w3, m3.id, 'daring');
+      expect(m3.own!.turned).toBeGreaterThan(0);
+      noteVoyage(w3, m3, 98765);
+      expect(stretchSpans(w3, m3)[0].best).toBe(98765);
+    }
     // a setting given up before any voyage ended under it leaves no best or worst behind either
     setStrategy(w, mine.id, 'provider');
     const again = stretchSpans(w, mine);
@@ -313,20 +429,29 @@ describe('the ship’s book: the most and the least a voyage made', () => {
     expect(up.version).toBe(SAVE_VERSION);
     const seen = up.ships.find((s) => s.id === mine.id)!;
     expect(seen.own!.stretches[0].blind).toBe(true);
+    // what those voyages made is not made up: nothing yet, and marked as telling of the later voyages only
+    expect(stretchSpans(up, seen)[0]).toMatchObject({ best: null, worst: null, partial: true });
     noteVoyage(up, seen, 900);
-    expect(stretchSpans(up, seen)[0].best).toBe(null);
-    expect(stretchSpans(up, seen)[0].worst).toBe(null);
+    expect(stretchSpans(up, seen)[0]).toMatchObject({ best: 900, worst: 900, partial: true });
+    setLang('ko'); bindWorld(up);
+    expect(read(scoreHtml(up, seen))).toContain(read(ko['sb.partial.short']));
+    // (…and never "none lost money" of a stretch whose earlier voyages are unknown)
+    expect(read(scoreHtml(up, seen))).not.toContain(ko['sb.none.loss']);
     // a ship of that world with no voyage ended yet begins to keep them at once
     const young = up.ships.find((s) => s.id === fresh)!;
     expect(young.own!.stretches[0].blind).toBeUndefined();
     noteVoyage(up, young, 55);
-    expect(stretchSpans(up, young)[0].best).toBe(55);
+    expect(stretchSpans(up, young)[0]).toMatchObject({ best: 55, partial: false });
+    expect(read(scoreHtml(up, young))).not.toContain(read(ko['sb.partial.short']));
     // and once the old ship's strategy is changed, its new stretch keeps them
     setStrategy(up, seen.id, 'daring');
     noteVoyage(up, seen, 70);
     const spans = stretchSpans(up, seen);
-    expect(spans[spans.length - 1].best).toBe(70);
-    expect(spans[0].best).toBe(null);
+    expect(spans[spans.length - 1]).toMatchObject({ best: 70, partial: false });
+    expect(spans[0]).toMatchObject({ best: 900, partial: true });
+    // the two laid side by side: the report says what the older column does and does not cover
+    for (const p of [10, 20, 30, 40, 50, 60, 70]) noteVoyage(up, seen, p);
+    expect(read(scoreHtml(up, seen))).toContain(read(ko['sb.partial']));
   });
 
   it('the strategy’s report lays them side by side, in both languages, and says "none" rather than a nought', () => {
@@ -345,7 +470,8 @@ describe('the ship’s book: the most and the least a voyage made', () => {
       expect(text).toMatch(/\+400/);
       expect(text).toMatch(/−310/);
       expect(text).toMatch(/\+160/);
-      expect(text).toContain(lang === 'en' ? 'none lost money' : '잃은 항해 없음');
+      expect(text).toContain(read((lang === 'en' ? en : ko)['sb.none.loss']));
+      expect(text).not.toContain(read((lang === 'en' ? en : ko)['sb.partial']));
       expect(text).not.toContain(lang === 'en' ? 'Taken by pirates' : '해적에게 빼앗긴 것');
     }
     // robbed on one side: the row appears, with a dash where nothing was taken
@@ -361,6 +487,21 @@ describe('the ship’s book: the most and the least a voyage made', () => {
     const one = read(scoreHtml(w2, m2));
     expect(one).toMatch(/Best voyage\s+\+333/);
     expect(one).toMatch(/Worst voyage\s+−44/);
+    // "none" is only said where the count of all the voyages bears it out
+    const { w: w4, mine: m4 } = afloat(11);
+    noteVoyage(w4, m4, -50);
+    noteVoyage(w4, m4, -20);
+    setLang('en'); bindWorld(w4);
+    expect(read(scoreHtml(w4, m4))).toContain(en['sb.none.gain']);
+    expect(read(scoreHtml(w4, m4))).toMatch(/Worst voyage\s+−50/);
+    const { w: w5, mine: m5 } = afloat(13);
+    noteVoyage(w5, m5, 100);
+    noteVoyage(w5, m5, -900, true); // the one loss was on a voyage the player ordered: left out of best and worst
+    setLang('en'); bindWorld(w5);
+    const mixed = read(scoreHtml(w5, m5));
+    expect(mixed).toMatch(/Best voyage\s+\+100/);
+    expect(mixed).not.toContain(en['sb.none.loss']);
+    expect(mixed).toMatch(/Worst voyage\s+—/);
     void orderSail;
   });
 });

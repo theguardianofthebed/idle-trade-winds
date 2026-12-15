@@ -3,15 +3,18 @@
 //
 // Until 2026-12-16 the 'bold' dial of the player's ships told almost nothing apart: a captain with the dial at
 // nothing and one with it at a hundred made the same in a day, lost money on as many voyages and met the pirates as
-// often (scripts/charcheck.ts). And the ready-made 'daring' made a fifth more than 'steady' while losing no oftener:
-// the names promised a choice that was not there.
+// often (scripts/charcheck.ts). And the ready-made 'daring' made a tenth to a fifth more than 'steady' while losing
+// no oftener: the names promised a choice that was not there.
 //
-// The dial now sets the kind of trade a captain makes, and is meant to leave what he makes in a day about the same:
-//  - a careful captain (below 50) sails on fresh news only — harbour talk some days old is taken for little — and
-//    keeps a sharp lookout, so that a pirate is made out far off and run from in time. He seldom loses much;
-//  - a bold captain (above 50) takes old talk for true, loads crates of the thinnest margin too, and races other
-//    ships to a dear market without counting what they carry. His best voyages are the best on the sea, and a fifth
-//    of them lose money.
+// The dial now sets the kind of trade a captain makes, and is meant to leave what reaches the purse in a day about
+// the same (once a ship has found its feet: a new ship with little coin is set back for long by a loss on a high stake):
+//  - a careful captain (below 40) trusts harbour talk some days old less, and keeps a sharp lookout, so that a
+//    pirate is made out far off and run from in time. One voyage in ten loses money, and seldom much;
+//  - a bold captain (above 60) takes old talk for true, loads crates of the thinnest margin too, and makes for a
+//    dear market without counting all that other ships already carry there. He loads more and sails oftener; one
+//    voyage in five loses money, and loses more. (What the dial does not do: his best voyages are no better than a
+//    careful captain's. A setting that stakes high for a larger prize is yet to be made — docs/ideas.md.)
+//  - between 40 and 60 the dial is at rest: nothing is changed.
 // One switch belongs with it: a captain told to go around dangerous waters now asks the harbour master which waters
 // those are (the raids of the last days), and no longer goes by hearsay alone. Until then the switch cost a tenth of
 // the ship's earnings and kept no pirate away.
@@ -34,32 +37,38 @@ export const NERVE = {
   /** how long harbour talk is trusted: times the usual nine days over which old prices fade from belief */
   trust: [0.4, 1, 3],
   /** how much heed is paid to cargo other ships are already carrying to the same market (times the captain's usual) */
-  heed: [1, 1, 0.5],
+  heed: [1, 1, 0.7],
   /** how far off a pirate closing in is made out (times the usual) */
   lookout: [2, 1, 1],
 } as const;
 export type NerveKey = keyof typeof NERVE;
 
-/** how far from the middle the dial must stand before a captain's choices are told as careful or bold */
-export const NERVE_TOLD = 0.15;
+/** the dial rests within this much of the middle: there it does nothing, and beyond it a captain's choices are
+ *  told as careful or bold. ('pathfinder' stands at 60 and 'provider' at 55: both trade as they always did.) */
+export const NERVE_REST = 0.1;
 
 /** the dial as it counts here: the player's own setting, and the middle for every other ship */
 const dial = (s: Ship) => (s.own ? clamp(s.captain.traits.bold, 0, 1) : 0.5);
+/** how far beyond its rest the dial stands, 0..1 */
+const beyond = (b: number) => clamp((Math.abs(b - 0.5) - NERVE_REST) / (0.5 - NERVE_REST), 0, 1);
 
 /** one of NERVE's figures for this captain */
 export function nerve(s: Ship, k: NerveKey): number {
   const [lo, mid, hi] = NERVE[k];
   const b = dial(s);
-  // (the square root: a dial set a little off the middle already tells — 'steady' stands at 30, 'daring' at 88)
-  const x = Math.sqrt(Math.abs(b - 0.5) * 2);
+  const x = beyond(b);
+  if (x <= 0) return mid;
   const end = b < 0.5 ? lo : hi;
-  return x >= 1 ? end : lerp(mid, end, x);
+  // (the cube root: a dial once out of its rest soon tells — 'steady' stands at 30, 'daring' at 88, and both are
+  //  well on the way to their end)
+  return x >= 1 ? end : lerp(mid, end, Math.cbrt(x));
 }
 
-/** is this a captain whose choices are to be told as careful, or as bold? (null: neither — and any ship not the player's) */
+/** is this a captain whose choices are to be told as careful, or as bold? (null: neither — the dial is at rest, as
+ *  it is for any ship not the player's.) The dial acts exactly where the captain says so. */
 export function nerveTold(s: Ship): 'low' | 'high' | null {
   const b = dial(s);
-  return b <= 0.5 - NERVE_TOLD ? 'low' : b >= 0.5 + NERVE_TOLD ? 'high' : null;
+  return beyond(b) <= 0 ? null : b < 0.5 ? 'low' : 'high';
 }
 
 /**

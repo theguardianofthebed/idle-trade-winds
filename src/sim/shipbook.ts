@@ -79,7 +79,6 @@ function beginStretch(w: World, s: Ship) {
     const before = o.stretches[o.stretches.length - 2];
     if (before && sameSetting(before, now)) { o.stretches.pop(); return; }
     Object.assign(cur, copyOf(now), { t: w.t, at: { ...o.tally } });
-    delete cur.best; delete cur.worst; delete cur.blind;
     return;
   }
   o.stretches.push({ ...copyOf(now), t: w.t, at: { ...o.tally } });
@@ -110,7 +109,6 @@ export function voyageReckoned(s: Ship, profit: number, bidden: boolean) {
   const o = s.own;
   if (bidden || !o?.stretches?.length) return;
   const st = current(s);
-  if (st.blind) return;
   if (st.best === undefined || profit > st.best) st.best = profit;
   if (st.worst === undefined || profit < st.worst) st.worst = profit;
 }
@@ -132,6 +130,8 @@ export interface StretchSpan extends Setting {
   /** the most and the least one of its voyages made (null: no voyage of the captain's choosing yet, or not kept) */
   best: number | null;
   worst: number | null;
+  /** some of its voyages ended before ships kept those two figures: they tell of the later ones only */
+  partial: boolean;
 }
 
 /** the stretches of a ship with what each came to, oldest first */
@@ -141,7 +141,7 @@ export function stretchSpans(w: World, s: Ship): StretchSpan[] {
   return o.stretches.map((st, i) => {
     const next = o.stretches[i + 1];
     const to = next ? next.t : w.t;
-    return { ...copyOf(st), from: st.t, to, days: Math.max(0, (to - st.t) / 24), tally: shipTallyBetween(st.at, next ? next.at : o.tally), current: !next, best: st.blind ? null : st.best ?? null, worst: st.blind ? null : st.worst ?? null };
+    return { ...copyOf(st), from: st.t, to, days: Math.max(0, (to - st.t) / 24), tally: shipTallyBetween(st.at, next ? next.at : o.tally), current: !next, best: st.best ?? null, worst: st.worst ?? null, partial: !!st.blind };
   });
 }
 

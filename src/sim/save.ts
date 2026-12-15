@@ -128,8 +128,8 @@ function upgradeFrom12(w: World) {
 }
 
 /** version 13 → 14: each stretch of a ship's book remembers the most and the least one voyage made (shipbook.ts).
- *  A stretch that already holds voyages never kept them and is marked so: it shows none, rather than the best and
- *  worst of whatever comes after. (The same day the 'bold' dial of the player's ships came to mean how much a
+ *  A stretch that already holds voyages never kept them and is marked so: a stretch that is over shows none, and
+ *  the one still running tells of the voyages from here on — and the report says that it does. (The same day the 'bold' dial of the player's ships came to mean how much a
  *  captain stakes — nerve.ts; nothing of that is kept in a save.) */
 function upgradeFrom13(w: World) {
   for (const s of w.ships) {

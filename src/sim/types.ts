@@ -306,8 +306,8 @@ export interface Stretch extends Setting {
    *  ended yet). A strategy is known by these as much as by what it makes in a day: nerve.ts */
   best?: number;
   worst?: number;
-  /** voyages of this stretch ended before ships kept those two figures (a world older than them): they are not
-   *  made up afterwards, and the stretch shows none */
+  /** voyages of this stretch ended before ships kept those two figures (a world older than them): what those
+   *  made is not made up afterwards — the two figures tell of the voyages since, and the report says so */
   blind?: boolean;
 }
 

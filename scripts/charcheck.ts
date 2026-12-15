@@ -5,10 +5,15 @@
 // setting lie apart, then the character of its voyages: how many, what one makes, how widely they scatter, the
 // share that lose money, the tenth-best and tenth-worst of a hundred, the best and worst of a ship's life, and
 // what the sea did to it (raids, what was taken, storms, coin the purse had to lend, ships lost).
+// "profit" is what the voyages made (goods bought and sold): wages, repairs, coin taken by pirates and a lost hull
+// are not in it — "purse/day" is what reached the player's purse less what the purse lent, and is the figure to hold
+// a claim that two settings "make the same" against. The ± is how far the average might be off, from how the seas
+// differ (ships of one sea share its luck). The dial sweeps (`bold`) keep 'steady's switches; `boldopen` turns the
+// one that goes around dangerous waters off.
 // The settings of this sea are meant to make about the same and to differ in kind: if the dials or the figures
 // behind them (src/sim/nerve.ts, NERVE) are touched, run this and see that no setting runs away with the profit a day
 // while the scatter still tells them apart.
-//   SETS=presets (default) | dials | bold | bold3 | greed | ends | mixed     which settings to try
+//   SETS=presets (default) | dials | bold | boldopen | bold3 | greed | ends | mixed     which settings to try
 //   NERVE='{"trust":[0.4,1,2]}'                        other figures for nerve.ts, to see what each does
 //   PAR=4                                             seas run side by side
 import { spawn } from 'node:child_process';
@@ -30,12 +35,16 @@ type Tune = (w: World, s: Ship, i?: number, seed?: number) => string | void;
 const preset = (p: OwnPreset): Tune => (w, s) => { setStrategy(w, s.id, p); };
 const mid: Tune = (w, s) => { setStrategy(w, s.id, 'steady'); for (const d of DIALS) setDial(w, s.id, d, 0.5); };
 const SETS: Record<string, [string, Tune][]> = {
+  daring: [['daring', preset('daring')]],
+  steady: [['steady', preset('steady')]],
   presets: [['steady', preset('steady')], ['daring', preset('daring')], ['pathfinder', preset('pathfinder')], ['provider', preset('provider')]],
   dials: [['all dials 50', mid], ...DIALS.flatMap((d): [string, Tune][] => [
     [`${d} 0`, (w, s) => { mid(w, s); setDial(w, s.id, d, 0); }],
     [`${d} 100`, (w, s) => { mid(w, s); setDial(w, s.id, d, 1); }],
   ])],
   bold: [0, 0.25, 0.5, 0.75, 1].map((v): [string, Tune] => [`bold ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'bold', v); }]),
+  // …and with the switch that goes around dangerous waters off, as three of the four ready-made settings sail
+  boldopen: [0, 0.25, 0.5, 0.75, 1].map((v): [string, Tune] => [`bold ${v * 100}, no shun`, (w, s) => { mid(w, s); setRule(w, s.id, 'shunDanger', false); setDial(w, s.id, 'bold', v); }]),
   bold3: [0, 0.5, 1].map((v): [string, Tune] => [`bold ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'bold', v); }]),
   greed: [0, 0.25, 0.5, 0.75, 1].map((v): [string, Tune] => [`greed ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'greed', v); }]),
   // one of each on the same sea (which ship gets which setting turns with the seed): does a setting fare differently
@@ -68,6 +77,10 @@ interface ShipLife {
   gold: number;
   /** the setting it sailed under, where the ships of one sea differ */
   label?: string;
+  /** the sea it sailed (ships of one sea share its luck: the ± is reckoned over seas, not ships) */
+  seed: number;
+  /** lost before the measuring began: left out of every figure, and counted apart */
+  early?: boolean;
 }
 
 function life(seed: number, days: number, tune: Tune): ShipLife[] {
@@ -100,11 +113,11 @@ function life(seed: number, days: number, tune: Tune): ShipLife[] {
       if (s.alive) endT[i] = w.t;
     });
   }
-  return mine.flatMap((s, i) => {
-    if (!from[i].alive) return [];
+  return mine.map((s, i): ShipLife => {
+    if (!from[i].alive) return { days: 0, voyages: [], stake: 0, profitADay: 0, purseADay: 0, raids: 0, robbed: 0, storms: 0, bail: 0, lost: true, fate: w.graveyard.find((g) => g.id === s.id)?.fate ?? '?', gold: 0, label: labels[i] || undefined, seed, early: true };
     const d = Math.max(1, (endT[i] - from[i].t) / 24);
     const t = shipTallyBetween(from[i].tally, s.own!.tally);
-    return [{ days: d, voyages: voyages[i], stake: mean(stakes[i]), profitADay: t.profit / d, purseADay: toPurse(t) / d, raids: t.raids, robbed: t.robbed, storms: t.storms, bail: t.bail, lost: !s.alive, fate: s.alive ? undefined : w.graveyard.find((g) => g.id === s.id)?.fate ?? '?', gold: s.alive ? s.gold : 0, label: labels[i] || undefined }];
+    return { days: d, voyages: voyages[i], stake: mean(stakes[i]), profitADay: t.profit / d, purseADay: toPurse(t) / d, raids: t.raids, robbed: t.robbed, storms: t.storms, bail: t.bail, lost: !s.alive, fate: s.alive ? undefined : w.graveyard.find((g) => g.id === s.id)?.fate ?? '?', gold: s.alive ? s.gold : 0, label: labels[i] || undefined, seed };
   });
 }
 
@@ -121,15 +134,21 @@ function fates(lives: ShipLife[]): string {
   return parts.length ? ` (${parts.join(', ')})` : '';
 }
 
-function report(name: string, lives: ShipLife[]) {
+function report(name: string, everyone: ShipLife[]) {
+  // (a ship lost before the measuring began says nothing of a day's profit, but it was lost all the same)
+  const early = everyone.filter((l) => l.early);
+  const lives = everyone.filter((l) => !l.early);
   const all = lives.flatMap((l) => l.voyages).sort((a, b) => a - b);
   const perDay = lives.map((l) => l.profitADay);
+  // the ships of one sea share its luck: how far the average might be off is told by how the seas differ
+  const seas = [...new Set(lives.map((l) => l.seed))].map((seed) => mean(lives.filter((l) => l.seed === seed).map((l) => l.profitADay)));
+  const off = sd(seas) / Math.sqrt(Math.max(1, seas.length));
   const days = lives.reduce((a, l) => a + l.days, 0);
   console.log(
-    `${name.padEnd(16)} ships ${String(lives.length).padStart(2)}  profit/day ${n0(mean(perDay), 4)} ±${n0(sd(perDay) / Math.sqrt(Math.max(1, lives.length)), 2)} (ships apart ${n0(sd(perDay), 3)})  purse/day ${n0(mean(lives.map((l) => l.purseADay)), 4)}` +
+    `${name.padEnd(16)} ships ${String(lives.length).padStart(2)}  profit/day ${n0(mean(perDay), 4)} ±${n0(off, 2)} (ships apart ${n0(sd(perDay), 3)})  purse/day ${n0(mean(lives.map((l) => l.purseADay)), 4)}` +
     `  | voyages/100d ${n0((100 * all.length) / days, 3)}  stake ${n0(mean(lives.map((l) => l.stake)), 4)}  each ${n0(mean(all), 4)}  scatter ${n0(sd(all), 4)}  losing ${n0((100 * all.filter((v) => v < 0).length) / Math.max(1, all.length), 2)}%` +
     `  p10 ${n0(at(all, 0.1), 5)}  p90 ${n0(at(all, 0.9), 5)}  best ${n0(mean(lives.map((l) => Math.max(0, ...l.voyages))), 5)}  worst ${n0(mean(lives.map((l) => Math.min(0, ...l.voyages))), 6)}` +
-    `  | raids/100d ${((100 * lives.reduce((a, l) => a + l.raids, 0)) / days).toFixed(1).padStart(4)}  robbed/100d ${n0((100 * lives.reduce((a, l) => a + l.robbed, 0)) / days, 4)}  storms/100d ${((100 * lives.reduce((a, l) => a + l.storms, 0)) / days).toFixed(1).padStart(4)}  bail/100d ${n0((100 * lives.reduce((a, l) => a + l.bail, 0)) / days, 4)}  lost ${lives.filter((l) => l.lost).length}${fates(lives)}`,
+    `  | raids/100d ${((100 * lives.reduce((a, l) => a + l.raids, 0)) / days).toFixed(1).padStart(4)}  robbed/100d ${n0((100 * lives.reduce((a, l) => a + l.robbed, 0)) / days, 4)}  storms/100d ${((100 * lives.reduce((a, l) => a + l.storms, 0)) / days).toFixed(1).padStart(4)}  bail/100d ${n0((100 * lives.reduce((a, l) => a + l.bail, 0)) / days, 4)}  lost ${lives.filter((l) => l.lost).length}${fates(lives)}${early.length ? `, and ${early.length} before day ${5 + LEAD}${fates(early)}` : ''}`,
   );
 }
 

@@ -603,6 +603,10 @@ describe('the ship’s book: telling', () => {
     // (in the black or in the red: a daring ship's first fortnight may well have cost the purse more than it brought)
     const net = Math.round(toPurse(week.tally));
     expect(read(ownBookHtml(w, s1))).toContain(`지갑에 ${net > 0 ? '+' : net < 0 ? '−' : ''}${Math.abs(net).toLocaleString('en-US')}금`);
+    // (and a week in the black is told with a plus)
+    page.byShip![s1.id].earned += 5000;
+    expect(read(ownBookHtml(w, s1))).toContain(`지갑에 +${(net + 5000).toLocaleString('en-US')}금`);
+    page.byShip![s1.id].earned -= 5000;
     page.byShip![s1.id].bail += 9000;
     expect(read(ownBookHtml(w, s1))).toContain(`지갑에 −${Math.round(9000 - toPurse(week.tally)).toLocaleString('en-US')}금`);
     // a count that lost money on balance says so once, and not "n of them at a loss" on top
