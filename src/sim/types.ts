@@ -302,6 +302,13 @@ export interface Stretch extends Setting {
   t: number;
   /** the ship's count as it stood then */
   at: ShipTally;
+  /** the most and the least that one voyage of this stretch made, of those the captain chose (absent: none has
+   *  ended yet). A strategy is known by these as much as by what it makes in a day: nerve.ts */
+  best?: number;
+  worst?: number;
+  /** voyages of this stretch ended before ships kept those two figures (a world older than them): they are not
+   *  made up afterwards, and the stretch shows none */
+  blind?: boolean;
 }
 
 export interface Ship {

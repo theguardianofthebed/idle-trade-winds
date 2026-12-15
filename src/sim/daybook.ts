@@ -14,6 +14,7 @@
 // and a world in which the player has no ships never writes in it.
 // ---------------------------------------------------------------------------
 import { OWN_FACTION } from './data';
+import { voyageReckoned } from './shipbook';
 import type { Daybook, DaybookPage, FleetTally, Ship, ShipTally, World } from './types';
 
 /** closing pages kept: enough for a month of days (the difference between two pages is a span of days) */
@@ -56,6 +57,7 @@ export function noteVoyage(w: World, s: Ship, profit: number, bidden = false) {
   if (s.own.tally) {
     s.own.tally.profit2 += profit * profit;
     if (bidden) s.own.tally.bidden++;
+    voyageReckoned(s, profit, bidden);
   }
 }
 

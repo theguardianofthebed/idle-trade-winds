@@ -127,6 +127,22 @@ function upgradeFrom12(w: World) {
   w.version = 13;
 }
 
+/** version 13 → 14: each stretch of a ship's book remembers the most and the least one voyage made (shipbook.ts).
+ *  A stretch that already holds voyages never kept them and is marked so: it shows none, rather than the best and
+ *  worst of whatever comes after. (The same day the 'bold' dial of the player's ships came to mean how much a
+ *  captain stakes — nerve.ts; nothing of that is kept in a save.) */
+function upgradeFrom13(w: World) {
+  for (const s of w.ships) {
+    const o = s.own;
+    if (!o?.stretches) continue;
+    o.stretches.forEach((st, i) => {
+      const end = o.stretches[i + 1]?.at ?? o.tally;
+      if (end && end.voyages > st.at.voyages) st.blind = true;
+    });
+  }
+  w.version = 14;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -141,6 +157,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 10) upgradeFrom10(w);
     if (w.version === 11) upgradeFrom11(w);
     if (w.version === 12) upgradeFrom12(w);
+    if (w.version === 13) upgradeFrom13(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     // (houses left at one another's throats by the rules before 2026-12-13 are counted as at feud: relations.ts)

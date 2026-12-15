@@ -9,6 +9,7 @@ import { sellValue } from './economy';
 import { knownAs } from './flag';
 import { merchantShookOff, merchantThreat } from './merchants';
 import { lanePointsIn, pushToSea, seaPath } from './nav';
+import { nerve } from './nerve';
 import { relation } from './relations';
 import { clamp, dist, gauss, lerp, rand, range, weighted } from './rng';
 import { fighting, followPath, keepAtSea, setPath, steerToward, visibility } from './sailing';
@@ -244,6 +245,11 @@ function perceive(w: World, s: Ship): void {
   }
 }
 
+/** how far off this ship makes out a pirate closing in, by how well one can see */
+export function noticeRange(t: Ship, vis: number): number {
+  return 95 * (0.35 + 0.65 * vis) * (0.7 + 0.6 * t.captain.traits.cunning) * nerve(t, 'lookout');
+}
+
 export function stepPirate(w: World, s: Ship, dt: number) {
   const mem = s.pirate!;
   switch (s.state) {
@@ -300,7 +306,8 @@ export function stepPirate(w: World, s: Ship, dt: number) {
       steerToward(w, s, aim, dt, 1.22);
       keepAtSea(s);
       // the prey notices sooner in clear daylight and with a sharp captain
-      const notice = 95 * (0.35 + 0.65 * vis) * (0.7 + 0.6 * t.captain.traits.cunning);
+      // (and a careful captain of the player's keeps the sharper lookout: nerve.ts)
+      const notice = noticeRange(t, vis);
       if (d < notice && t.pursuerId !== s.id) merchantThreat(w, t, s, fighting(t), fighting(s));
       if (d < 13) {
         resolveRaid(w, s, t);

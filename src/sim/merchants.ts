@@ -9,6 +9,7 @@ import { settleDebts } from './crew';
 import { IDLE_HOURS, ownStandingOrders } from './fleet';
 import { buyCost, consRate, priceFor, sellValue, targetStock } from './economy';
 import { portPath, portPathWaters, seaPath, pathLength } from './nav';
+import { dangerSeen, nerve, nerveTold } from './nerve';
 import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, kinPrice, noteEdgeGain, noteFlagGain, plainDuesOf, standingOf } from './flag';
 import { PATRON, notePatronGain, patronStep } from './patron';
 import { fedHome, shiftRelation, undercut } from './relations';
@@ -61,7 +62,8 @@ export function believedPrice(w: World, s: Ship, portId: string, g: GoodId): { p
   const base = GOOD[g].basePrice;
   if (!note || note.p[g] == null) return { p: base, age: 99 };
   const age = Math.max(0, dayOf(w.t) - note.day);
-  const conf = Math.exp(-age / 9);
+  // (a careful captain of the player's takes old talk for little, a bold one for true: nerve.ts)
+  const conf = Math.exp(-age / (9 * nerve(s, 'trust')));
   return { p: lerp(base, note.p[g]!, conf), age };
 }
 
@@ -77,7 +79,8 @@ interface Bundle {
 /** cargo already on its way to a port, as far as harbour talk reveals it */
 function incomingTo(w: World, s: Ship, dest: string): Partial<Record<GoodId, number>> {
   const out: Partial<Record<GoodId, number>> = {};
-  const aware = 0.35 + 0.65 * s.captain.traits.cunning;
+  // (a bold captain of the player's does not stop to count what others carry: nerve.ts)
+  const aware = (0.35 + 0.65 * s.captain.traits.cunning) * nerve(s, 'heed');
   for (const o of w.ships) {
     if (o === s || !o.alive || o.kind !== 'merchant' || o.destPortId !== dest) continue;
     for (const g of GOOD_IDS) if (o.cargo[g]) out[g] = (out[g] ?? 0) + o.cargo[g]! * aware;
@@ -104,6 +107,8 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
   const dearer = 1 + edgeOf(w, destPort, s);
   const vStock: Partial<Record<GoodId, number>> = {};
   const out: Bundle = { dest, goods: {}, cost: 0, revenue: 0, qty: 0 };
+  // (the margin a crate must promise: CARGO.margin — less for a bold captain of the player's: nerve.ts)
+  const least = CARGO.margin * nerve(s, 'margin');
   let room = s.capacity - cargoUnits(s);
   let purse = s.gold + CREDIT; // houses and harbours advance goods to a known captain
   const believed: Partial<Record<GoodId, number>> = {};
@@ -130,7 +135,7 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
       if (CARGO.exact > 0) fetch = lerp(fetch, priceFor(dest, g, onShelf[g]! + already + CHUNK / 2), CARGO.exact);
       const rev = fetch * 0.93 * (1 - tariff) * dearer * CHUNK;
       const margin = rev - cost;
-      if (margin > pickMargin && margin > cost * CARGO.margin) {
+      if (margin > pickMargin && margin > cost * least) {
         pick = g;
         pickMargin = margin;
         pickCost = cost;
@@ -165,19 +170,20 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
   return out;
 }
 
-/** chance of trouble on the way, as this captain sees it */
-function routeRisk(s: Ship, from: string, to: string): { p: number; worst: string; worstD: number } {
+/** chance of trouble on the way, as this captain sees it
+ *  (one of the player's told to go around dangerous waters also asks the harbour master which those are: nerve.ts) */
+export function routeRisk(w: World, s: Ship, from: string, to: string): { p: number; worst: string; worstD: number } {
   const shares = portPathWaters(from, to);
   const len = portPath(from, to).len;
   let exposure = 0;
   let worst = '';
   let worstD = 0;
   for (const wid in shares) {
-    const d = s.merchant!.danger[wid] ?? 0.1;
+    const d = dangerSeen(w, s, wid, s.merchant!.danger[wid] ?? 0.1);
     exposure += shares[wid] * d;
     if (d * shares[wid] > worstD) { worstD = d * shares[wid]; worst = wid; }
   }
-  return { p: 1 - Math.exp(-1.5 * exposure * (len / 600)), worst, worstD: s.merchant!.danger[worst] ?? 0 };
+  return { p: 1 - Math.exp(-1.5 * exposure * (len / 600)), worst, worstD: worst ? dangerSeen(w, s, worst, s.merchant!.danger[worst] ?? 0) : 0 };
 }
 
 /**
@@ -264,12 +270,13 @@ export function merchantPlan(w: World, s: Ship) {
   const awayDays = m.ledger.length ? 0 : 0;
   const homesick = s.morale < 0.45 || (tr.honor > 0.6 && here.id !== s.homePortId && rand(w) < 0.15);
   const noiseScale = 0.06 + 0.22 * tr.wander + 0.1 * (1 - tr.cunning);
+  const told = nerveTold(s);
 
   for (const d of openPorts(w)) {
     if (d.id === here.id) continue;
     const path = portPath(here.id, d.id);
     const days = path.len / (s.baseSpeed * 24) + 0.45;
-    const risk = routeRisk(s, here.id, d.id);
+    const risk = routeRisk(w, s, here.id, d.id);
     const habit = m.routePref[here.id + '>' + d.id] ?? 1;
     const standing = standingOf(w, w.ports[d.id], s);
     const bundle = buildBundle(w, s, here, d.id, false);
@@ -327,6 +334,8 @@ export function merchantPlan(w: World, s: Ship) {
     if (key === 'opt.trade' && tr.greed > 0.7 && days > 2.4) reasons.push({ key: 'why.longHaul', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     else if (key === 'opt.trade' && tr.greed < 0.3 && days < 1.4) reasons.push({ key: 'why.quickTurn', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     if (s.insightUntil > w.t) reasons.push({ key: 'why.insight', weight: 0.6 });
+    // (how much this captain of the player's stakes: told where it had a hand in the cargo — nerve.ts)
+    else if (key === 'opt.trade' && told) reasons.push({ key: told === 'high' ? 'why.stakeHigh' : 'why.stakeLow', weight: told === 'high' ? 0.25 : 0.2 });
 
     options.push({
       key, params: { port: d.id, good: bundle.top ?? '', qty: bundle.qty }, score, chosen: false,
@@ -447,7 +456,7 @@ export function tradeOutlook(w: World, s: Ship): Outlook[] {
     if (here && d.id === here.id) continue;
     if (here) {
       const b = buildBundle(w, s, here, d.id, false);
-      out.push({ port: d.id, days: portPath(here.id, d.id).len / (s.baseSpeed * 24), profit: b.qty >= CHUNK ? b.revenue - b.cost : 0, qty: b.qty, top: b.top, risk: routeRisk(s, here.id, d.id).p });
+      out.push({ port: d.id, days: portPath(here.id, d.id).len / (s.baseSpeed * 24), profit: b.qty >= CHUNK ? b.revenue - b.cost : 0, qty: b.qty, top: b.top, risk: routeRisk(w, s, here.id, d.id).p });
     } else {
       out.push({ port: d.id, days: (dist(s.pos, d.dock) * 1.15) / (s.baseSpeed * 24), profit: null, qty: 0, risk: 0 });
     }

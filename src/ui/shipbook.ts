@@ -48,6 +48,11 @@ export function changedParts(a: Setting, b: Setting): string[] {
   return out;
 }
 
+/** the most one voyage of a stretch made ("—": none of the captain's choosing has ended, or the figure was not kept) */
+const bestOf = (sp: StretchSpan) => (sp.best == null ? '—' : sp.best > 0.5 ? t('sb.gold', { gold: '+' + gold(sp.best) }) : t('sb.none.gain'));
+/** …and the least: its worst loss, or word that no voyage lost money */
+const worstOf = (sp: StretchSpan) => (sp.worst == null ? '—' : sp.worst < -0.5 ? `<span class="neg">${t('sb.gold', { gold: gold(sp.worst) })}</span>` : t('sb.none.loss'));
+
 /** the two stretches side by side: one row for each figure that can be laid beside its like */
 function scoreTable(before: StretchSpan, now: StretchSpan): string {
   const a = ratesOf(before), b = ratesOf(now);
@@ -58,8 +63,13 @@ function scoreTable(before: StretchSpan, now: StretchSpan): string {
   out += row(t('sb.row.day'), (r) => `<b>${t('sb.gold', { gold: gold(r.profitADay) })}</b>`, t('sb.row.day.tip'));
   out += row(t('sb.row.voyage'), (r) => (r.perVoyage == null ? '—' : t('sb.gold', { gold: gold(r.perVoyage) })));
   out += row(t('sb.row.losing'), (r) => t('sb.times', { n: r === a ? before.tally.losing : now.tally.losing }));
+  // (what kind of trade the setting makes: the most and the least one voyage came to — nerve.ts)
+  const span = (r: Rates) => (r === a ? before : now);
+  out += row(t('sb.row.best'), (r) => bestOf(span(r)), t('sb.row.best.tip'));
+  out += row(t('sb.row.worst'), (r) => worstOf(span(r)), t('sb.row.worst.tip'));
   out += row(t('sb.row.purse'), (r) => t('sb.gold', { gold: signed(r.purseADay) }), t('sb.row.purse.tip'));
-  out += row(t('sb.row.raids'), (r) => t('sb.times', { n: r === a ? before.tally.raids : now.tally.raids }));
+  out += row(t('sb.row.raids'), (r) => t('sb.times', { n: span(r).tally.raids }));
+  if (before.tally.robbed + now.tally.robbed >= 0.5) out += row(t('sb.row.robbed'), (r) => (span(r).tally.robbed >= 0.5 ? t('sb.gold', { gold: gold(span(r).tally.robbed) }) : '—'), t('sb.row.robbed.tip'));
   if (before.tally.bidden + now.tally.bidden > 0) out += row(t('sb.row.bidden'), (r) => t('sb.times', { n: r.voyages - r.chosen }), t('sb.row.bidden.tip'));
   return out + '</tbody></table>';
 }
@@ -76,6 +86,7 @@ export function scoreHtml(w: World, s: Ship): string {
   if (!before) {
     const r = ratesOf(now);
     out += `<p class="bk-sub">${t('sb.score.one', { strategy: `<b>${esc(t('own.strat.' + now.strategy))}</b>`, n: dayOf(now.days), voyages: r.voyages, gold: gold(r.profitADay) })}</p>`;
+    if (now.best != null && now.worst != null) out += `<p class="bk-sub sb-ends"><span>${t('sb.row.best')}</span> ${bestOf(now)} · <span>${t('sb.row.worst')}</span> ${worstOf(now)}</p>`;
     return out + `<p class="hint">${t('sb.score.alone')}</p>`;
   }
   const changed = changedParts(before, now);

@@ -143,11 +143,19 @@ describe('the ship’s book: counting', () => {
     const { w, ships } = fleet(3);
     days(w, 9);
     const late = grantShip(w, 'tidewick', 'steady')!;
-    days(w, 3);
+    days(w, 2.5);
+    // (a page holds the counts as they stood when the day was closed: looked at in that very moment — a voyage may
+    //  end in the next tenth of an hour)
+    const pages = w.player.book.days.length;
+    for (let i = 0; i < 240 && w.player.book.days.length === pages; i++) advance(w, 0.1);
+    expect(w.player.book.days.length).toBe(pages + 1);
+    {
+      const page = w.player.book.days[w.player.book.days.length - 1];
+      for (const s of ownShips(w)) expect(page.byShip![s.id]).toEqual(s.own!.tally);
+    }
     const span = lastDays(w, 7)!;
     expect(span.days).toBe(7);
     const page = w.player.book.days[w.player.book.days.length - 1];
-    for (const s of ownShips(w)) expect(page.byShip![s.id]).toEqual(s.own!.tally);
     let voyages = 0, earned = 0;
     for (const s of ships) {
       const mine = shipLastDays(w, s, 7)!;
@@ -582,12 +590,19 @@ describe('the ship’s book: telling', () => {
     ships[0].own!.tally.repaid = 120;
     expect(read(ownBookHtml(w, ships[0]))).toContain('320금 (그중 120금은 갚음)');
     expect(read(ownBookHtml(w, ships[0]))).toContain(`지갑에 보탠 돈 ${Math.round(ships[0].own!.tally.earned).toLocaleString('en-US')}금`);
+    // (a ship the purse never had to help says nothing of debts — whether any of these needed help in its first
+    //  fortnight is the sea's doing, so one is given a clean slate)
+    const lent = ships[1].own!.tally.bail;
+    ships[1].own!.tally.bail = 0;
     expect(ownBookHtml(w, ships[1])).not.toContain('메워 준 빚');
+    ships[1].own!.tally.bail = lent;
     // the ship's last days: its voyages, and what it was to the purse on balance (what it paid in less what it was lent)
     const page = w.player.book.days[w.player.book.days.length - 1];
     const s1 = ships[1];
     const week = shipLastDays(w, s1, 7)!;
-    expect(read(ownBookHtml(w, s1))).toContain(`지갑에 +${Math.round(toPurse(week.tally)).toLocaleString('en-US')}금`);
+    // (in the black or in the red: a daring ship's first fortnight may well have cost the purse more than it brought)
+    const net = Math.round(toPurse(week.tally));
+    expect(read(ownBookHtml(w, s1))).toContain(`지갑에 ${net > 0 ? '+' : net < 0 ? '−' : ''}${Math.abs(net).toLocaleString('en-US')}금`);
     page.byShip![s1.id].bail += 9000;
     expect(read(ownBookHtml(w, s1))).toContain(`지갑에 −${Math.round(9000 - toPurse(week.tally)).toLocaleString('en-US')}금`);
     // a count that lost money on balance says so once, and not "n of them at a loss" on top

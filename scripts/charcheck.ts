@@ -1,0 +1,167 @@
+// What kind of life does each strategy lead? Not only how much it makes, but how evenly.
+//   npx tsx scripts/charcheck.ts [days] [seed...]
+// For each setting: three ships (launched on day 5, measured from day 65 on — a new ship is still finding its feet
+// before that: shipbook.ts, SCORE.young) on each sea. Prints what a ship makes in a day and how far the ships of one
+// setting lie apart, then the character of its voyages: how many, what one makes, how widely they scatter, the
+// share that lose money, the tenth-best and tenth-worst of a hundred, the best and worst of a ship's life, and
+// what the sea did to it (raids, what was taken, storms, coin the purse had to lend, ships lost).
+// The settings of this sea are meant to make about the same and to differ in kind: if the dials or the figures
+// behind them (src/sim/nerve.ts, NERVE) are touched, run this and see that no setting runs away with the profit a day
+// while the scatter still tells them apart.
+//   SETS=presets (default) | dials | bold | bold3 | greed | ends | mixed     which settings to try
+//   NERVE='{"trust":[0.4,1,2]}'                        other figures for nerve.ts, to see what each does
+//   PAR=4                                             seas run side by side
+import { spawn } from 'node:child_process';
+import { DIALS, setDial, setRule, setStrategy } from '../src/sim/fleet';
+import { NERVE } from '../src/sim/nerve';
+import { shipTallyBetween, toPurse } from '../src/sim/shipbook';
+import { advance } from '../src/sim/sim';
+import { createWorld } from '../src/sim/world';
+import type { OwnPreset, Ship, World } from '../src/sim/types';
+import { grantShip } from './grant';
+
+// (to try other figures: NERVE='{"trust":[0.4,1,2],"heed":[1,1,0.8]}')
+if (process.env.NERVE) Object.assign(NERVE as Record<string, readonly number[]>, JSON.parse(process.env.NERVE));
+const HOMES = ['auremar', 'tidewick', 'corran'];
+const LEAD = 60;
+
+/** set a ship up; `i` is its place among the three, `seed` the sea (for fleets of several settings) */
+type Tune = (w: World, s: Ship, i?: number, seed?: number) => string | void;
+const preset = (p: OwnPreset): Tune => (w, s) => { setStrategy(w, s.id, p); };
+const mid: Tune = (w, s) => { setStrategy(w, s.id, 'steady'); for (const d of DIALS) setDial(w, s.id, d, 0.5); };
+const SETS: Record<string, [string, Tune][]> = {
+  presets: [['steady', preset('steady')], ['daring', preset('daring')], ['pathfinder', preset('pathfinder')], ['provider', preset('provider')]],
+  dials: [['all dials 50', mid], ...DIALS.flatMap((d): [string, Tune][] => [
+    [`${d} 0`, (w, s) => { mid(w, s); setDial(w, s.id, d, 0); }],
+    [`${d} 100`, (w, s) => { mid(w, s); setDial(w, s.id, d, 1); }],
+  ])],
+  bold: [0, 0.25, 0.5, 0.75, 1].map((v): [string, Tune] => [`bold ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'bold', v); }]),
+  bold3: [0, 0.5, 1].map((v): [string, Tune] => [`bold ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'bold', v); }]),
+  greed: [0, 0.25, 0.5, 0.75, 1].map((v): [string, Tune] => [`greed ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'greed', v); }]),
+  // one of each on the same sea (which ship gets which setting turns with the seed): does a setting fare differently
+  // among ships of another kind than among its own? Reported by setting.
+  mixed: [['mixed', (w, s, i = 0, seed = 0) => { const p = (['steady', 'daring', 'provider'] as const)[(i + seed) % 3]; setStrategy(w, s.id, p); return p; }]],
+  // the two ends of the sea's temper with the switches left alike, to see what the dials alone do
+  ends: [
+    ['steady', preset('steady')],
+    ['steady, no shun', (w, s) => { setStrategy(w, s.id, 'steady'); setRule(w, s.id, 'shunDanger', false); }],
+    ['daring', preset('daring')],
+    ['daring, waits', (w, s) => { setStrategy(w, s.id, 'daring'); setRule(w, s.id, 'waitStorm', true); }],
+  ],
+};
+
+interface ShipLife {
+  days: number;
+  voyages: number[];
+  /** what the cargoes cost, on average */
+  stake: number;
+  profitADay: number;
+  purseADay: number;
+  raids: number;
+  robbed: number;
+  storms: number;
+  bail: number;
+  lost: boolean;
+  /** how a lost ship ended (sunk in a storm or a raid, or its crew gone ashore in debt) */
+  fate?: string;
+  /** the ship's own coin and hull at the end (what it holds beyond what reached the purse) */
+  gold: number;
+  /** the setting it sailed under, where the ships of one sea differ */
+  label?: string;
+}
+
+function life(seed: number, days: number, tune: Tune): ShipLife[] {
+  const w = createWorld(seed);
+  advance(w, 24 * 5);
+  const labels: (string | void)[] = [];
+  const mine = HOMES.map((home, i) => { const s = grantShip(w, home, 'steady')!; labels[i] = tune(w, s, i, seed); return s; });
+  advance(w, 24 * LEAD);
+  const from = mine.map((s) => ({ t: w.t, tally: { ...s.own!.tally }, alive: s.alive }));
+  const seen = mine.map((s) => s.own!.tally.voyages);
+  const sums = mine.map((s) => s.own!.tally.profit);
+  const voyages: number[][] = mine.map(() => []);
+  const endT = mine.map(() => w.t);
+  const spent = mine.map(() => 0);
+  const stakes: number[][] = mine.map(() => []);
+  for (let h = (5 + LEAD) * 24; h < days * 24; h += 2) {
+    advance(w, 2);
+    mine.forEach((s, i) => {
+      if (!from[i].alive) return;
+      const tl = s.own!.tally;
+      spent[i] = Math.max(spent[i], s.merchant?.trip?.spent ?? 0);
+      if (tl.voyages !== seen[i]) {
+        stakes[i].push(spent[i]);
+        spent[i] = 0;
+        // (two voyages cannot end within two hours: the difference of the sums is the one voyage's profit)
+        voyages[i].push(tl.profit - sums[i]);
+        seen[i] = tl.voyages;
+        sums[i] = tl.profit;
+      }
+      if (s.alive) endT[i] = w.t;
+    });
+  }
+  return mine.flatMap((s, i) => {
+    if (!from[i].alive) return [];
+    const d = Math.max(1, (endT[i] - from[i].t) / 24);
+    const t = shipTallyBetween(from[i].tally, s.own!.tally);
+    return [{ days: d, voyages: voyages[i], stake: mean(stakes[i]), profitADay: t.profit / d, purseADay: toPurse(t) / d, raids: t.raids, robbed: t.robbed, storms: t.storms, bail: t.bail, lost: !s.alive, fate: s.alive ? undefined : w.graveyard.find((g) => g.id === s.id)?.fate ?? '?', gold: s.alive ? s.gold : 0, label: labels[i] || undefined }];
+  });
+}
+
+const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+const sd = (xs: number[]) => { const m = mean(xs); return xs.length > 1 ? Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1)) : 0; };
+const at = (sorted: number[], q: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))] : 0);
+const n0 = (x: number, w = 5) => x.toFixed(0).padStart(w);
+
+/** how the lost ships ended: " (raid 2, storm 1)" */
+function fates(lives: ShipLife[]): string {
+  const by: Record<string, number> = {};
+  for (const l of lives) if (l.fate) by[l.fate] = (by[l.fate] ?? 0) + 1;
+  const parts = Object.entries(by).map(([k, n]) => `${k} ${n}`);
+  return parts.length ? ` (${parts.join(', ')})` : '';
+}
+
+function report(name: string, lives: ShipLife[]) {
+  const all = lives.flatMap((l) => l.voyages).sort((a, b) => a - b);
+  const perDay = lives.map((l) => l.profitADay);
+  const days = lives.reduce((a, l) => a + l.days, 0);
+  console.log(
+    `${name.padEnd(16)} ships ${String(lives.length).padStart(2)}  profit/day ${n0(mean(perDay), 4)} ±${n0(sd(perDay) / Math.sqrt(Math.max(1, lives.length)), 2)} (ships apart ${n0(sd(perDay), 3)})  purse/day ${n0(mean(lives.map((l) => l.purseADay)), 4)}` +
+    `  | voyages/100d ${n0((100 * all.length) / days, 3)}  stake ${n0(mean(lives.map((l) => l.stake)), 4)}  each ${n0(mean(all), 4)}  scatter ${n0(sd(all), 4)}  losing ${n0((100 * all.filter((v) => v < 0).length) / Math.max(1, all.length), 2)}%` +
+    `  p10 ${n0(at(all, 0.1), 5)}  p90 ${n0(at(all, 0.9), 5)}  best ${n0(mean(lives.map((l) => Math.max(0, ...l.voyages))), 5)}  worst ${n0(mean(lives.map((l) => Math.min(0, ...l.voyages))), 6)}` +
+    `  | raids/100d ${((100 * lives.reduce((a, l) => a + l.raids, 0)) / days).toFixed(1).padStart(4)}  robbed/100d ${n0((100 * lives.reduce((a, l) => a + l.robbed, 0)) / days, 4)}  storms/100d ${((100 * lives.reduce((a, l) => a + l.storms, 0)) / days).toFixed(1).padStart(4)}  bail/100d ${n0((100 * lives.reduce((a, l) => a + l.bail, 0)) / days, 4)}  lost ${lives.filter((l) => l.lost).length}${fates(lives)}`,
+  );
+}
+
+const sets = SETS[process.env.SETS ?? 'presets'] ?? SETS.presets;
+if (process.argv[2] === '--one') {
+  // (a child: one sea, every setting; the lives go back as a line of JSON)
+  const [, , , d, seed] = process.argv;
+  process.stdout.write(JSON.stringify(sets.map(([, tune]) => life(Number(seed), Number(d), tune))) + '\n');
+} else {
+  const days = Number(process.argv[2] ?? 310);
+  const seeds = process.argv.slice(3).map(Number).filter((n) => Number.isFinite(n));
+  if (!seeds.length) seeds.push(5, 7, 11, 13, 17, 23);
+  const par = Math.max(1, Number(process.env.PAR ?? 4));
+  const out: ShipLife[][][] = [];
+  const queue = [...seeds];
+  const worker = async () => {
+    for (let seed = queue.shift(); seed !== undefined; seed = queue.shift()) {
+      const text = await new Promise<string>((resolve, reject) => {
+        const child = spawn(process.execPath, [...process.execArgv, process.argv[1], '--one', String(days), String(seed)], { env: process.env, stdio: ['ignore', 'pipe', 'inherit'] });
+        let buf = '';
+        child.stdout.on('data', (c) => { buf += c; });
+        child.on('close', (code) => (code === 0 ? resolve(buf) : reject(new Error(`seed ${seed}: exit ${code}`))));
+      });
+      out.push(JSON.parse(text));
+    }
+  };
+  await Promise.all(Array.from({ length: par }, worker));
+  console.log(`${days} days (measured from day ${5 + LEAD}), seeds ${seeds.join(', ')} — three ships each`);
+  sets.forEach(([name], k) => {
+    const lives = out.flatMap((perSeed) => perSeed[k]);
+    const labels = [...new Set(lives.map((l) => l.label).filter(Boolean))] as string[];
+    if (labels.length) for (const label of labels) report(`${label} (${name})`, lives.filter((l) => l.label === label));
+    else report(name, lives);
+  });
+}

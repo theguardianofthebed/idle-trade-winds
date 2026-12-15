@@ -210,7 +210,10 @@ describe('worth a look now: each line is true of the world', () => {
 
     // two ships in it: the first is named and led to, the other counted
     const other = ships[1];
-    toSea(w, other);
+    // (both under way at once, each with a stretch of sea still before her: which of them is in harbour on a given
+    //  day is the sea's doing, and no test should lean on it)
+    for (let i = 0; i < 24 * 120 && ![s, other].every((x) => x.state === 'sailing' && courseLeft(x) > 120); i++) advance(w, 1);
+    expect([s.state, other.state]).toEqual(['sailing', 'sailing']);
     w.cells = [storm(w, s.pos), storm(w, other.pos)];
     w.player.favor = 100;
     const both = one(w, 'storm')!;
