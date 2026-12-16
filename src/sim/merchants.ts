@@ -79,8 +79,7 @@ interface Bundle {
 /** cargo already on its way to a port, as far as harbour talk reveals it */
 function incomingTo(w: World, s: Ship, dest: string): Partial<Record<GoodId, number>> {
   const out: Partial<Record<GoodId, number>> = {};
-  // (a bold captain of the player's does not stop to count what others carry: nerve.ts)
-  const aware = (0.35 + 0.65 * s.captain.traits.cunning) * nerve(s, 'heed');
+  const aware = 0.35 + 0.65 * s.captain.traits.cunning;
   for (const o of w.ships) {
     if (o === s || !o.alive || o.kind !== 'merchant' || o.destPortId !== dest) continue;
     for (const g of GOOD_IDS) if (o.cargo[g]) out[g] = (out[g] ?? 0) + o.cargo[g]! * aware;

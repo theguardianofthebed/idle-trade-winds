@@ -1,5 +1,5 @@
-// Nerve: what the 'bold' dial of the player's ships does (sim/nerve.ts) — how old a rumour is trusted, how thin a
-// margin is loaded, whether other ships' cargoes are counted, how far off a pirate is made out — and the harbour
+// Nerve: what the 'bold' dial of the player's ships does (sim/nerve.ts) — how old a rumour a careful captain
+// trusts, how thin a margin a bold one loads, how far off a pirate is made out — and the harbour
 // master's word for a captain told to go around dangerous waters. Only the player's ships; the dial at 50 is the
 // sea as it was. And the two figures a stretch of a ship's book keeps to tell one kind of trade from another: the
 // most and the least a voyage made.
@@ -78,7 +78,7 @@ describe('nerve: the dial', () => {
     expect((nerve(mine, 'lookout') - 1) / (NERVE.lookout[0] - 1)).toBeGreaterThan(0.55);
     expect(nerveTold(mine)).toBe('low');
     setStrategy(w, mine.id, 'daring');
-    expect((nerve(mine, 'trust') - 1) / (NERVE.trust[2] - 1)).toBeGreaterThan(0.8);
+    expect((nerve(mine, 'margin') - 1) / (NERVE.margin[2] - 1)).toBeGreaterThan(0.8);
     expect(nerveTold(mine)).toBe('high');
   });
 
@@ -120,14 +120,14 @@ describe('nerve: the dial', () => {
     // …and nerve.ts throws no dice and keeps nothing
     const src = readFileSync(join(dir, 'nerve.ts'), 'utf8');
     expect(src).not.toMatch(/rand\(|chance\(|gauss\(|Math\.random|Date\b/);
-    // the three places it is asked: a captain's reckoning, and the chase
-    expect(readFileSync(join(dir, 'merchants.ts'), 'utf8')).toMatch(/nerve\(s, 'trust'\)[\s\S]*nerve\(s, 'heed'\)[\s\S]*CARGO\.margin \* nerve\(s, 'margin'\)/);
+    // the places it is asked: a captain's reckoning, and the chase
+    expect(readFileSync(join(dir, 'merchants.ts'), 'utf8')).toMatch(/nerve\(s, 'trust'\)[\s\S]*CARGO\.margin \* nerve\(s, 'margin'\)/);
     expect(readFileSync(join(dir, 'pirates.ts'), 'utf8')).toMatch(/nerve\(t, 'lookout'\)/);
   });
 });
 
 describe('nerve: what a careful and a bold captain do differently', () => {
-  it('old talk: a careful captain takes it for little, a bold one for true — and news of the day is believed alike', () => {
+  it('old talk: a careful captain takes it for little (a bold one as anyone does) — and news of the day is believed alike', () => {
     const { w, mine, other } = sea();
     const g = GOOD_IDS[0];
     const base = GOOD[g].basePrice;
@@ -143,9 +143,11 @@ describe('nerve: what a careful and a bold captain do differently', () => {
     bold(w, mine, 1);
     const daring = told(mine, 6);
     expect(careful).toBeLessThan(mid - base * 0.2);
-    expect(daring).toBeGreaterThan(mid + base * 0.2);
     expect(careful).toBeCloseTo(base + base * Math.exp(-6 / (9 * NERVE.trust[0])), 9);
-    expect(daring).toBeCloseTo(base + base * Math.exp(-6 / (9 * NERVE.trust[2])), 9);
+    // a bold captain trusts old talk as anyone does, and no longer: measured (charcheck, forty seas), trusting it
+    // two or three times as long cost a 'daring' ship a tenth of what it brought the purse and paid it nothing
+    expect(NERVE.trust[2]).toBe(1);
+    expect(daring).toBeCloseTo(mid, 9);
     // (fresh news needs no trust)
     for (const v of [0, 1]) { bold(w, mine, v); expect(told(mine, 0)).toBeCloseTo(base * 2, 9); }
     // another house's captain: the usual nine days, whatever his temper
@@ -174,31 +176,7 @@ describe('nerve: what a careful and a bold captain do differently', () => {
       }
     }
     expect(more).toBeGreaterThan(0);
-    expect(CARGO.margin * NERVE.margin[2]).toBeLessThan(CARGO.margin / 2);
-  });
-
-  it('racing to a dear market: a bold captain counts less of what other ships already carry there', () => {
-    const { w, mine } = sea();
-    advance(w, 24 * 6);
-    for (let i = 0; i < 400 && !(mine.state === 'docked'); i++) advance(w, 0.5);
-    const here = mine.portId!;
-    // the richest cargo to be had here, and a fleet of other ships already carrying the same to that market
-    bold(w, mine, 0.5);
-    const best = only('heed', () => tradeOutlook(w, mine)).filter((o) => o.qty > 0 && o.top)[0];
-    expect(best, 'a cargo worth carrying from ' + here).toBeTruthy();
-    for (const s of w.ships) if (s.kind === 'merchant' && !s.own && s.destPortId === best.port) s.destPortId = null;
-    const rivals = w.ships.filter((s) => s.alive && s.kind === 'merchant' && !s.own).slice(0, 2);
-    const profit = (v: number) => only('heed', () => { bold(w, mine, v); return tradeOutlook(w, mine).find((o) => o.port === best.port)!.profit!; });
-    // (a few crates or a great many: a thin market is soon spoilt for everyone, and then nobody loads that good at all)
-    let ahead = 0;
-    for (const crates of [2, 4, 6, 8, 12, 16, 24, 40]) {
-      for (const r of rivals) { r.destPortId = best.port; r.cargo = { [best.top!]: crates }; }
-      const mid = profit(0.5), careful = profit(0), daring = profit(1);
-      expect(careful, `${crates} crates`).toBe(mid);
-      expect(daring, `${crates} crates`).toBeGreaterThanOrEqual(mid - 1e-9);
-      if (daring > mid + 1) ahead++;
-    }
-    expect(ahead).toBeGreaterThan(0);
+    expect(CARGO.margin * NERVE.margin[2]).toBeLessThanOrEqual(CARGO.margin * 0.75);
   });
 
   it('the lookout: a careful captain makes out a pirate from twice as far; nobody else’s eyes are changed', () => {

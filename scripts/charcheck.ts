@@ -10,10 +10,12 @@
 // a claim that two settings "make the same" against. The ± is how far the average might be off, from how the seas
 // differ (ships of one sea share its luck). The dial sweeps (`bold`) keep 'steady's switches; `boldopen` turns the
 // one that goes around dangerous waters off.
-// The settings of this sea are meant to make about the same and to differ in kind: if the dials or the figures
-// behind them (src/sim/nerve.ts, NERVE) are touched, run this and see that no setting runs away with the profit a day
-// while the scatter still tells them apart.
-//   SETS=presets (default) | dials | bold | boldopen | bold3 | greed | ends | mixed     which settings to try
+// The owner's word (2026-12-16): the side that takes the risk should make a little more. If the dials or the
+// figures behind them (src/sim/nerve.ts, NERVE) are touched, run `pair` on forty seas and `mixed` on eighteen and see
+// that 'daring' brings the purse a little more than 'steady' (5–15%; not the same, and not far more) while its
+// voyages still lose money oftener, it is raided oftener and it loses more ships. Never trust the seas a figure was
+// tuned on: a gain found on sixteen has vanished on forty fresh ones before.
+//   SETS=presets (default) | pair | dials | bold | boldopen | bold3 | greed | ends | mixed     which settings to try
 //   NERVE='{"trust":[0.4,1,2]}'                        other figures for nerve.ts, to see what each does
 //   PAR=4                                             seas run side by side
 import { spawn } from 'node:child_process';
@@ -25,7 +27,7 @@ import { createWorld } from '../src/sim/world';
 import type { OwnPreset, Ship, World } from '../src/sim/types';
 import { grantShip } from './grant';
 
-// (to try other figures: NERVE='{"trust":[0.4,1,2],"heed":[1,1,0.8]}')
+// (to try other figures: NERVE='{"trust":[0.4,1,2],"margin":[1,1,0.5]}')
 if (process.env.NERVE) Object.assign(NERVE as Record<string, readonly number[]>, JSON.parse(process.env.NERVE));
 const HOMES = ['auremar', 'tidewick', 'corran'];
 const LEAD = 60;
@@ -35,6 +37,8 @@ type Tune = (w: World, s: Ship, i?: number, seed?: number) => string | void;
 const preset = (p: OwnPreset): Tune => (w, s) => { setStrategy(w, s.id, p); };
 const mid: Tune = (w, s) => { setStrategy(w, s.id, 'steady'); for (const d of DIALS) setDial(w, s.id, d, 0.5); };
 const SETS: Record<string, [string, Tune][]> = {
+  // the two ends side by side: what the careful end is spared and what the bold end is paid for its risk
+  pair: [['steady', preset('steady')], ['daring', preset('daring')]],
   daring: [['daring', preset('daring')]],
   steady: [['steady', preset('steady')]],
   presets: [['steady', preset('steady')], ['daring', preset('daring')], ['pathfinder', preset('pathfinder')], ['provider', preset('provider')]],

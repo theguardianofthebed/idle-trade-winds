@@ -480,7 +480,9 @@ describe('the daybook: telling', () => {
       // the days it covers
       expect(text).toContain(lang === 'ko' ? `${Math.floor(from.t / 24) + 1}일째 → ${Math.floor(back.t / 24) + 1}일째 · 21일 동안` : `Day ${Math.floor(from.t / 24) + 1} → day ${Math.floor(back.t / 24) + 1} · 21 days`);
       // the purse then and now
-      expect(text).toContain(`${Math.round(from.purse).toLocaleString(loc)} → ${Math.round(back.purse).toLocaleString(loc)}`);
+      // (a purse in the red — it may lend beyond what it holds to save a ship — is told with a true minus sign)
+      const coin = (x: number) => Math.round(x).toLocaleString(loc).replace('-', '−');
+      expect(text).toContain(`${coin(from.purse)} → ${coin(back.purse)}`);
       // the ships then and now (one was lost)
       expect(text).toContain('3 → 2');
       expect(text).toContain(lang === 'ko' ? '배 1척을 잃음' : 'ships lost: 1');

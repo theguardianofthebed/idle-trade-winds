@@ -6,14 +6,16 @@
 // often (scripts/charcheck.ts). And the ready-made 'daring' made a tenth to a fifth more than 'steady' while losing
 // no oftener: the names promised a choice that was not there.
 //
-// The dial now sets the kind of trade a captain makes, and is meant to leave what reaches the purse in a day about
-// the same (once a ship has found its feet: a new ship with little coin is set back for long by a loss on a high stake):
+// The dial now sets the kind of trade a captain makes. The owner's word (2026-12-16): the side that takes the risk
+// should make a little more — were the purse filled alike either way, nobody would have cause to stake high.
 //  - a careful captain (below 40) trusts harbour talk some days old less, and keeps a sharp lookout, so that a
 //    pirate is made out far off and run from in time. One voyage in ten loses money, and seldom much;
-//  - a bold captain (above 60) takes old talk for true, loads crates of the thinnest margin too, and makes for a
-//    dear market without counting all that other ships already carry there. He loads more and sails oftener; one
-//    voyage in five loses money, and loses more. (What the dial does not do: his best voyages are no better than a
-//    careful captain's. A setting that stakes high for a larger prize is yet to be made — docs/ideas.md.)
+//  - a bold captain (above 60) takes old talk for true and loads crates of the thinnest margin too. He carries half
+//    as much again; nearly one voyage in five loses money, and loses more — and for that he brings the purse some
+//    5–10% more in a day, once the ship has found its feet (a new ship with little coin is set back for long by a
+//    loss on a high stake). (For some hours of 2026-12-16 a bold captain also took less heed of what other ships
+//    carried to the same market: that made him lose oftener and left him no better off than a careful one, and
+//    was taken out again when the owner asked that risk be paid.)
 //  - between 40 and 60 the dial is at rest: nothing is changed.
 // One switch belongs with it: a captain told to go around dangerous waters now asks the harbour master which waters
 // those are (the raids of the last days), and no longer goes by hearsay alone. Until then the switch cost a tenth of
@@ -32,12 +34,11 @@ import type { Ship, World } from './types';
  */
 export const NERVE = {
   /** the margin a crate must promise before it is loaded: times the usual (merchants.ts, CARGO.margin — a twentieth
-   *  of its cost; a bold captain loads at a hundredth) */
-  margin: [1, 1, 0.2],
-  /** how long harbour talk is trusted: times the usual nine days over which old prices fade from belief */
-  trust: [0.4, 1, 3],
-  /** how much heed is paid to cargo other ships are already carrying to the same market (times the captain's usual) */
-  heed: [1, 1, 0.7],
+   *  of its cost; a bold captain loads at a fortieth) */
+  margin: [1, 1, 0.5],
+  /** how long harbour talk is trusted: times the usual nine days over which old prices fade from belief (a careful
+   *  captain's doubt; a bold one trusts it as anyone does — see the header for why not longer) */
+  trust: [0.4, 1, 1],
   /** how far off a pirate closing in is made out (times the usual) */
   lookout: [2, 1, 1],
 } as const;
