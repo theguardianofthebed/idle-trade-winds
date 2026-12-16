@@ -62,7 +62,7 @@ export function believedPrice(w: World, s: Ship, portId: string, g: GoodId): { p
   const base = GOOD[g].basePrice;
   if (!note || note.p[g] == null) return { p: base, age: 99 };
   const age = Math.max(0, dayOf(w.t) - note.day);
-  // (a careful captain of the player's takes old talk for little, a bold one for true: nerve.ts)
+  // (a careful captain of the player's takes old talk for little; a bold one trusts it as anyone does: nerve.ts)
   const conf = Math.exp(-age / (9 * nerve(s, 'trust')));
   return { p: lerp(base, note.p[g]!, conf), age };
 }
@@ -338,8 +338,9 @@ export function merchantPlan(w: World, s: Ship) {
       key, params: { port: d.id, good: bundle.top ?? '', qty: bundle.qty }, score, chosen: false,
       parts: { profit: Math.round(profit), risk: -Math.round(riskCost), habit: Math.round(habit * 100) / 100, days: Math.round(days * 10) / 10, danger: Math.round(risk.p * 100) },
       bundle, dest: d.id, reasons, shun: shuns && risk.p > SHUN_RISK,
-      // (how this captain of the player's stakes had a hand in the cargo — not in one chosen with the prices told: nerve.ts)
-      stake: key === 'opt.trade' && s.insightUntil <= w.t ? told : null,
+      // (how this captain of the player's stakes had a hand in the cargo. A careful one told the prices doubts no
+      //  talk — there is none to doubt — and says nothing; a bold one loads the thin crates all the same: nerve.ts)
+      stake: key === 'opt.trade' && (told === 'high' || s.insightUntil <= w.t) ? told : null,
     });
   }
   // a ship told to shun danger leaves the dangerous roads aside, as long as some safer road is open
@@ -427,6 +428,10 @@ export function sailByOrder(w: World, s: Ship, dest: string, load: boolean) {
       const bp = believedPrice(w, s, dest, b.top!);
       reasons.push({ key: 'why.cheapHere', params: { good: b.top!, port: here.id, pct: Math.round((here.price[b.top!] / GOOD[b.top!].basePrice - 1) * 100) }, weight: 0.5 });
       reasons.push({ key: bp.age > 20 ? 'why.guessThere' : 'why.dearThere', params: { good: b.top!, port: dest, price: Math.round(bp.p), age: Math.min(bp.age, 99) }, weight: 0.5 });
+      // (the harbour is the player's choice, the cargo for it the captain's: how he stakes has its hand in that
+      //  too, and he says so as he does of a voyage of his own choosing — nerve.ts)
+      const told = nerveTold(s);
+      if (told === 'high' || (told === 'low' && s.insightUntil <= w.t)) reasons.push({ key: told === 'high' ? 'why.stakeHigh' : 'why.stakeLow', weight: told === 'high' ? 0.25 : 0.2 });
     } else reasons.push({ key: 'why.nothingToLoad', params: { port: dest }, weight: -0.3 });
   }
   s.decision = {

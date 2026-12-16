@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { dayOf } from '../src/sim/chronicle';
 import { GOOD, GOOD_IDS } from '../src/sim/data';
 import { noteVoyage } from '../src/sim/daybook';
-import { orderSail, setDial, setRule, setStrategy } from '../src/sim/fleet';
+import { canOrderSail, orderSail, setDial, setRule, setStrategy } from '../src/sim/fleet';
 import { CARGO, SHUN_RISK, believedPrice, merchantPlan, routeRisk, tradeOutlook } from '../src/sim/merchants';
 import { portPathWaters } from '../src/sim/nav';
 import { NERVE, NERVE_REST, dangerSeen, nerve, nerveTold, type NerveKey } from '../src/sim/nerve';
@@ -318,13 +318,49 @@ describe('nerve: what a careful and a bold captain do differently', () => {
       expect(keys.length).toBeLessThanOrEqual(6);
     }
     expect(seen).toBeGreaterThan(3);
-    // told the prices: the cargo is chosen by what the markets pay today, and the captain's habit has no hand in it
-    setStrategy(w, mine.id, 'daring');
+    // told the prices, a careful captain has no talk left to doubt: the dial does nothing to his cargo, and he says nothing of it
     for (let h = 0; h < 30 * 24; h++) {
       mine.insightUntil = w.t + 48;
       advance(w, 1);
       const d = mine.decision;
       if (d && d.key === 'goal.trade' && d.t > w.t - 1) expect(d.reasons.some((r) => r.key.startsWith('why.stake'))).toBe(false);
+    }
+    // a bold one loads the thin crates all the same, prices told or not — and says so (the dial is never at work in silence)
+    setStrategy(w, mine.id, 'daring');
+    let bold = 0, trades = 0;
+    for (let h = 0; h < 40 * 24; h++) {
+      mine.insightUntil = w.t + 48;
+      advance(w, 1);
+      const d = mine.decision;
+      if (!d || d.key !== 'goal.trade' || d.t <= w.t - 1) continue;
+      trades++;
+      const keys = d.reasons.map((r) => r.key);
+      expect(keys).not.toContain('why.stakeLow');
+      // (the reasons are cut at six: with the prices told there is one more to say, and the stake may fall off the end)
+      if (keys.includes('why.stakeHigh')) { bold++; expect(keys[keys.length - 1]).toBe('why.stakeHigh'); }
+      else expect(keys.length).toBe(6);
+    }
+    expect(trades).toBeGreaterThan(5);
+    expect(bold).toBeGreaterThan(3);
+  });
+
+  it('a voyage to a harbour the player named: the cargo for it is the captain’s, and he says how he stakes there too', () => {
+    for (const [strategy, key] of [['daring', 'why.stakeHigh'], ['steady', 'why.stakeLow']] as const) {
+      const { w, mine } = sea(7);
+      setStrategy(w, mine.id, strategy);
+      let loaded = 0;
+      for (let h = 0; h < 60 * 24 && loaded < 4; h++) {
+        advance(w, 1);
+        if (mine.state !== 'docked' || mine.own!.order) continue;
+        const to = ['auremar', 'tidewick', 'corran', 'saffron'].find((id) => id !== mine.portId && canOrderSail(w, mine.id, id).ok);
+        if (!to || !orderSail(w, mine.id, to, true)) continue;
+        for (let k = 0; k < 24 && mine.decision?.key !== 'goal.order'; k++) advance(w, 0.5);
+        const d = mine.decision!;
+        if (d.key !== 'goal.order' || !d.params.good) continue;
+        loaded++;
+        expect(d.reasons.map((r) => r.key), strategy).toContain(key);
+      }
+      expect(loaded, strategy).toBeGreaterThan(1);
     }
   });
 

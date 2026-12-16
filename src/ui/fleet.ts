@@ -211,6 +211,9 @@ export const STAKE = {
   days: 30,
   /** … and is not spoken of before the book has this many (a few days say nothing of a ship's earnings) */
   least: 7,
+  /** days of saving beyond this are told as "more than" so many (ships that bring next to nothing would make it a
+   *  figure of hundreds of years, true and of no use) */
+  most: 5000,
 };
 
 /** what the player's ships brought the purse in a day, over the daybook's last days (their earnings and the loans
@@ -227,7 +230,8 @@ export function purseADay(w: World): { days: number; gold: number } | null {
  * so the place of any ship lost costs what the newest hull did — with four ships afloat, 150,000 gold whichever of
  * them goes down. A player who has just paid that for the fourth knows the price; that the first ship, bought for
  * 1,200, now stakes as much is what this line is for. It stands by the blessing because a blessing is the one thing
- * the player can do about it: ships are lost to storms above all, under any strategy (scripts/charcheck.ts), and a
+ * the player can do about it: ships are lost to storms above all — the careful and the bold alike, as far as was
+ * measured (scripts/charcheck.ts: 'steady' and 'daring', unblessed, three ships a sea, 310 days) — and a
  * blessing turns most of a storm's blows aside. The figures are the yard's and the daybook's; nothing is decided here.
  */
 export function ownStakeHtml(w: World, s: Ship): string {
@@ -237,7 +241,10 @@ export function ownStakeHtml(w: World, s: Ship): string {
   if (!others) return `<p class="boon-books stake">${t('own.stake.last', { favor: FIRST_FAVOR, gold: fmt(gold) })}</p>`;
   let say = t('own.stake', { gold: `<b>${fmt(gold)}</b>` });
   const pays = purseADay(w);
-  if (pays) say += ' ' + t('own.stake.days', { n: pays.days, days: fmt(Math.ceil(gold / pays.gold)) });
+  if (pays) {
+    const days = Math.ceil(gold / pays.gold);
+    say += ' ' + (days > STAKE.most ? t('own.stake.days.long', { n: pays.days, days: fmt(STAKE.most) }) : t('own.stake.days', { n: pays.days, days: fmt(days) }));
+  }
   return `<p class="boon-books stake">${say}</p>`;
 }
 

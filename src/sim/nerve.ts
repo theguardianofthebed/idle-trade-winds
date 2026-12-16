@@ -10,9 +10,9 @@
 // should make a little more — were the purse filled alike either way, nobody would have cause to stake high.
 //  - a careful captain (below 40) trusts harbour talk some days old less, and keeps a sharp lookout, so that a
 //    pirate is made out far off and run from in time. One voyage in ten loses money, and seldom much;
-//  - a bold captain (above 60) takes old talk for true and loads crates of the thinnest margin too. He carries half
-//    as much again; nearly one voyage in five loses money, and loses more — and for that he brings the purse some
-//    5–10% more in a day, once the ship has found its feet (a new ship with little coin is set back for long by a
+//  - a bold captain (above 60) loads crates of the thinnest margin too (old talk he trusts as anyone does). He
+//    carries a third as much again; one voyage in seven loses money, and loses more — and for that he brings the
+//    purse some 5–10% more in a day, once the ship has found its feet (a new ship with little coin is set back for long by a
 //    loss on a high stake). (For some hours of 2026-12-16 a bold captain also took less heed of what other ships
 //    carried to the same market: that made him lose oftener and left him no better off than a careful one, and
 //    was taken out again when the owner asked that risk be paid.)

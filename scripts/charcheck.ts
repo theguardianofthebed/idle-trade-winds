@@ -28,7 +28,12 @@ import type { OwnPreset, Ship, World } from '../src/sim/types';
 import { grantShip } from './grant';
 
 // (to try other figures: NERVE='{"trust":[0.4,1,2],"margin":[1,1,0.5]}')
-if (process.env.NERVE) Object.assign(NERVE as Record<string, readonly number[]>, JSON.parse(process.env.NERVE));
+if (process.env.NERVE) {
+  const tried = JSON.parse(process.env.NERVE) as Record<string, readonly number[]>;
+  // (a figure nerve.ts no longer has would be taken without a word and change nothing: a rule "measured" that is not there)
+  for (const k of Object.keys(tried)) if (!(k in NERVE)) throw new Error(`NERVE has no figure '${k}' (it has: ${Object.keys(NERVE).join(', ')})`);
+  Object.assign(NERVE as Record<string, readonly number[]>, tried);
+}
 const HOMES = ['auremar', 'tidewick', 'corran'];
 const LEAD = 60;
 
