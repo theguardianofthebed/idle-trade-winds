@@ -146,6 +146,16 @@ export function cheapestHull(w: World): number {
   return Math.min(...DESIGN_IDS.map((d) => launchCost(w, d).gold));
 }
 
+/**
+ * What a new ship in this one's place would cost, were this one lost: the least gold that builds a hull with this
+ * ship gone. The yard prices a hull by how many ships are afloat, not by which ship went — so the loss of any ship
+ * of five leaves a place as dear as the fifth was. (With no other ship afloat Favour launches a plain trader again:
+ * launchCost.) Nothing here is a rule of its own: it is the yard's price, asked of the fleet as it would be.
+ */
+export function hullAfterLoss(w: World, shipId: string): number {
+  return cheapestHull({ ...w, ships: w.ships.filter((x) => x.id !== shipId) } as World);
+}
+
 export type Pay = 'favor' | 'gold';
 
 export function canLaunch(w: World, portId: string, pay: Pay, design: DesignId = 'trader'): { ok: boolean; why?: string } {

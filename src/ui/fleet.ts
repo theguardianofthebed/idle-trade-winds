@@ -2,7 +2,8 @@
 // orders block in a ship's panel, and the fleet lines in harbour and house panels.
 import { BOON, FAVOR_DAILY, blessed, informed } from '../sim/boon';
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
-import { AWAIT_HOURS, awaitsWord, DIALS, HULL_PRICE, IDLE_HOURS, OWN_FLOAT, OWN_MAX, RULE_IDS, STRATEGY_IDS, canLaunch, canOrderSail, canSponsor, cheapestHull, inTheRed, launchCost, ownShips, purse, sponsorCost, type Pay } from '../sim/fleet';
+import { AWAIT_HOURS, awaitsWord, DIALS, HULL_PRICE, FIRST_FAVOR, IDLE_HOURS, OWN_FLOAT, OWN_MAX, RULE_IDS, STRATEGY_IDS, canLaunch, canOrderSail, canSponsor, cheapestHull, hullAfterLoss, inTheRed, launchCost, ownShips, purse, sponsorCost, type Pay } from '../sim/fleet';
+import { lastDays } from '../sim/daybook';
 import { tradeOutlook, type Outlook } from '../sim/merchants';
 import { FLAG, flagHouse, fleetDues, hasFlag } from '../sim/flag';
 import { netWorth } from '../sim/world';
@@ -201,7 +202,43 @@ export function ownBoonHtml(w: World, s: Ship): string {
   };
   let out = `<div class="boons">${box('whisper', informed(w, s), s.insightUntil, 'own.boon.told')}${box('bless', blessed(w, s), s.blessedUntil, 'own.boon.blessed')}</div>`;
   if (s.spared > 0) out += `<p class="boon-books">${t('own.boon.spared', { n: `<b>${s.spared}</b>` })}</p>`;
+  out += ownStakeHtml(w, s);
   return out + `<p class="hint">${t('own.boon.hint', { daily: FAVOR_DAILY, max: w.player.favorMax })}</p>`;
+}
+
+export const STAKE = {
+  /** what the ships bring the purse in a day is taken from this many of the daybook's last days … */
+  days: 30,
+  /** … and is not spoken of before the book has this many (a few days say nothing of a ship's earnings) */
+  least: 7,
+};
+
+/** what the player's ships brought the purse in a day, over the daybook's last days (their earnings and the loans
+ *  they paid back, less what the purse lent them); null while the book is too young to say, or they brought nothing */
+export function purseADay(w: World): { days: number; gold: number } | null {
+  const span = lastDays(w, STAKE.days);
+  if (!span || span.days < STAKE.least) return null;
+  const gold = (span.tally.earned + span.tally.repaid - span.tally.bail) / span.days;
+  return gold > 0.5 ? { days: span.days, gold } : null;
+}
+
+/**
+ * Under a ship's blessings: what the loss of her would cost. The yard prices a hull by how many ships are afloat,
+ * so the place of any ship lost costs what the newest hull did — with four ships afloat, 150,000 gold whichever of
+ * them goes down. A player who has just paid that for the fourth knows the price; that the first ship, bought for
+ * 1,200, now stakes as much is what this line is for. It stands by the blessing because a blessing is the one thing
+ * the player can do about it: ships are lost to storms above all, under any strategy (scripts/charcheck.ts), and a
+ * blessing turns most of a storm's blows aside. The figures are the yard's and the daybook's; nothing is decided here.
+ */
+export function ownStakeHtml(w: World, s: Ship): string {
+  const gold = hullAfterLoss(w, s.id);
+  const others = ownShips(w).filter((x) => x.id !== s.id).length;
+  // (the only ship afloat: Favour launches a plain trader again — launchCost, as the yard reckons with no ship afloat)
+  if (!others) return `<p class="boon-books stake">${t('own.stake.last', { favor: FIRST_FAVOR, gold: fmt(gold) })}</p>`;
+  let say = t('own.stake', { gold: `<b>${fmt(gold)}</b>` });
+  const pays = purseADay(w);
+  if (pays) say += ' ' + t('own.stake.days', { n: pays.days, days: fmt(Math.ceil(gold / pays.gold)) });
+  return `<p class="boon-books stake">${say}</p>`;
 }
 
 function orderNow(w: World, s: Ship): string {
@@ -299,9 +336,8 @@ const shortOf = (w: World, design: DesignId) => Math.max(0, Math.ceil(launchCost
 export function retireAsk(w: World, s: Ship): string {
   const back = Math.max(0, Math.round(netWorth(w, s)) - OWN_FLOAT);
   // (the yard's price with this ship gone: the same reckoning as the yard's, on the fleet as it would be)
-  const after = { ...w, ships: w.ships.filter((x) => x.id !== s.id) } as World;
-  const last = ownShips(after).length === 0;
-  return t(last ? 'own.retire.confirm.last' : 'own.retire.confirm', { ship: L(s.name), back: fmt(back), gold: fmt(cheapestHull(after)), favor: launchCost(after).favor });
+  const last = !ownShips(w).some((x) => x.id !== s.id);
+  return t(last ? 'own.retire.confirm.last' : 'own.retire.confirm', { ship: L(s.name), back: fmt(back), gold: fmt(hullAfterLoss(w, s.id)), favor: FIRST_FAVOR });
 }
 
 function launchBtn(w: World, portId: string, pay: Pay, design: DesignId): string {
