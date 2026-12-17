@@ -98,6 +98,37 @@ export function batteredNow(w: World, s: Ship): boolean {
   return s.alive && s.state !== 'docked' && s.hull < NEXT.hurtHull && weatherAt(w, s.pos).storm > STORM_HARM;
 }
 
+export const HOUND = {
+  /** robbed this many times or more … */
+  raids: 2,
+  /** … within this many days (today and the closed days of the daybook before it) */
+  days: 7,
+};
+
+/** how many times pirates have robbed this ship in the last HOUND.days days, today among them (run down and not
+ *  beaten off — the ship's own count: shipbook.ts) */
+export function robbedLately(w: World, s: Ship): number {
+  if (!s.own) return 0;
+  const pages = w.player.book.days;
+  const before = pages[pages.length - HOUND.days]?.byShip?.[s.id];
+  const tl = s.own.tally;
+  return tl.raids - tl.beaten - (before ? before.raids - before.beaten : 0);
+}
+
+/**
+ * Is this ship being hounded into debt by pirates? In the red, robbed again and again these last days, and not
+ * told to go around dangerous waters — the one switch that keeps a ship out of their way (nerve.ts: dangerSeen).
+ * The line about a ship in debt then says so, and names the switch.
+ * (Measured, scripts/houndcheck.ts — 720 ships of "bold stakes" on 240 seas, their first 60 days: a ship of the
+ * player's lost to debt is nearly always this ship, in her first weeks, with no coin behind her to hire guards.
+ * With the switch flipped when the line says so she is robbed a quarter to a third less in the two weeks after.
+ * Once the purse can no longer cover her it is often too late: of eight such ships, five or six are lost all the
+ * same. So the line promises fewer pirates, and not that the ship is saved.)
+ */
+export function hounded(w: World, s: Ship): boolean {
+  return !!s.own && s.alive && !s.own.rules.shunDanger && inTheRed(w, s) && robbedLately(w, s) >= HOUND.raids;
+}
+
 /** how far a ship still has to sail to the end of its course (0 in harbour) */
 function courseLeft(s: Ship): number {
   if (s.state === 'docked') return 0;
@@ -163,6 +194,9 @@ export function nextUp(w: World): Nudge[] {
   const red = mine.filter((s) => inTheRed(w, s));
   const lost = red.length > 0 && !purseCovers(w, red);
   const debt = (): Nudge => {
+    // (robbed into it by pirates, and not told to go around them: the line says what has happened and which switch helps)
+    const dogged = red.find((s) => hounded(w, s));
+    if (dogged) return { kind: 'debt', tone: lost ? 'warn' : '', key: `next.debt${lost ? '.thin' : ''}.hound`, params: { ship: shipName(dogged), n: robbedLately(w, dogged), days: HOUND.days, rule: t('own.rule.shunDanger') }, ship: dogged.id };
     const f = firstAnd(red, shipName);
     return { kind: 'debt', tone: lost ? 'warn' : '', key: `next.debt${lost ? '.thin' : ''}${f.n ? '.more' : ''}`, params: { ship: f.name, n: f.n }, ship: red[0].id };
   };

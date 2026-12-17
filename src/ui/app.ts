@@ -836,7 +836,13 @@ export class App {
     const { ship, port, yard, nudge: kind } = n.dataset;
     // (seeing to a line of the card in the panel it led to is not "going on to something else": see bind())
     if (n.closest('.awaycard')) this.awayWorking = true;
-    if (ship && this.w.ships.some((s) => s.id === ship && s.alive)) { this.select({ kind: 'ship', id: ship }, true); return; }
+    if (ship && this.w.ships.some((s) => s.id === ship && s.alive)) {
+      // (a ship in debt: what there is to do about it is her strategy, and its switches lie further down her panel — unfolded)
+      if (kind === 'debt') this.fleetUi.tune = true;
+      this.select({ kind: 'ship', id: ship }, true);
+      if (kind === 'debt') this.showIn('.rules');
+      return;
+    }
     if (port && this.w.ports[port]) {
       if (yard) this.fleetUi.yard = true; // (set before the panel changes: a yard stays open from harbour to harbour)
       this.select({ kind: 'port', id: port }, true);

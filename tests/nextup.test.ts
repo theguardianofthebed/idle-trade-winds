@@ -5,9 +5,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BOON, FAVOR_DAILY, blessed } from '../src/sim/boon';
 import { emit } from '../src/sim/chronicle';
+import { resolveRaid } from '../src/sim/combat';
 import { settleDebts } from '../src/sim/crew';
 import { OWN_FACTION, PORT } from '../src/sim/data';
-import { OWN_MAX, OWN_OVERDRAFT, canLaunch, canSponsor, cheapestHull, inTheRed, launchCost, orderHold, ownShips, purse, retireOwn, setAuto, setPledge, sponsor } from '../src/sim/fleet';
+import { OWN_MAX, OWN_OVERDRAFT, canLaunch, canSponsor, cheapestHull, inTheRed, launchCost, orderHold, ownShips, purse, retireOwn, setAuto, setPledge, setRule, setStrategy, sponsor } from '../src/sim/fleet';
 import { FLAG, canFound, foundFleet, houseHomes, joinHouse } from '../src/sim/flag';
 import { daysToFade, fadePatronage, patronStep } from '../src/sim/patron';
 import { canDeed, doDeed } from '../src/sim/player';
@@ -18,11 +19,11 @@ import { DESIGN_IDS } from '../src/sim/yard';
 import { createWorld } from '../src/sim/world';
 import type { Ship, WeatherCell, World } from '../src/sim/types';
 import { awayHtml, markNow } from '../src/ui/daybook';
-import { fleetDockHtml, keeperHtml } from '../src/ui/fleet';
+import { fleetDockHtml, keeperHtml, newFleetUi, ownOrdersHtml } from '../src/ui/fleet';
 import { bindWorld, setLang } from '../src/ui/i18n';
 import { en } from '../src/ui/lang/en';
 import { ko } from '../src/ui/lang/ko';
-import { NEXT, nextBadgeHtml, nextUp, nextUpHtml, batteredNow, purseCovers, stormAhead, yardPort, type Nudge, type NudgeKind } from '../src/ui/nextup';
+import { HOUND, NEXT, nextBadgeHtml, nextUp, nextUpHtml, batteredNow, hounded, purseCovers, robbedLately, stormAhead, yardPort, type Nudge, type NudgeKind } from '../src/ui/nextup';
 import { grantShip } from '../scripts/grant';
 
 const PORTS = ['auremar', 'wren', 'saffron', 'tidewick', 'corran'];
@@ -597,6 +598,91 @@ describe('worth a look now: each line is true of the world', () => {
     ships[0].gold = 500;
     expect(kinds(w)).not.toContain('debt');
   });
+
+  it('a ship robbed into debt by pirates: the line says how often she was robbed these last days, as the sea counted it, and names the switch that keeps her out of their way — until it is on', () => {
+    const { w, ships } = quiet(2);
+    const [a, b] = ships;
+    setStrategy(w, a.id, 'daring');
+    expect(a.own!.rules.shunDanger).toBe(false);
+    const pirate = w.ships.find((x) => x.kind === 'pirate' && x.alive)!;
+    /** pirates run her down where she lies, by the simulation's own reckoning of a raid; how many times she was robbed (and not sunk) */
+    const raid = (times: number) => {
+      let robbed = 0;
+      for (let i = 0; i < 40 && robbed < times; i++) {
+        a.cargo = { wine: 20 };
+        a.hull = 100;
+        a.crew = a.maxCrew;
+        const before = a.own!.tally.robbed;
+        resolveRaid(w, pirate, a);
+        expect(a.alive).toBe(true);
+        if (a.own!.tally.robbed > before) robbed++;
+      }
+      a.cargo = {};
+      return robbed;
+    };
+    const inDebt = () => { a.gold = -900; a.cargo = {}; a.debt = 0; };
+    setPurse(w, 5000);
+
+    // in debt, and never robbed: the plain line
+    inDebt();
+    expect(hounded(w, a)).toBe(false);
+    expect(one(w, 'debt')).toMatchObject({ key: 'next.debt', ship: a.id });
+    // robbed once: not yet
+    expect(raid(1)).toBe(1);
+    inDebt();
+    expect(robbedLately(w, a)).toBe(1);
+    expect(one(w, 'debt')!.key).toBe('next.debt');
+    // robbed again: said, with the count and the switch by the name the ship's panel gives it
+    expect(raid(HOUND.raids - 1)).toBe(HOUND.raids - 1);
+    inDebt();
+    const tl = a.own!.tally;
+    expect(robbedLately(w, a)).toBe(tl.raids - tl.beaten);
+    expect(robbedLately(w, a)).toBe(HOUND.raids);
+    expect(hounded(w, a)).toBe(true);
+    const line = one(w, 'debt')!;
+    expect(line).toMatchObject({ key: 'next.debt.hound', tone: '', ship: a.id, params: { n: HOUND.raids, days: HOUND.days, rule: en['own.rule.shunDanger'] } });
+    expect(read(nextUpHtml(w))).toContain(`has been robbed by pirates ${HOUND.raids} times in the last ${HOUND.days} days`);
+    expect(read(nextUpHtml(w))).toContain(`with ‘${en['own.rule.shunDanger']}’ switched on`);
+    // (the switch it names is one the ship's own panel shows, and it is off there)
+    expect(ownOrdersHtml(w, a, newFleetUi())).toMatch(/aria-checked="false" data-own="rule" data-rule="shunDanger"/);
+    setLang('ko');
+    expect(read(nextUpHtml(w))).toContain(`지난 ${HOUND.days}일 동안 해적에게 ${HOUND.raids}번 털려 빚을 갚지 못하고 있습니다. 지갑이 메워 주겠지만, 이 배의 ‘위험한 바다는 돌아가기’를 켜면 해적을 덜 만납니다.`);
+    setLang('en');
+    // it is plain news while the purse covers her, and a warning said first when it cannot
+    expect(nextUp(w)[nextUp(w).length - 1].kind).toBe('debt');
+    setPurse(w, -OWN_OVERDRAFT);
+    expect(nextUp(w)[0]).toMatchObject({ kind: 'debt', key: 'next.debt.thin.hound', tone: 'warn', ship: a.id });
+    setPurse(w, 5000);
+    // another ship in debt that pirates have left alone is not the one named
+    b.gold = -900; b.cargo = {}; b.debt = 0;
+    expect(one(w, 'debt')).toMatchObject({ key: 'next.debt.hound', ship: a.id });
+    b.gold = 600;
+    // a fight she won is no robbery
+    a.own!.tally.beaten += 1;
+    expect(robbedLately(w, a)).toBe(HOUND.raids - 1);
+    expect(one(w, 'debt')!.key).toBe('next.debt');
+    a.own!.tally.beaten -= 1;
+    // the player does what the line says: it has no more to say than of any ship in debt
+    const told = serialize(w);
+    nextUp(w);
+    expect(serialize(w)).toBe(told);
+    expect(setRule(w, a.id, 'shunDanger', true)).toBe(true);
+    expect(hounded(w, a)).toBe(false);
+    expect(one(w, 'debt')).toMatchObject({ key: 'next.debt', ship: a.id });
+    setRule(w, a.id, 'shunDanger', false);
+    expect(one(w, 'debt')!.key).toBe('next.debt.hound');
+    // out of debt: nothing is said, however often she was robbed
+    a.gold = 900;
+    expect(kinds(w)).not.toContain('debt');
+    // and robberies of more than HOUND.days days ago are forgotten
+    const then = tl.raids - tl.beaten;
+    setAuto(w, a.id, false);
+    advance(w, 24 * (HOUND.days + 1));
+    expect(a.alive).toBe(true);
+    inDebt();
+    expect(robbedLately(w, a)).toBe(a.own!.tally.raids - a.own!.tally.beaten - then);
+    if (robbedLately(w, a) < HOUND.raids) expect(one(w, 'debt')!.key).not.toContain('hound');
+  }, 30000);
 });
 
 describe('worth a look now: how it is shown', () => {
@@ -736,7 +822,7 @@ describe('worth a look now: how it is shown', () => {
     const keys = new Set<string>();
     for (const m of src.matchAll(/'((?:next|flag\.next)\.[a-z.]+)'/g)) keys.add(m[1]);
     // (keys put together from parts)
-    for (const k of ['next.debt', 'next.debt.more', 'next.debt.thin', 'next.debt.thin.more']) keys.add(k);
+    for (const k of ['next.debt', 'next.debt.more', 'next.debt.thin', 'next.debt.thin.more', 'next.debt.hound', 'next.debt.thin.hound']) keys.add(k);
     expect(keys.size).toBeGreaterThanOrEqual(20);
     for (const k of keys) {
       expect(en[k], k).toBeTruthy();

@@ -783,6 +783,8 @@ export const en: Record<string, string> = {
   'next.debt.more': '{ship} and {n} more cannot clear their debts. The purse will cover them, but their strategies are worth a look.',
   'next.debt.thin': '{ship} cannot clear her debts, and the purse cannot cover them either. As things stand she will be lost.',
   'next.debt.thin.more': '{ship} and {n} more cannot clear their debts, and the purse cannot cover them all. As things stand a ship will be lost.',
+  'next.debt.hound': '{ship} has been robbed by pirates {n} times in the last {days} days and cannot clear her debts. The purse will cover them, but with ‘{rule}’ switched on she will meet fewer pirates.',
+  'next.debt.thin.hound': '{ship} has been robbed by pirates {n} times in the last {days} days and cannot clear her debts, and the purse cannot cover them either. As things stand a ship will be lost. With ‘{rule}’ switched on she will meet fewer pirates.',
   'next.await': '{ship} is waiting for your word at {port}.',
   'next.await.more': '{ship} and {n} more are waiting in harbour for your word.',
   'next.hurt': '{ship} is in a storm with her hull badly hurt, and may not last it out. “{deed}” ({cost} Favour), given now, turns most of the blows still to come aside.',
