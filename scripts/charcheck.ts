@@ -15,7 +15,9 @@
 // that 'daring' brings the purse a little more than 'steady' (5–15%; not the same, and not far more) while its
 // voyages still lose money oftener, it is raided oftener and it loses more ships. Never trust the seas a figure was
 // tuned on: a gain found on sixteen has vanished on forty fresh ones before.
-//   SETS=presets (default) | pair | dials | bold | boldopen | bold3 | greed | ends | mixed     which settings to try
+//   SETS=presets (default) | pair | dials | bold | boldopen | bold3 | greed | greed3 | ends | mixed     which settings to try
+//   LEAD=0                                            measure from the day of launching (a new ship's first weeks;
+//                                                     give the days to run as well, e.g. LEAD=0 … 45). Default 60
 //   NERVE='{"trust":[0.4,1,2]}'                        other figures for nerve.ts, to see what each does
 //   PAR=4                                             seas run side by side
 import { spawn } from 'node:child_process';
@@ -35,7 +37,8 @@ if (process.env.NERVE) {
   Object.assign(NERVE as Record<string, readonly number[]>, tried);
 }
 const HOMES = ['auremar', 'tidewick', 'corran'];
-const LEAD = 60;
+const LEAD = Number(process.env.LEAD || 60);
+if (!Number.isFinite(LEAD) || LEAD < 0) throw new Error(`LEAD must be a number of days (got '${process.env.LEAD}')`);
 
 /** set a ship up; `i` is its place among the three, `seed` the sea (for fleets of several settings) */
 type Tune = (w: World, s: Ship, i?: number, seed?: number) => string | void;
@@ -55,6 +58,7 @@ const SETS: Record<string, [string, Tune][]> = {
   // …and with the switch that goes around dangerous waters off, as three of the four ready-made settings sail
   boldopen: [0, 0.25, 0.5, 0.75, 1].map((v): [string, Tune] => [`bold ${v * 100}, no shun`, (w, s) => { mid(w, s); setRule(w, s.id, 'shunDanger', false); setDial(w, s.id, 'bold', v); }]),
   bold3: [0, 0.5, 1].map((v): [string, Tune] => [`bold ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'bold', v); }]),
+  greed3: [0, 0.5, 1].map((v): [string, Tune] => [`greed ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'greed', v); }]),
   greed: [0, 0.25, 0.5, 0.75, 1].map((v): [string, Tune] => [`greed ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'greed', v); }]),
   // one of each on the same sea (which ship gets which setting turns with the seed): does a setting fare differently
   // among ships of another kind than among its own? Reported by setting.
