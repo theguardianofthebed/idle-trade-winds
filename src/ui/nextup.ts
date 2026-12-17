@@ -23,7 +23,7 @@ import { foundingOpen } from './flag';
 import { ICON } from './icons';
 import { L, esc, fmt, portName, t } from './i18n';
 
-export type NudgeKind = 'debt' | 'await' | 'storm' | 'afloat' | 'hull' | 'found' | 'favor' | 'pledge' | 'patron';
+export type NudgeKind = 'debt' | 'await' | 'hurt' | 'storm' | 'afloat' | 'hull' | 'found' | 'favor' | 'pledge' | 'patron';
 
 /** one thing worth a look */
 export interface Nudge {
@@ -44,6 +44,11 @@ export interface Nudge {
 export const NEXT = {
   /** a storm the ship will meet within this many hours, if both hold their course, is worth a word */
   stormHours: 24,
+  /** a ship in a storm with her hull below this is in danger of her life, and the list says so before anything else.
+   *  (Measured, scripts/hullcheck.ts: a ship lost to a storm is nearly always sound when it first strikes and is
+   *  beaten down inside that one storm in half a day or a day; of the times a ship's hull falls below this at sea,
+   *  one in seven or eight ends in her loss, and below 30 one in four. The dock marks a ship below it as hurt.) */
+  hurtHull: 45,
   /** a patron's step that slips within this many days is worth a word (the harbour's own panel warns at the same days: fleet.ts) */
   fadeDays: 10,
   /** for this many days after a fleet of the player's own can first be founded, the list says so; after that the
@@ -83,6 +88,14 @@ export function stormAhead(w: World, s: Ship): boolean {
     if (weatherAt({ ...w, cells: then }, p).storm > STORM_HARM) return true;
   }
   return false;
+}
+
+/**
+ * Is this ship in a storm's harm this hour with her hull badly hurt? What is left of her may not last the storm
+ * out (NEXT.hurtHull); a blessing given now turns most of the blows still to come aside.
+ */
+export function batteredNow(w: World, s: Ship): boolean {
+  return s.alive && s.state !== 'docked' && s.hull < NEXT.hurtHull && weatherAt(w, s.pos).storm > STORM_HARM;
 }
 
 /** how far a ship still has to sail to the end of its course (0 in harbour) */
@@ -132,8 +145,8 @@ function foundOpenSince(w: World): number {
 }
 
 /**
- * What is worth the player's look now. First what will cost them if it is left (a ship the purse cannot save, a
- * ship waiting, a storm ahead, a pledge the purse cannot keep), then what has its day (a hull the purse can pay
+ * What is worth the player's look now. First what will cost them if it is left (a ship being beaten down by a
+ * storm, a ship the purse cannot save, a ship waiting, a storm ahead, a pledge the purse cannot keep), then what has its day (a hull the purse can pay
  * for, a patron's step about to slip), then what is merely on offer. Empty for a player who has never had a ship
  * (the guide to the first voyage speaks to them).
  */
@@ -153,6 +166,14 @@ export function nextUp(w: World): Nudge[] {
     const f = firstAnd(red, shipName);
     return { kind: 'debt', tone: lost ? 'warn' : '', key: `next.debt${lost ? '.thin' : ''}${f.n ? '.more' : ''}`, params: { ship: f.name, n: f.n }, ship: red[0].id };
   };
+  // a ship in a storm now with her hull badly hurt, and Favour enough to bless her: a matter of hours, so it is said first
+  const canBless = (s: Ship) => !blessed(w, s) && canDeed(w, 'bless', s.id).ok;
+  const battered = mine.filter((s) => batteredNow(w, s) && canBless(s));
+  if (battered.length) {
+    const f = firstAnd(battered, shipName);
+    out.push({ kind: 'hurt', tone: 'warn', key: f.n ? 'next.hurt.more' : 'next.hurt', params: { ship: f.name, n: f.n, cost: DEEDS.bless.cost, deed: t('deed.bless') }, ship: battered[0].id });
+  }
+
   if (lost) out.push(debt());
 
   // ships waiting in harbour for the player's word
@@ -163,7 +184,8 @@ export function nextUp(w: World): Nudge[] {
   }
 
   // a storm a ship will meet, and Favour enough to bless the ship: the one moment a blessing is plainly worth giving
-  const stormy = mine.filter((s) => !blessed(w, s) && stormAhead(w, s) && canDeed(w, 'bless', s.id).ok);
+  // (a ship named above as badly hurt is not named again here)
+  const stormy = mine.filter((s) => !battered.includes(s) && stormAhead(w, s) && canBless(s));
   if (stormy.length) {
     const f = firstAnd(stormy, shipName);
     out.push({ kind: 'storm', tone: 'warn', key: f.n ? 'next.storm.more' : 'next.storm', params: { ship: f.name, n: f.n, cost: DEEDS.bless.cost, deed: t('deed.bless') }, ship: stormy[0].id });
@@ -217,7 +239,7 @@ export function nextUp(w: World): Nudge[] {
     out.push(brimming
       ? { kind: 'favor', tone: 'good', key: 'next.favor.full', params: { favor, max: w.player.favorMax, ship: shipName(s), deed: t('deed.whisper') }, ship: s.id }
       : { kind: 'favor', tone: 'good', key: 'next.favor', params: { favor, ship: shipName(s), cost: DEEDS.whisper.cost, days: BOON.tidings.days }, ship: s.id });
-  } else if (brimming && !stormy.length) {
+  } else if (brimming && !stormy.length && !battered.length) {
     const unblessed = mine.filter((s) => !blessed(w, s) && canDeed(w, 'bless', s.id).ok).sort(soonest);
     if (unblessed.length) out.push({ kind: 'favor', tone: 'good', key: 'next.favor.full', params: { favor, max: w.player.favorMax, ship: shipName(unblessed[0]), deed: t('deed.bless') }, ship: unblessed[0].id });
   }
@@ -231,7 +253,7 @@ export function nextUp(w: World): Nudge[] {
 
 /** the picture beside each kind of line */
 const NUDGE_ICON: Record<NudgeKind, string> = {
-  debt: ICON.coin, await: ICON.lantern, storm: ICON.storm, afloat: ICON.ship, hull: ICON.ship, found: ICON.faction, favor: ICON.spark, pledge: ICON.port, patron: ICON.port,
+  debt: ICON.coin, await: ICON.lantern, hurt: ICON.storm, storm: ICON.storm, afloat: ICON.ship, hull: ICON.ship, found: ICON.faction, favor: ICON.spark, pledge: ICON.port, patron: ICON.port,
 };
 
 /**

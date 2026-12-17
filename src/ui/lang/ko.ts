@@ -774,6 +774,8 @@ export const ko: Record<string, string> = {
   'next.debt.thin.more': '{ship} 외 {n}척이 빚을 갚지 못하고 있는데, 지갑으로도 다 메울 수 없습니다. 이대로면 배를 잃게 됩니다.',
   'next.await': '{ship}[이/가] {port}에서 지시를 기다립니다.',
   'next.await.more': '{ship} 외 {n}척이 항구에서 지시를 기다립니다.',
+  'next.hurt': '{ship}[이/가] 폭풍 속에서 선체가 크게 상했습니다. 이대로면 가라앉을 수 있습니다. 은총 {cost}의 ‘{deed}’[을/를] 지금 쓰면 남은 타격이 대부분 비껴갑니다.',
+  'next.hurt.more': '{ship} 외 {n}척이 폭풍 속에서 선체가 크게 상했습니다. 이대로면 가라앉을 수 있습니다. 은총 {cost}의 ‘{deed}’[을/를] 지금 쓰면 남은 타격이 대부분 비껴갑니다.',
   'next.storm': '{ship}[이/가] 곧 폭풍을 만날 듯합니다. 은총 {cost}의 ‘{deed}’[을/를] 쓰면 폭풍의 타격이 대부분 비껴갑니다.',
   'next.storm.more': '{ship} 외 {n}척이 곧 폭풍을 만날 듯합니다. 은총 {cost}의 ‘{deed}’[을/를] 쓰면 폭풍의 타격이 대부분 비껴갑니다.',
   'next.afloat': '바다에 뜬 내 배가 없습니다. 은총 {favor}[으로/로] 표준 상선을 다시 띄울 수 있습니다.',

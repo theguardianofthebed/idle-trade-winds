@@ -22,7 +22,7 @@ import { fleetDockHtml, keeperHtml } from '../src/ui/fleet';
 import { bindWorld, setLang } from '../src/ui/i18n';
 import { en } from '../src/ui/lang/en';
 import { ko } from '../src/ui/lang/ko';
-import { NEXT, nextBadgeHtml, nextUp, nextUpHtml, purseCovers, stormAhead, yardPort, type Nudge, type NudgeKind } from '../src/ui/nextup';
+import { NEXT, nextBadgeHtml, nextUp, nextUpHtml, batteredNow, purseCovers, stormAhead, yardPort, type Nudge, type NudgeKind } from '../src/ui/nextup';
 import { grantShip } from '../scripts/grant';
 
 const PORTS = ['auremar', 'wren', 'saffron', 'tidewick', 'corran'];
@@ -154,6 +154,89 @@ describe('worth a look now: each line is true of the world', () => {
     expect(orderHold(w, ships[0].id)).toBe(true);
     setAuto(w, ships[1].id, true);
     expect(kinds(w)).not.toContain('await');
+  });
+
+  it('a ship being beaten down by a storm is said before anything else — only while she is in it, badly hurt, unblessed, and Favour can pay', { timeout: 30000 }, () => {
+    const { w, ships } = quiet(2);
+    const [s, other] = ships;
+    for (let i = 0; i < 24 * 120 && ![s, other].every((x) => x.state === 'sailing' && courseLeft(x) > 120); i++) advance(w, 1);
+    expect([s.state, other.state]).toEqual(['sailing', 'sailing']);
+    w.player.favor = BOON.blessing.cost;
+    s.hull = other.hull = 100;
+    // in a storm with a sound hull: the line there always was, and no more
+    w.cells = [storm(w, s.pos)];
+    expect(weatherAt(w, other.pos).storm).toBe(0);
+    expect(batteredNow(w, s)).toBe(false);
+    expect(kinds(w)).toEqual(['storm']);
+    // …with her hull at the mark: not yet; below it: this line, and she is not named a second time by the other
+    s.hull = NEXT.hurtHull;
+    expect(kinds(w)).toEqual(['storm']);
+    s.hull = NEXT.hurtHull - 0.5;
+    expect(batteredNow(w, s)).toBe(true);
+    expect(kinds(w)).toEqual(['hurt']);
+    const n = one(w, 'hurt')!;
+    expect(n).toMatchObject({ key: 'next.hurt', tone: 'warn', ship: s.id });
+    expect(read(nextUpHtml(w))).toContain(`${s.name.en} is in a storm with her hull badly hurt, and may not last it out. “Bless this ship” (${BOON.blessing.cost} Favour), given now, turns most of the blows still to come aside.`);
+    setLang('ko');
+    expect(read(nextUpHtml(w))).toContain('폭풍 속에서 선체가 크게 상했습니다. 이대로면 가라앉을 수 있습니다.');
+    setLang('en');
+    // it is where the simulation's storms strike that she is "in it" (sim.ts: above STORM_HARM), and the dock marks the same ship as hurt
+    expect(weatherAt(w, s.pos).storm).toBeGreaterThan(STORM_HARM);
+    expect(fleetDockHtml(w, null)).toMatch(new RegExp(`class="fd-ship[^"]* hurt[^"]*" data-sel="ship:${s.id}"`));
+    // what the line offers can be done where it leads, and once done the line is gone
+    expect(canDeed(w, 'bless', n.ship!).ok).toBe(true);
+    const done = JSON.parse(JSON.stringify(w)) as World;
+    expect(doDeed(done, 'bless', s.id)).toBe(true);
+    expect(nextUp(done).map((x) => x.kind)).toEqual([]);
+    // no Favour for a blessing: nothing can be done, so nothing is said
+    w.player.favor = BOON.blessing.cost - 1;
+    expect(kinds(w)).toEqual([]);
+    w.player.favor = BOON.blessing.cost;
+    // badly hurt with the storm still ahead of her, or under a clear sky: not this line (the first is the storm line's to say)
+    w.cells = [storm(w, along(s, s.baseSpeed * 12))];
+    expect(weatherAt(w, s.pos).storm).toBe(0);
+    expect(kinds(w)).toEqual(['storm']);
+    w.cells = [];
+    expect(kinds(w)).toEqual([]);
+    // rain and fog are no storm
+    w.cells = [storm(w, s.pos, { kind: 'rain' }), storm(w, s.pos, { kind: 'fog' })];
+    expect(kinds(w)).toEqual([]);
+
+    // two ships in two storms, one of them badly hurt: a line for each, the hurt one first; the figure in the dock counts both
+    w.player.favor = 100;
+    w.cells = [storm(w, s.pos), storm(w, other.pos)];
+    expect(kinds(w).slice(0, 2)).toEqual(['hurt', 'storm']);
+    expect(one(w, 'hurt')).toMatchObject({ key: 'next.hurt', ship: s.id });
+    expect(one(w, 'storm')).toMatchObject({ key: 'next.storm', ship: other.id });
+    expect(nextBadgeHtml(w)).toContain('>2<');
+    // both badly hurt: one line, the first named and the other counted
+    other.hull = 10;
+    const both = one(w, 'hurt')!;
+    expect(both).toMatchObject({ key: 'next.hurt.more', ship: s.id });
+    expect(both.params).toMatchObject({ ship: s.name.en, n: 1 });
+    expect(kinds(w)).not.toContain('storm');
+    // …and with that line up, brimming Favour does not also press a blessing on the player
+    const told = JSON.parse(JSON.stringify(w)) as World;
+    for (const x of ownShips(told)) { told.player.favor = 100; expect(doDeed(told, 'whisper', x.id)).toBe(true); }
+    told.player.favor = 100;
+    expect(nextUp(told).map((x) => x.kind)).toEqual(['hurt']);
+    // it comes before a ship waiting for word
+    other.hull = 100;
+    w.cells = [storm(w, s.pos)];
+    setAuto(w, other.id, false);
+    for (let i = 0; i < 24 * 30 && other.state !== 'docked'; i++) { advance(w, 1); w.cells = []; }
+    for (let i = 0; i < 24 * 5 && !kinds(w).includes('await'); i++) { advance(w, 1); w.cells = []; }
+    if (s.state === 'docked') toSea(w, s, 60);
+    s.hull = 20;
+    w.cells = [storm(w, s.pos)];
+    w.player.favor = 100;
+    expect(kinds(w).slice(0, 2)).toEqual(['hurt', 'await']);
+    // a ship lying in harbour takes no harm of the storm over it, however hurt she is
+    other.hull = 10;
+    w.cells = [storm(w, other.pos)];
+    expect(other.state).toBe('docked');
+    expect(batteredNow(w, other)).toBe(false);
+    expect(kinds(w)).not.toContain('hurt');
   });
 
   it('a storm the ship will meet is worth a blessing — where the simulation’s storms do harm, while Favour can pay, and not once the ship is blessed', { timeout: 30000 }, () => {

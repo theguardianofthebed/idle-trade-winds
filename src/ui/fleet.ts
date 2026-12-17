@@ -161,7 +161,7 @@ export function fleetDockHtml(w: World, selId: string | null): string {
   }
   for (const s of mine) {
     const alert = awaiting(s);
-    const hurt = s.hull < 45 || !!s.pursuerId || inTheRed(w, s);
+    const hurt = s.hull < NEXT.hurtHull || !!s.pursuerId || inTheRed(w, s);
     out += `<button class="fd-ship${alert ? ' alert' : ''}${hurt ? ' hurt' : ''}${selId === s.id ? ' sel' : ''}" data-sel="ship:${s.id}" title="${esc(t('own.strat.' + s.own!.strategy))} · ${esc(t(s.own!.auto ? 'own.mode.auto' : 'own.mode.manual'))}"><i class="fd-dot st-${s.state === 'docked' ? 'docked' : s.state === 'fleeing' ? 'fleeing' : 'sailing'}"></i><span class="fd-name">${esc(L(s.name))}${blessed(w, s) || informed(w, s) ? `<i class="fd-boon" title="${esc(t('own.boon.mark'))}">${ICON.spark}</i>` : ''}</span><small>${esc(shipLine(s))}</small></button>`;
   }
   if (mine.length < OWN_MAX) {

@@ -785,6 +785,8 @@ export const en: Record<string, string> = {
   'next.debt.thin.more': '{ship} and {n} more cannot clear their debts, and the purse cannot cover them all. As things stand a ship will be lost.',
   'next.await': '{ship} is waiting for your word at {port}.',
   'next.await.more': '{ship} and {n} more are waiting in harbour for your word.',
+  'next.hurt': '{ship} is in a storm with her hull badly hurt, and may not last it out. “{deed}” ({cost} Favour), given now, turns most of the blows still to come aside.',
+  'next.hurt.more': '{ship} and {n} more are in a storm with their hulls badly hurt, and may not last it out. “{deed}” ({cost} Favour), given now, turns most of the blows still to come aside.',
   'next.storm': '{ship} looks set to meet a storm. “{deed}” ({cost} Favour) turns most of its blows aside.',
   'next.storm.more': '{ship} and {n} more look set to meet a storm. “{deed}” ({cost} Favour) turns most of its blows aside.',
   'next.afloat': 'None of your ships is afloat. {favor} Favour launches a plain trader again.',

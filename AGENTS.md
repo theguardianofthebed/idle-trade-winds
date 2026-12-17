@@ -44,7 +44,7 @@ src/main.ts   세계 만들기/불러오기, 게임 루프.
 src/saves.ts  저장 칸 3개(본문은 IndexedDB, 목록과 '닫힐 때 쓰는 사본'은 localStorage). 저장소를 주입받아 테스트 가능.
 src/version.ts 지금 켠 것이 어느 빌드인지(버전 · 정식/테스트 · 만든 날). 메뉴와 첫 화면이 보여 줌(src/ui/newer.ts 의 versionLine).
 electron/     데스크톱 창(main.cjs — dist/ 를 띄우기만 함)과 옛 실행 파일 치우기(old-versions.cjs).
-scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서, longrun.ts = 장기 실행, fleetcheck.ts = 플레이어 배가 균형을 흔드는지, dialcheck.ts = 전략 다이얼·규칙이 실제로 무엇을 바꾸는지, yardcheck.ts = 조선소의 배 설계 넷 중 하나만 유리하지 않은지, pacecheck.ts = 몇째 날에 몇 척이 되는지, cargocheck.ts = 짐이 선장의 기대만큼 버는지·외딴 항구가 먹고사는지, sponsorcheck.ts = 후원이 낸 만큼 돌아오는지·바다를 흔드는지, booncheck.ts = 축복 두 가지(시세 알려 주기·축복)가 선단에 무엇을 주는지, flagcheck.ts = 상단의 깃발이 내 배에 무엇을 주고 얼마를 가져가는지·바다를 흔드는지, latecheck.ts = 후반의 바다: 소요가 얼마나 잦은지·상단들이 서로 어떤 사이인지, scorecheck.ts = 전략 성적표가 우연한 차이를 "나아졌다/나빠졌다"고 하지 않는지, charcheck.ts = 전략마다 장사의 성격(벌이 · 손해 본 항해 · 가장 큰 손해 · 습격)이 어떻게 다른지, grant.ts = 점검·테스트에서 배 값을 대 주고 띄우는 도우미).
+scripts/      화면 없이 돌리는 점검 도구(headless.ts = 밸런스 보고서, longrun.ts = 장기 실행, fleetcheck.ts = 플레이어 배가 균형을 흔드는지, dialcheck.ts = 전략 다이얼·규칙이 실제로 무엇을 바꾸는지, yardcheck.ts = 조선소의 배 설계 넷 중 하나만 유리하지 않은지, pacecheck.ts = 몇째 날에 몇 척이 되는지, cargocheck.ts = 짐이 선장의 기대만큼 버는지·외딴 항구가 먹고사는지, sponsorcheck.ts = 후원이 낸 만큼 돌아오는지·바다를 흔드는지, booncheck.ts = 축복 두 가지(시세 알려 주기·축복)가 선단에 무엇을 주는지, flagcheck.ts = 상단의 깃발이 내 배에 무엇을 주고 얼마를 가져가는지·바다를 흔드는지, latecheck.ts = 후반의 바다: 소요가 얼마나 잦은지·상단들이 서로 어떤 사이인지, scorecheck.ts = 전략 성적표가 우연한 차이를 "나아졌다/나빠졌다"고 하지 않는지, charcheck.ts = 전략마다 장사의 성격(벌이 · 손해 본 항해 · 가장 큰 손해 · 습격)이 어떻게 다른지, hullcheck.ts = 폭풍에 잃은 배가 어떻게 거기까지 갔는지(항구를 떠날 때 · 폭풍이 처음 칠 때의 선체)와 알림을 따라 축복하는 유저가 얼마나 덜 잃는지, grant.ts = 점검·테스트에서 배 값을 대 주고 띄우는 도우미).
 tests/        vitest 테스트.
 docs/         기획 원문과 설계 문서.
 docs/agent/   밤샘 개발 세션 안내(NIGHTLY.md)와 예약 작업에 붙일 글(nightly-prompt.md).
@@ -80,6 +80,7 @@ docs/reports/ 밤샘 보고(날짜별). docs/claude-project/ 는 소유자의 Cl
   - **세계를 읽기만 한다.** 주사위를 던지거나 무엇을 바꾸지 않습니다(테스트가 저장 글자 하나까지 비교).
   - **줄은 참이어야 한다.** "할 수 있습니다"라고 말하면 누른 곳에서 정말 할 수 있어야 하고, 날 수·값은 시뮬레이션의 규칙에서 가져옵니다(빚은 `crew.ts` 의 `bailNeed`·`OWN_OVERDRAFT`, 폭풍은 `sailing.ts` 의 `STORM_HARM`, 후원은 `daysToFade`·`canSponsor`, 은총은 `canDeed`). 새 줄을 더하면 그 줄을 규칙에 맞대는 테스트를 `tests/nextup.test.ts` 에 더하세요(숫자를 따로 베껴 두지 말 것 — 검토에서 "지갑이 메워 줍니다"가 거짓인 경우가 나왔습니다).
   - **잔소리가 되지 않게.** 한 종류에 한 줄, 그냥 두면 손해 보는 것(`tone: 'warn'`)이 먼저. **왼쪽 숫자는 `warn` 줄만 셉니다**(은총·새 배처럼 "해도 되는 일"까지 세면 숫자가 영영 0이 되지 않음). 유저가 하지 않기로 할 수 있는 일(내 선단 세우기)은 며칠만 말합니다(`NEXT.foundDays`).
+  - **폭풍의 줄은 둘입니다**(2026-12-17): "곧 폭풍을 만날 듯합니다"(`stormAhead` — 하루 안에 만날 폭풍)와 "폭풍 속에서 선체가 크게 상했습니다"(`batteredNow` — 지금 폭풍 속이고 선체가 `NEXT.hurtHull` 아래. 목록의 맨 위). 둘 다 축복을 줄 은총이 있을 때만 말합니다. **"선체가 상한 채 바다에 있는 배"를 폭풍과 상관없이 알리는 줄은 만들지 마세요** — 재 보니(`scripts/hullcheck.ts`) 폭풍에 잃는 배는 거의 모두 멀쩡한 선체로 폭풍에 들어가 그 폭풍 하나 안에서 반나절~하루 사이에 가라앉습니다. 폭풍의 타격(`sim.ts` 의 `stormToll`)이나 축복(`BOON`)을 손댔다면 `STRAT=daring HEED=ahead npx tsx scripts/hullcheck.ts 310 <씨앗 여럿>` 으로 알림을 따르는 유저가 여전히 덜 잃는지 보세요.
   - 줄을 누르면 가는 곳은 `src/ui/app.ts` 의 `nudge()` — 그 일을 하는 단추가 **보이는 곳까지** 스크롤합니다. 이 연결은 자동 테스트가 없으니 고치면 브라우저에서 눌러 보세요.
 - **상단끼리의 사이를 움직이는 숫자는 `src/sim/relations.ts` 의 `REGARD` 한 곳에 있다**(2026-12-13). 값 후려치기의 무게, 남의 본거지를 먹여 살린 고마움, 불화·화해·동맹의 문턱, 지친 화해까지의 날 수. 새 "좋은 일/나쁜 일"을 만들면 거기에 숫자를 두고 `scripts/latecheck.ts … rel` 로 여섯 쌍이 한쪽으로 굳지 않는지 보세요(전에는 값 다툼 하나가 모든 쌍을 영영 −50 아래로 끌어내렸습니다). 내 배가 한 일은 상단끼리의 사이를 움직이지 않습니다(`fedHome` 도 내 배는 세지 않음).
 - **항구의 인구는 곳간이 허락하는 만큼만 는다**(2026-12-13, `src/sim/economy.ts` 의 `GROWTH`·`thinnestStaple`·`larderRoom`). 항구를 더 크게 만드는 규칙(등급 한도, 새 공방, 성장 속도)을 손대면 `scripts/latecheck.ts` 로 800일 뒤의 소요가 다시 잦아지지 않는지 보세요.
@@ -115,6 +116,7 @@ npx tsx scripts/flagcheck.ts 300 5 7 11 13 # 깃발(없음 / 상단 넷)마다 �
 npx tsx scripts/latecheck.ts 1500 5 7 11 rel # 후반의 바다: 250일 구간마다 소요(몇 번·어디서·무엇이 모자라서), 곳간이 얇았던 날, 상단 여섯 쌍의 사이와 그것을 움직인 일(rel), 불화·화해·동맹. 인구 성장(GROWTH)·굶주림(HUNGER)·상단 관계(REGARD)를 손댔다면 꼭 돌리기
 npx tsx scripts/scorecheck.ts 600 5 7 11 13 # 전략 성적표: 같은 전략의 이어진 두 구간이 운으로 얼마나 다른지, 성적표가 그것을 "나아졌다/나빠졌다"고 하는 비율(열에 하나 아래여야 함). 9분쯤 걸림. src/sim/shipbook.ts 의 SCORE 를 손댔다면 꼭 돌리기
 npx tsx scripts/charcheck.ts 310 5 7 11 13 17 23 # 전략마다 장사의 성격: 하루 항해 이익(± 흔들림), 손해 본 항해의 비율, 가장 크게 남긴 · 잃은 항해, 습격 · 빼앗긴 것 · 잃은 배. 앞에 SETS=pair(안전 제일과 대담한 승부만) · SETS=mixed(전략을 섞은 선단) · SETS=bold(대담함 0~100) · SETS=dials 를 붙일 수 있음. 2분쯤. src/sim/nerve.ts 의 NERVE 를 손댔다면 꼭 돌리기
+npx tsx scripts/hullcheck.ts 310 5 7 11 13 # 폭풍에 잃은 배마다: 항구를 떠날 때의 선체, 그 폭풍이 처음 칠 때의 선체, 폭풍 속에 있던 시간, "곧 폭풍을 만날 듯합니다"가 몇 시간 전에 떴는지. 앞에 STRAT=daring, HEED=ahead(알림이 뜰 때마다 축복하는 유저) · HEED=hurt(폭풍 속에서 크게 상했을 때만), EVERY=24(하루에 한 번만 들여다보는 유저). 씨앗 하나에 10~20초. 잃는 배는 드무니 씨앗 백 개쯤은 돌려야 말할 수 있음
 npx tsx scripts/cargocheck.ts 250 5 7 11 # 짐 크기별 (실제 이익 ÷ 기대 이익), 짐 싣고 다닌 시간, 값이 상한에 붙은 칸, 굶는 항구. 선장의 짐 계산이나 가격 곡선을 손댔다면 꼭 돌리기
 npm run dist         # 설치 파일 만들기(release/ 폴더)
 ```
