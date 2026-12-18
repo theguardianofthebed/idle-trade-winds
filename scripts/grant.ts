@@ -11,3 +11,24 @@ export function grantShip(w: World, portId: string, strategy: OwnPreset = 'stead
   if (!s) w.factions[OWN_FACTION].treasury -= launchCost(w, design).gold;
   return s;
 }
+
+/**
+ * The same for a sea of many players (scripts/crowdcheck.ts): the game knows one player with five ships at most,
+ * so the ships already afloat are kept out of the yard's sight while the next one is launched — every ship is then
+ * somebody's first, at the first ship's price. All of them share the one purse and the one name (there is no second
+ * player in the simulation yet): what this tells is how the sea bears the ships, not how many purses fare.
+ */
+export function grantBeyond(w: World, portId: string, strategy: OwnPreset = 'steady', design: DesignId = 'trader'): Ship | null {
+  const afloat = w.ships.filter((s) => s.alive && !!s.own);
+  // (the purse all of them share may be in the red — it lends to ships in debt — and a purse in the red builds
+  //  nothing: the hull is paid for beside it, and the purse is left exactly as it was)
+  const held = w.factions[OWN_FACTION].treasury;
+  w.factions[OWN_FACTION].treasury = 0;
+  for (const s of afloat) s.alive = false;
+  try {
+    return grantShip(w, portId, strategy, design);
+  } finally {
+    for (const s of afloat) s.alive = true;
+    w.factions[OWN_FACTION].treasury = held;
+  }
+}
