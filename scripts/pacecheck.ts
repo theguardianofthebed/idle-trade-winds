@@ -20,9 +20,12 @@ import { foundFleet, joinHouse } from '../src/sim/flag';
 import { patronGain, patronGiven, patronStep } from '../src/sim/patron';
 import { doDeed } from '../src/sim/player';
 import { OWN_FACTION, PORT } from '../src/sim/data';
+import { REGULAR } from '../src/sim/regular';
 import { advance } from '../src/sim/sim';
 import { createWorld } from '../src/sim/world';
 import type { DesignId, OwnPreset, Ship, World } from '../src/sim/types';
+// (REGULAR_OFF=1: the sea without the regular's price — src/sim/regular.ts)
+if (process.env.REGULAR_OFF) REGULAR.edge = 0;
 
 if (process.env.FIRST) HULL_PRICE.first = Number(process.env.FIRST);
 if (process.env.STEP) HULL_PRICE.step = Number(process.env.STEP);

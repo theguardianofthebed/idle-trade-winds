@@ -25,6 +25,7 @@ import { DIALS, setDial, setRule, setStrategy } from '../src/sim/fleet';
 import { NERVE } from '../src/sim/nerve';
 import { shipTallyBetween, toPurse } from '../src/sim/shipbook';
 import { advance } from '../src/sim/sim';
+import { REGULAR } from '../src/sim/regular';
 import { createWorld } from '../src/sim/world';
 import type { OwnPreset, Ship, World } from '../src/sim/types';
 import { grantShip } from './grant';
@@ -35,6 +36,12 @@ if (process.env.NERVE) {
   // (a figure nerve.ts no longer has would be taken without a word and change nothing: a rule "measured" that is not there)
   for (const k of Object.keys(tried)) if (!(k in NERVE)) throw new Error(`NERVE has no figure '${k}' (it has: ${Object.keys(NERVE).join(', ')})`);
   Object.assign(NERVE as Record<string, readonly number[]>, tried);
+}
+// (to try other figures for the regular's price: REGULAR='{"edge":0}' is the sea without it, '{"edge":0.03,"calls":3}' …)
+if (process.env.REGULAR) {
+  const tried = JSON.parse(process.env.REGULAR) as Record<string, number>;
+  for (const k of Object.keys(tried)) if (!(k in REGULAR)) throw new Error(`REGULAR has no figure '${k}' (it has: ${Object.keys(REGULAR).join(', ')})`);
+  Object.assign(REGULAR, tried);
 }
 const HOMES = ['auremar', 'tidewick', 'corran'];
 const LEAD = Number(process.env.LEAD || 60);

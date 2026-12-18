@@ -10,7 +10,8 @@ import { IDLE_HOURS, ownStandingOrders } from './fleet';
 import { buyCost, consRate, priceFor, sellValue, targetStock } from './economy';
 import { portPath, portPathWaters, seaPath, pathLength } from './nav';
 import { dangerSeen, nerve, nerveTold } from './nerve';
-import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, kinPrice, noteEdgeGain, noteFlagGain, plainDuesOf, standingOf } from './flag';
+import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, kinPrice, noteEdgeGain, noteFlagGain, plainDuesOf, regularPart, standingOf } from './flag';
+import { isRegular, noteCall, noteRegularGain } from './regular';
 import { PATRON, notePatronGain, patronStep } from './patron';
 import { fedHome, shiftRelation, undercut } from './relations';
 import { clamp, dist, gauss, lerp, rand, range } from './rng';
@@ -96,6 +97,9 @@ function shelf(dest: string, g: GoodId, believed: number): number {
   return t * Math.pow(Math.max(mult, 0.42), -1 / 0.7);
 }
 
+/** how long this ship reckons a voyage will take, harbour to harbour (hours) */
+const voyageHours = (s: Ship, from: string, to: string) => (portPath(from, to).len / (s.baseSpeed * 24) + 0.45) * 24;
+
 /** greedily fill the hold with whatever earns the best margin at `dest` */
 function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: boolean): Bundle {
   const destPort = w.ports[dest];
@@ -103,7 +107,8 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
   // (a harbour sells a little cheaper to its patron's ships, and pays them a little more: patron.ts — and so to kin: flag.ts)
   const cheaper = edgeOf(w, here, s);
   const haggle = (1 - 0.04 * (s.captain.traits.cunning - 0.5)) * (1 - cheaper);
-  const dearer = 1 + edgeOf(w, destPort, s);
+  // (…and a regular's, if the ship will still be one when it comes in: regular.ts)
+  const dearer = 1 + edgeOf(w, destPort, s, voyageHours(s, here.id, dest));
   const vStock: Partial<Record<GoodId, number>> = {};
   const out: Bundle = { dest, goods: {}, cost: 0, revenue: 0, qty: 0 };
   // (the margin a crate must promise: CARGO.margin — less for a bold captain of the player's: nerve.ts)
@@ -330,6 +335,7 @@ export function merchantPlan(w: World, s: Ship) {
     if (homeTie > 1.2) reasons.push({ key: 'why.homeTie', params: { port: d.id }, weight: 0.4 });
     if (key === 'opt.trade' && patronStep(w.ports[d.id], s.factionId) >= 1) reasons.push({ key: 'why.patron', params: { port: d.id }, weight: 0.3 });
     else if (key === 'opt.trade' && kinHarbour(w, s, d.id)) reasons.push({ key: 'why.kin', params: { port: d.id }, weight: 0.25 });
+    if (key === 'opt.trade' && isRegular(w, s, d.id, days * 24)) reasons.push({ key: 'why.regular', params: { port: d.id }, weight: 0.25 });
     if (key === 'opt.trade' && tr.greed > 0.7 && days > 2.4) reasons.push({ key: 'why.longHaul', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     else if (key === 'opt.trade' && tr.greed < 0.3 && days < 1.4) reasons.push({ key: 'why.quickTurn', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     if (s.insightUntil > w.t) reasons.push({ key: 'why.insight', weight: 0.6 });
@@ -531,6 +537,10 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     return;
   }
 
+  // (a call: a harbour knows a ship that keeps coming back — regular.ts. A ship chased back empty to the harbour it
+  //  left, or into another than it was bound for, has not come to trade.)
+  if (!m.trip || portId === m.trip.to) noteCall(w, s, portId);
+
   // --- sell everything
   const tariff = duesOf(w, port, s);
   const patron = patronStep(port, s.factionId);
@@ -568,9 +578,14 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   s.cargo = {};
   // (what the patronage came to on this call: the patron's price, and the dues that were not asked)
   //  — unless the better price was kin's: that goes into the flag's ledger, with the dues the ship's own name would have been asked
+  //  — and the regular's part of the better price goes into the ship's own book (regular.ts)
   const byKin = kinPrice(w, port, s);
-  if (patron >= 1) notePatronGain(port, s.factionId, (byKin ? 0 : (revenue * dearer) / (1 + dearer)) + (revenue / (1 + dearer)) * plainDuesOf(w, port, s));
-  if (byKin) noteFlagGain(w, s, (revenue * dearer) / (1 + dearer));
+  const better = (revenue * dearer) / (1 + dearer);
+  const mine = regularPart(w, port, s, better);
+  if (patron >= 1) notePatronGain(port, s.factionId, (byKin ? 0 : better - mine) + (revenue / (1 + dearer)) * plainDuesOf(w, port, s));
+  if (byKin) noteFlagGain(w, s, better - mine);
+  // (the harbour's dues are taken from the whole price: the ship keeps the rest of it)
+  noteRegularGain(s, mine * (1 - tariff));
   noteFlagGain(w, s, duesSpared(w, port, s, revenue));
   const tax = revenue * tariff;
   revenue -= tax;

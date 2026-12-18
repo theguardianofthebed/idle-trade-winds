@@ -33,6 +33,7 @@ import { emit, fx } from './chronicle';
 import { FACTION, HOUSES, OWN_FACTION, PORT, PORTS } from './data';
 import { plainDues } from './economy';
 import { notePatronGain, patronEdge, patronStep } from './patron';
+import { noteRegularGain, regularEdge } from './regular';
 import { clamp } from './rng';
 import type { FactionDef, PortState, Ship, World } from './types';
 
@@ -125,9 +126,17 @@ export function kinHarbour(w: World, s: Ship, portId: string): boolean {
   return !!house && PORT[portId]?.homeFaction === house;
 }
 
-/** the share cheaper this ship buys in a harbour, and dearer it sells: its patron's price there (patron.ts), or kin's if that is better */
-export function edgeOf(w: World, port: PortState, s: Ship): number {
+/** a patron's price for this ship here (patron.ts), or kin's if that is better: the two never add up */
+function houseEdge(w: World, port: PortState, s: Ship): number {
   return Math.max(patronEdge(port, s.factionId), kinHarbour(w, s, port.id) ? FLAG.edge : 0);
+}
+
+/** the share cheaper this ship buys in a harbour, and dearer it sells: its patron's price there or kin's, whichever
+ *  is better — and on top of that a regular's price, if the harbour knows the ship as one (regular.ts: that one is
+ *  the ship's own doing, and takes nothing from what the gifts or the flag are worth). `inHours`: as it would be
+ *  were the ship to come in after a voyage of so many hours (a captain weighing the road). */
+export function edgeOf(w: World, port: PortState, s: Ship, inHours?: number): number {
+  return houseEdge(w, port, s) + regularEdge(w, s, port.id, inHours);
 }
 
 /** is the better price this ship gets here kin's (the flag's doing), not a patron's? */
@@ -135,8 +144,19 @@ export function kinPrice(w: World, port: PortState, s: Ship): boolean {
   return kinHarbour(w, s, port.id) && FLAG.edge > patronEdge(port, s.factionId);
 }
 
-/** what that better price came to on a call: written in the harbour's book of its patron, or in the flag's ledger if it was kin's price */
+/** of the gold a better price came to on a call, the part that was the regular's price (the rest was a patron's or kin's) */
+export function regularPart(w: World, port: PortState, s: Ship, gold: number): number {
+  const r = regularEdge(w, s, port.id);
+  return r > 0 ? (gold * r) / (r + houseEdge(w, port, s)) : 0;
+}
+
+/** what that better price came to on a call: the regular's part is written in the ship's own book, the rest in the
+ *  harbour's book of its patron, or in the flag's ledger if it was kin's price */
 export function noteEdgeGain(w: World, port: PortState, s: Ship, gold: number) {
+  if (gold <= 0) return;
+  const mine = regularPart(w, port, s, gold);
+  noteRegularGain(s, mine);
+  gold -= mine;
   if (gold <= 0) return;
   if (kinPrice(w, port, s)) w.player.flag.gain += gold;
   else notePatronGain(port, s.factionId, gold);

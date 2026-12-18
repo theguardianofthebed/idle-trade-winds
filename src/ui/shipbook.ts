@@ -4,11 +4,12 @@
 // the ships side by side: which one fills the purse and which one drains it.
 import { lastDays } from '../sim/daybook';
 import { DIALS, RULE_IDS, ownShips } from '../sim/fleet';
+import { REGULAR, regularGain, regularPorts, regularRate } from '../sim/regular';
 import { SCORE, ratesOf, scoreOf, shipLastDays, toPurse, type Rates, type StretchSpan } from '../sim/shipbook';
 import type { FleetTally, Setting, Ship, ShipTally, World } from '../sim/types';
 import { befellParts, BOOK_WEEK } from './daybook';
 import { ICON } from './icons';
-import { L, esc, fmt, t } from './i18n';
+import { L, esc, fmt, portName, t } from './i18n';
 
 /** gold as it is printed (a true minus sign for a loss) */
 const gold = (x: number) => (Math.round(x) < 0 ? '−' : '') + fmt(Math.abs(Math.round(x)));
@@ -107,6 +108,30 @@ export function scoreHtml(w: World, s: Ship): string {
   return out + `<p class="hint">${t('sb.score.hint')}</p>`;
 }
 
+/** the share as it is printed: 0.03 → "3", 0.025 → "2.5" */
+const pctOf = (x: number) => String(+(x * 100).toFixed(2));
+
+/**
+ * In the ship's book: the harbours where the ship is a regular now (sim/regular.ts) and what that has come to — or,
+ * while it is one nowhere, how a ship comes to be one: by its captain being set to 'near and often' (the 'greed'
+ * dial), and by coming back. The figures are the rule's own (REGULAR, regularRate): nothing is copied.
+ * ('' when the rule is switched off.)
+ */
+export function regularsHtml(w: World, s: Ship): string {
+  if (!s.own || REGULAR.edge <= 0) return '';
+  const rate = regularRate(s);
+  const rule = { days: REGULAR.days, calls: REGULAR.calls, pct: pctOf(rate), most: pctOf(REGULAR.edge), from: Math.round(REGULAR.from * 100), full: Math.round(REGULAR.full * 100) };
+  const gain = Math.round(regularGain(s));
+  const came = gain > 0 ? ' ' + t('sb.reg.gain', { gold: fmt(gain) }) : '';
+  const line = (say: string, tip = '') => `<p class="bk-sub sb-reg"${tip ? ` title="${esc(tip)}"` : ''}><span>${t('sb.reg')}</span> ${say}${came}</p>`;
+  // (a captain set to far roads is no harbour's regular, wherever he calls: said, with the dial that would change it)
+  if (rate <= 0) return line(t('sb.reg.far', rule));
+  const at = regularPorts(w, s);
+  // (a ship that has been a regular and is one nowhere today is told so, with what it came to — not "not yet")
+  if (!at.length) return line(t(gain > 0 ? 'sb.reg.lapsed' : 'sb.reg.none', rule));
+  return line(t('sb.reg.at', { ...rule, ports: at.map((p) => `<b>${esc(portName(p))}</b>`).join(' · ') }), t('sb.reg.how', rule));
+}
+
 /** in the panel of one of the player's ships: the ship's own book */
 export function ownBookHtml(w: World, s: Ship): string {
   const o = s.own;
@@ -124,6 +149,7 @@ export function ownBookHtml(w: World, s: Ship): string {
   if (week && week.days > 0) {
     out += `<p class="bk-sub sb-week"><span>${t(week.days > 1 ? 'sb.week' : 'sb.week.one', { n: week.days })}</span> ${voyagesLine(week.tally)} · ${t('sb.week.purse', { gold: signed(toPurse(week.tally)) })}</p>`;
   }
+  out += regularsHtml(w, s);
   out += scoreHtml(w, s);
   return out + '</section>';
 }

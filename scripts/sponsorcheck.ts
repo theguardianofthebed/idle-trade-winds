@@ -16,11 +16,14 @@
 import { MARKET_PORTS, OWN_FACTION, PORT, openPorts } from '../src/sim/data';
 import { ownShips, purse, sponsor } from '../src/sim/fleet';
 import { PATRON, giftSize, patronGain, patronGiven, patronStep } from '../src/sim/patron';
+import { REGULAR } from '../src/sim/regular';
 import { advance } from '../src/sim/sim';
 import { createWorld, netWorth } from '../src/sim/world';
 import { grantShip } from './grant';
 import type { Ship, World } from '../src/sim/types';
 
+// (REGULAR_OFF=1: the sea without the regular's price — src/sim/regular.ts — to see what the gifts are worth beside it)
+if (process.env.REGULAR_OFF) REGULAR.edge = 0;
 if (process.env.EDGE) { const [a, b] = process.env.EDGE.split(',').map(Number); PATRON.edge = [0, 0, a, b]; }
 if (process.env.GIFT) PATRON.gift = Number(process.env.GIFT);
 if (process.env.FADE) PATRON.fadeDays = Number(process.env.FADE);

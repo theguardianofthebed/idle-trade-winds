@@ -287,6 +287,10 @@ export interface OwnShip {
   /** the strategy was changed while a voyage was under way (hour; 0: no): that voyage was chosen by the old
    *  setting and is counted to it, and the new stretch begins when it ends */
   turned: number;
+  /** the harbours it has come into to trade of late, oldest first (regular.ts: a harbour knows a ship that keeps coming back) */
+  calls: { p: string; t: number }[];
+  /** what the regular's price has come to for this ship, in gold (regular.ts) */
+  regularGain: number;
 }
 
 /** a setting of a ship's strategy: the four dials and the five switches */

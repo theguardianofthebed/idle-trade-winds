@@ -143,6 +143,17 @@ function upgradeFrom13(w: World) {
   w.version = 14;
 }
 
+/** version 14 → 15: each ship of the player's remembers the harbours it has come into of late (regular.ts). A ship of
+ *  an old world has no calls remembered yet: it is a regular nowhere until it has made them. */
+function upgradeFrom14(w: World) {
+  for (const s of w.ships) {
+    if (!s.own) continue;
+    s.own.calls = [];
+    s.own.regularGain = 0;
+  }
+  w.version = 15;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -158,6 +169,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 11) upgradeFrom11(w);
     if (w.version === 12) upgradeFrom12(w);
     if (w.version === 13) upgradeFrom13(w);
+    if (w.version === 14) upgradeFrom14(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     // (houses left at one another's throats by the rules before 2026-12-13 are counted as at feud: relations.ts)
