@@ -72,7 +72,10 @@ void main() {
   float rough = 0.55 + uWind.z * 0.6 + storm * 1.6 + rain * 0.4;
   vec2 q1 = p * 0.0042 - wd * t * 0.011;
   vec2 q2 = p * 0.0125 - wd * t * 0.023 + vec2(0.37, 0.11);
-  vec2 q3 = p * 0.041 + vec2(-wd.y, wd.x) * t * 0.03 - wd * t * 0.03;
+  // the finest ripples are drawn out into long crests lying across the wind, so close water reads as
+  // rows of swell rather than as mottled cloth
+  vec2 wperp = vec2(-wd.y, wd.x);
+  vec2 q3 = vec2(dot(p, wd) * 0.052, dot(p, wperp) * 0.013) - vec2(t * 0.05, t * 0.008);
   vec4 nA = texture2D(uNoise, q1);
   vec4 nB = texture2D(uNoise, q2);
   vec4 nC = texture2D(uNoise, q3);
@@ -89,7 +92,10 @@ void main() {
   water = mix(water, rim, smoothstep(11.0, 1.0, shoreU + (nC.g - 0.5) * 3.0) * 0.7);
   // large soft colour patches so open water is never flat
   float tone = nA.b * 0.6 + texture2D(uNoise, p * 0.0011 + vec2(0.2, 0.6)).a * 0.4;
-  water *= 0.84 + tone * 0.34;
+  // the patches are for the far view; close up they fade so the water is not blotched
+  water *= 1.0 + (tone - 0.5) * mix(0.16, 0.34, smoothstep(200.0, 900.0, dist));
+  // backs and troughs of the near swell
+  water *= 1.0 + (nC.r - 0.5) * 0.2 * nearK;
   water = mix(water, water * vec3(0.72, 0.95, 1.08), smoothstep(0.55, 0.9, tone) * 0.25);
 
   // --- sky reflection (fresnel)
@@ -112,7 +118,7 @@ void main() {
   vec3 Hh = normalize(uSunDir + V);
   vec3 Ns = normalize(vec3(-slope.x * 0.3, 1.0, -slope.y * 0.3));
   float nhs = max(dot(Ns, Hh), 0.0);
-  float pathMask = pow(nhs, 60.0);
+  float pathMask = pow(nhs, 300.0);
   // dashes of light laid across the path, like dabs from a flat brush; their size follows the
   // viewing distance (two cross-faded octaves) so they stay brush-sized on screen at any zoom
   vec2 sdir = normalize(uSunDir.xz + vec2(1e-4, 0.0));
@@ -127,8 +133,8 @@ void main() {
   float da = texture2D(uNoise, sp * s0 + drift + warp).r * texture2D(uNoise, spr * s0 - drift + 0.37).g;
   float db = texture2D(uNoise, sp * s0 * 0.5 + drift + warp).r * texture2D(uNoise, spr * s0 * 0.5 - drift + 0.37).g;
   float dash = smoothstep(0.485, 0.545, mix(da, db, lf) + 0.12 * pathMask) * (0.35 + 0.65 * smoothstep(0.35, 0.6, nA.b));
-  float clearSky = (1.0 - uOvercast * 0.65) * (1.0 - storm * 0.8);
-  col += uSunCol * (pathMask * 0.07 + dash * (0.004 + pathMask * 0.8) + pow(nhs, 260.0) * 0.2) * clearSky;
+  float clearSky = (1.0 - uOvercast * 0.65) * (1.0 - storm * 0.8) * (1.0 - rain * 0.85);
+  col += uSunCol * (pathMask * 0.07 + dash * (0.002 + pathMask * 0.8) + pow(nhs, 400.0) * 0.2) * clearSky;
 
   // sparse twinkling glints
   vec2 gcell = floor(p / 5.0);
@@ -140,8 +146,12 @@ void main() {
     col += (uSunCol * 1.5 + uSkyAmb * 0.4) * g * (1.0 - smoothstep(700.0, 1400.0, dist)) * (1.0 - uOvercast * 0.5) * (1.0 - shallow * 0.5);
   }
 
+  // --- storms darken and green the water. This comes before the foam: breaking crests stay pale on
+  // black water (darkened afterwards they turned the whole storm into a flat grey smear)
+  col = mix(col, col * vec3(0.22, 0.3, 0.36) + vec3(0.0, 0.01, 0.016), storm * 0.92);
+
   // --- foam
-  vec3 foamCol = (uSkyAmb * 0.62 + uSunCol * 0.6) * vec3(1.0, 0.99, 0.95);
+  vec3 foamCol = (uSkyAmb * 0.62 + uSunCol * 0.6) * vec3(1.0, 0.99, 0.95) * (1.0 - storm * 0.42);
   float fn = nC.g * 0.6 + nB.r * 0.4;
   float edge = smoothstep(3.4, 0.4, shoreU + (fn - 0.5) * 3.0);
   float lapPhase = shoreU * 0.42 + t * 0.75 + (nB.g - 0.5) * 5.0;
@@ -152,12 +162,11 @@ void main() {
   float capN = texture2D(uNoise, cp).r * 0.6 + texture2D(uNoise, cp * 2.3 + 0.41).g * 0.4 + (nB.b - 0.5) * 0.2;
   // they gather in loose drifts rather than peppering the whole sea
   float drift2 = smoothstep(0.38, 0.62, nA.g) * 0.75 + 0.25;
-  float caps = smoothstep(0.76 - storm * 0.16 - uWind.z * 0.03, 0.82 - storm * 0.15, capN) * (0.04 + storm * 0.6 + uWind.z * 0.24) * mix(drift2, 1.0, storm) * nearK;
+  float caps = smoothstep(0.76 - storm * 0.1 - uWind.z * 0.03, 0.82 - storm * 0.09, capN) * (0.04 + storm * 0.72 + uWind.z * 0.24) * mix(drift2, 0.55 + 0.45 * drift2, storm) * nearK;
   float foam = clamp(edge * 0.95 + lap * 0.8 + lap2 + caps, 0.0, 1.0);
   col = mix(col, foamCol, foam);
 
-  // --- weather: storms darken and green the water, rain greys it, fog whitens
-  col = mix(col, col * vec3(0.3, 0.4, 0.46) + vec3(0.0, 0.012, 0.018), storm * 0.9);
+  // --- weather: rain greys the water, fog whitens (the storm's dark was laid under the foam, above)
   col = mix(col, dot(col, vec3(0.33)) * vec3(0.9, 0.98, 1.05), rain * 0.4);
   col = mix(col, uFogCol * 0.95 + 0.03, fogw * 0.38);
   // lightning flash

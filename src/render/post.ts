@@ -13,6 +13,7 @@ const GradeShader = {
     uWarm: { value: 0 },
     uTime: { value: 0 },
     uExposure: { value: 1 },
+    uGloom: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -26,6 +27,7 @@ const GradeShader = {
     uniform float uWarm;
     uniform float uTime;
     uniform float uExposure;
+    uniform float uGloom;
     varying vec2 vUv;
     vec3 shoulder(vec3 x) {
       // linear up to the knee, then a soft roll-off toward 1
@@ -40,7 +42,9 @@ const GradeShader = {
       c += vec3(-0.006, 0.0, 0.014) * (1.0 - smoothstep(0.0, 0.35, l)) * (1.0 + uNight);
       c *= mix(vec3(1.0), vec3(1.035, 1.0, 0.955), smoothstep(0.3, 1.0, l) * (0.5 + uWarm));
       // a touch of saturation
-      c = mix(vec3(l), c, 1.08);
+      c = mix(vec3(l), c, 1.08 - uGloom * 0.3);
+      // under a storm the light goes cold and flat
+      c *= mix(vec3(1.0), vec3(0.86, 0.95, 1.04), uGloom);
       c = shoulder(max(c, 0.0));
       // vignette
       vec2 q = vUv - 0.5;
@@ -87,13 +91,18 @@ export class Post {
     this.composer.setSize(w, h);
   }
 
-  render(dt: number, night: number, warm: number, time: number) {
+  private gloom = 0;
+
+  /** `storm` = how deep under a storm the camera is looking (0..1); the whole picture dims and cools with it */
+  render(dt: number, night: number, warm: number, time: number, storm = 0) {
     const u = this.grade.uniforms;
     u.uNight.value = night;
     u.uWarm.value = warm;
     u.uTime.value = time;
     u.uVignette.value = 0.26 + night * 0.12;
-    u.uExposure.value = 1.0 + night * 0.12;
+    this.gloom += (storm - this.gloom) * Math.min(1, dt * 1.5);
+    u.uGloom.value = this.gloom;
+    u.uExposure.value = (1.0 + night * 0.12) * (1.0 - this.gloom * 0.3);
     if (this.bloom) this.bloom.strength = 0.3 + night * 0.55;
     this.composer.render(dt);
   }

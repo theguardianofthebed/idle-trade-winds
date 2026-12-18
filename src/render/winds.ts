@@ -18,15 +18,21 @@ attribute vec2 aUV;      // distance along (world units), half width (world unit
 uniform float uPx;
 uniform float uPr;
 uniform float uMinPx;
+uniform float uMaxPx;
+uniform float uNight;
 varying vec4 vCol;
 varying float vSide;
 varying float vAlong;
 void main() {
   vec3 p = position;
   float d = length(cameraPosition - p);
-  float w = max(aUV.y, uMinPx * uPr * d / uPx);
+  // never thinner than uMinPx on screen, and never a band as broad as a pier when the camera comes close
+  float px = uPr * d / uPx;
+  float w = max(min(aUV.y, uMaxPx * px), uMinPx * px);
   p.xz += vec2(-aDir.y, aDir.x) * aDir.z * w;
   vCol = aColor;
+  // up close and after dark the winds are a breath over the water, not the brightest thing in the harbour
+  vCol.a *= mix(0.34, 1.0, smoothstep(140.0, 520.0, d)) * (1.0 - uNight * 0.4);
   vSide = aDir.z;
   vAlong = aUV.x;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
@@ -41,7 +47,9 @@ uniform float uDash;     // 0 solid, else dash period in world units
 uniform float uTime;
 uniform float uFlow;
 void main() {
-  float a = vCol.a * (1.0 - vSide * vSide);
+  // vSide is extrapolated past +-1 at multisampled edges; unclamped, alpha went negative there and
+  // (premultiplied) drew black dashes along far lanes
+  float a = vCol.a * max(0.0, 1.0 - vSide * vSide);
   if (uDash > 0.0) {
     float f = fract(vAlong / uDash - uTime * uFlow);
     a *= smoothstep(0.0, 0.12, f) * smoothstep(0.58, 0.42, f);
@@ -57,7 +65,7 @@ class Ribbon {
   private idx: Uint16Array | Uint32Array;
   private nv = 0; private ni = 0;
   private maxV: number;
-  constructor(maxVerts: number, dash: number, flow: number, minPx: number, order: number) {
+  constructor(maxVerts: number, dash: number, flow: number, minPx: number, maxPx: number, order: number) {
     this.maxV = maxVerts;
     this.pos = new Float32Array(maxVerts * 3);
     this.dir = new Float32Array(maxVerts * 3);
@@ -74,7 +82,7 @@ class Ribbon {
     this.geo = g;
     const mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide,
-      uniforms: { uPx: U.uPx, uPr: U.uPr, uTime: U.uTime, uDash: { value: dash }, uFlow: { value: flow }, uMinPx: { value: minPx } },
+      uniforms: { uPx: U.uPx, uPr: U.uPr, uTime: U.uTime, uDash: { value: dash }, uFlow: { value: flow }, uMinPx: { value: minPx }, uMaxPx: { value: maxPx }, uNight: U.uNight },
     });
     premultiplied(mat);
     this.mesh = new THREE.Mesh(g, mat);
@@ -191,9 +199,9 @@ export class Winds {
   constructor(quality: 'low' | 'medium' | 'high') {
     this.maxLanes = quality === 'low' ? 12 : quality === 'medium' ? 22 : 30;
     this.maxWisps = quality === 'low' ? 36 : quality === 'medium' ? 90 : 130;
-    this.trails = new Ribbon(9000, 15, 0.22, 1.0, 8);
-    this.wisps = new Ribbon(this.maxWisps * (SEG + 1) * 2 + 8, 0, 0, 1.25, 9);
-    this.route = new Ribbon(600, 9, 0.9, 1.5, 10);
+    this.trails = new Ribbon(9000, 15, 0.22, 1.0, 2.0, 8);
+    this.wisps = new Ribbon(this.maxWisps * (SEG + 1) * 2 + 8, 0, 0, 1.25, 7.0, 9);
+    this.route = new Ribbon(600, 9, 0.9, 1.5, 3.5, 10);
     this.group.add(this.trails.mesh, this.wisps.mesh, this.route.mesh);
   }
 

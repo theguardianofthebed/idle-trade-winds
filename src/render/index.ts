@@ -499,7 +499,9 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     // draw
     renderer.info.reset();
     const warm = smooth(0.45, 0.0, Math.abs(env.sunH - 0.12));
-    stage.post.render(dt, env.night, warm, env.time);
+    // how much of the view lies under a storm: full when the camera is down inside it, nothing from far above
+    const gloom = stormAt(rig.tx, rig.tz) * smooth(1100, 350, rig.dist);
+    stage.post.render(dt, env.night, warm, env.time, gloom);
     const r = renderer.info.render;
     lastStats = { calls: r.calls, triangles: r.triangles, points: r.points, lines: r.lines, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, pixelRatio, resScale: governor.scale };
   }
