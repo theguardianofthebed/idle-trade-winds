@@ -63,7 +63,7 @@ function loadSettings(): Settings {
 
 type Held = { held: 'newer' | 'unread'; stuck: boolean };
 
-async function loadWorld(store: SaveStore): Promise<{ world: World; loadedDay: number | null } | Held> {
+async function loadWorld(store: SaveStore): Promise<{ world: World; loadedDay: number | null; savedAt?: number } | Held> {
   let booted: Awaited<ReturnType<SaveStore['boot']>>;
   try {
     booted = await store.boot();
@@ -75,7 +75,7 @@ async function loadWorld(store: SaveStore): Promise<{ world: World; loadedDay: n
   // a world written by a newer game, or one that could not be read just now: it is not opened, and no new world is
   // begun in its place
   if (booted.held) return { held: booted.held, stuck: !!booted.stuck };
-  if (booted.world) return { world: booted.world, loadedDay: Math.floor(booted.world.t / 24) };
+  if (booted.world) return { world: booted.world, loadedDay: Math.floor(booted.world.t / 24), savedAt: booted.savedAt };
   // undefined: the very first world, the same for everyone. null: any sea. A number: the seed that was asked for.
   const seed = booted.seed === undefined ? undefined : booted.seed ?? (Date.now() % 2147483000) + 1;
   const world = createWorld(seed);
@@ -136,12 +136,16 @@ async function boot() {
     showHeld(uiRoot, store, settings, loaded);
     return;
   }
-  const { world, loadedDay } = loaded;
+  const { world, loadedDay, savedAt } = loaded;
 
   let discardOnExit = false;
   /** the quick save (one synchronous write): used when the window closes or is hidden */
   const saveWorld = () => {
-    if (!discardOnExit) store.saveLive(world);
+    if (discardOnExit) return;
+    // (a stored world still waiting on the first screen has not moved an hour: writing it again would only say it
+    //  was saved just now, and the player would no longer be told how long it has lain — ui/welcome.ts)
+    if (loadedDay != null && app && !app.begun) return;
+    store.saveLive(world);
   };
   /** leave this world for another slot or a new sea: save it in full, then reload */
   const leave = async (then: () => void | Promise<void>) => {
@@ -188,6 +192,7 @@ async function boot() {
     renderer,
     settings,
     loadedDay,
+    savedAt,
     saveSettings,
     saveWorld,
     saves: {

@@ -7,6 +7,7 @@ import { OWN_MAX, cheapestHull, ownShips, purse } from '../sim/fleet';
 import type { ChronicleEvent, FleetTally, World } from '../sim/types';
 import { ICON } from './icons';
 import { dayLabel, ent, esc, eventHtml, fmt, portName, t } from './i18n';
+import { newsJumpHtml, newsListHtml, type NewsItem } from './news';
 import { NEXT, nextUpHtml } from './nextup';
 
 /** how many days the fleet's panel looks back over */
@@ -83,7 +84,7 @@ export function befellParts(tl: FleetTally): string[] {
 }
 
 /** the body every telling shares: what reached the purse, the voyages, what left the purse, what befell the ships */
-function tallyBody(w: World, tl: FleetTally, purseNow: number | null, fromDay: number, toDay: number): string {
+export function tallyBody(w: World, tl: FleetTally, purseNow: number | null, fromDay: number, toDay: number): string {
   const came = purseIn(tl);
   const head = came >= 0.5 ? t('book.purse.in', { gold: gold(came) }) : t('book.purse.none');
   // (`purseNow` null: the purse is told elsewhere on the card)
@@ -141,6 +142,18 @@ export function awayEvents(w: World, sinceT: number, untilT = Infinity, limit = 
     .sort((a, b) => a.t - b.t);
 }
 
+/**
+ * How near the next ship is: the one figure an idle player comes back for ('' with no ship afloat, with the fleet
+ * full, and once the purse can pay — then the lines of "worth a look now" say so and lead to a yard).
+ */
+export function nextHullHtml(w: World, purseNow: number, ships: number): string {
+  if (ships <= 0 || ships >= OWN_MAX) return '';
+  const next = cheapestHull(w);
+  if (purseNow >= next) return '';
+  const got = Math.max(0, Math.min(1, purseNow / next));
+  return `<p class="bk-sub bk-next"><span>${t('away.next')}</span> ${Math.floor(got * 100)}% <small>(${gold(Math.max(0, purseNow))} / ${gold(next)})</small></p><div class="next-bar" role="img" aria-label="${esc(t('away.next'))}: ${Math.floor(got * 100)}%"><i style="width:${(got * 100).toFixed(1)}%"></i></div>`;
+}
+
 /** whole days of the world gone by between two marks */
 export const daysBetween = (from: AwayMark, to: AwayMark) => Math.floor((to.t - from.t) / 24);
 
@@ -169,9 +182,11 @@ export function wasAway(w: World, from: AwayMark, to: AwayMark, idle: number, un
 
 /**
  * "While you were away": what the player's ships did between two marks — when the player was last seen, and when
- * they came back to a game that had been running by itself (app.ts decides when that is).
+ * they came back to a game that had been running by itself (app.ts decides when that is). `news`: what is new in
+ * the game, if a card that listed it was still up when the player left — carried above the foot, with a line at the
+ * top that leads to it.
  */
-export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w)): string {
+export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w), news: { items: NewsItem[]; more: number } | null = null): string {
   const tl = tallyBetween(mark.tally, back.tally);
   const now = back.purse;
   const ships = back.ships;
@@ -179,18 +194,13 @@ export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w)):
   const fromDay = Math.floor(mark.t / 24);
   const toDay = Math.floor(back.t / 24);
   let out = `<header><span class="gz-ico">${ICON.ship}</span><div><h3>${t('away.title')}</h3><small>${t('away.sub', { from: fromDay + 1, to: toDay + 1, n: days })}</small></div><button class="x" data-act="away-close" title="${esc(t('ui.close'))}">${ICON.close}</button></header>`;
+  if (news?.items.length) out += newsJumpHtml(news.items.length + news.more);
   const delta = Math.round(now) - Math.round(mark.purse);
   out += `<section class="bk bk-away"><p class="bk-purse"><span>${t('away.purse')}</span> ${gold(mark.purse)} → <b>${gold(now)}</b>${delta ? ` <small class="${delta < 0 ? 'neg' : 'pos'}">${signed(delta)}</small>` : ''}</p>`;
   if (ships !== mark.ships) out += `<p class="bk-purse"><span>${t('away.ships')}</span> ${mark.ships} → <b>${ships}</b></p>`;
   // (the day the player left is not among the days told of: a voyage that ended that morning was seen)
   out += tallyBody(w, tl, null, fromDay + 1, toDay);
-  // how near the next ship is: the one figure an idle player comes back for (once the purse can pay, the lines
-  // below say so and lead to a yard)
-  if (ships > 0 && ships < OWN_MAX) {
-    const next = cheapestHull(w);
-    const got = Math.max(0, Math.min(1, now / next));
-    if (now < next) out += `<p class="bk-sub bk-next"><span>${t('away.next')}</span> ${Math.floor(got * 100)}% <small>(${gold(Math.max(0, now))} / ${gold(next)})</small></p><div class="next-bar" role="img" aria-label="${esc(t('away.next'))}: ${Math.floor(got * 100)}%"><i style="width:${(got * 100).toFixed(1)}%"></i></div>`;
-  }
+  out += nextHullHtml(w, now, ships);
   out += '</section>';
   // what might be done about it now: before the list of events, so that it is in view on the smallest window too.
   // (The rest of the card tells of the days between the two marks and stays as it was written; this part is of the
@@ -200,6 +210,7 @@ export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w)):
   if (evs.length) {
     out += `<h4 class="bk-h">${t('away.events')}</h4><ul class="log">${evs.map((e) => `<li class="log-row w${e.weight}" data-ev="${e.id}"><span class="log-day">${dayLabel(e.t)}</span><span class="log-txt">${eventHtml(e)}</span></li>`).join('')}</ul>`;
   }
+  if (news) out += newsListHtml(news.items, news.more);
   out += `<div class="gz-foot"><button class="link" data-act="away-fleet">${t('away.open')} →</button><button class="link quiet" data-act="away-off">${t('away.off')}</button></div>`;
   return out;
 }

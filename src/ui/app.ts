@@ -14,6 +14,8 @@ import { patronStep } from '../sim/patron';
 import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { foundingOpen } from './flag';
 import { awayHtml, awayNextHtml, markNow, wasAway, type AwayMark } from './daybook';
+import { NEWS_LATEST } from './news';
+import { cardOnContinue, newsCardHtml, seenAfter, seenAtFirst, takeOver, welcomeHtml, welcomeHullHtml, welcomeNowHtml, type Card } from './welcome';
 import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, helpLines, liveDecision, newFleetUi, retireAsk, type FleetUi } from './fleet';
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
@@ -58,8 +60,11 @@ export interface Settings {
   gazette: boolean;
   /** petitions arrive as open cards (off: only a small lantern with a count) */
   petCards: boolean;
-  /** a player who comes back after leaving the game to itself is shown what their ships did meanwhile */
+  /** a player who comes back after leaving the game to itself is shown what their ships did meanwhile — and one who
+   *  takes up a stored world again, where things stand (welcome.ts) */
   away: boolean;
+  /** the highest number of "what is new" this player has been shown (news.ts; not set: has seen none of it) */
+  newsSeen?: number;
   sound: boolean;
   /** 0..1 */
   musicVol: number;
@@ -73,6 +78,8 @@ export interface AppHost {
   settings: Settings;
   /** day number of a stored chronicle, if this world was loaded from one */
   loadedDay: number | null;
+  /** when that stored world was last saved (ms since 1970), if it is known */
+  savedAt?: number | null;
   saveSettings(): void;
   /** the quick save */
   saveWorld(): void;
@@ -170,8 +177,10 @@ export class App {
   private markAt = 0;
   /** the window has been hidden or out of focus since the player was last seen */
   private unseen = false;
-  /** "while you were away" is open: the two marks it tells of */
-  private awayCard: { from: AwayMark; back: AwayMark } | null = null;
+  /** "while you were away" is open: the two marks it tells of. The same card, in the same place, also meets a
+   *  player who takes up a stored world again ('welcome': where things stand and what is new) and shows the whole
+   *  list of what is new from the menu ('news'). Which card, when, and what closing it means: welcome.ts. */
+  private awayCard: Card | null = null;
   /** …and the player has since gone on to something else (clicked elsewhere, pressed a key): the next morning's Dawn Ledger may take its place */
   private awayMovedOn = false;
   /** a line of the card has been pressed: clicks in the panel it led to do not put the card by */
@@ -186,6 +195,8 @@ export class App {
     this.sound.enabled = host.settings.sound;
     this.sound.setVolumes(host.settings.musicVol, host.settings.sfxVol);
     bindWorld(host.world);
+    // (somebody who starts the game for the very first time has nothing to be told is "new")
+    host.settings.newsSeen = seenAtFirst(host.settings);
     this.lastDay = Math.floor(host.world.t / 24);
     this.lastEvId = host.world.chronicle.length ? host.world.chronicle[host.world.chronicle.length - 1].id : 0;
     this.build();
@@ -257,7 +268,7 @@ export class App {
       <div class="overlay menu"><div class="sheet panel">
         <button class="x" data-act="menu" title="${t('ui.close')}">${ICON.close}</button>
         <h2>${t('app.title')}</h2><p class="sub">${t('app.subtitle')}</p>
-        <p class="menu-ver">${esc(versionLine(BUILD))}</p>
+        <p class="menu-ver">${esc(versionLine(BUILD))} <button class="link menu-news" data-act="news">${t('news.title')} →</button></p>
         <div class="menu-row"><span>Language · 언어</span><div class="seg"><button data-lang="ko" class="${getLang() === 'ko' ? 'on' : ''}">한국어</button><button data-lang="en" class="${getLang() === 'en' ? 'on' : ''}">English</button></div></div>
         <div class="menu-row"><span>${t('ui.quality')}</span><div class="seg">${(['low', 'medium', 'high'] as const).map((q) => `<button data-quality="${q}" class="${s.quality === q ? 'on' : ''}">${t('ui.quality.' + q)}</button>`).join('')}</div></div>
         <div class="menu-row"><span>${t('ui.sound')}</span><div class="seg"><button data-act="sound-on" class="${s.sound ? 'on' : ''}">${t('ui.on')}</button><button data-act="sound-off" class="${s.sound ? '' : 'on'}">${t('ui.off')}</button></div></div>
@@ -416,7 +427,7 @@ export class App {
     else if (k === 'Escape') {
       if (this.fleetUi.picking) this.setPicking(null);
       else if (this.menuOpen) this.toggleMenu();
-      else if (this.awayCard) this.closeAway();
+      else if (this.awayCard) this.closeAway(true);
       else if (this.almOpen) this.toggleAlmanac();
       else if (this.sel) this.select(null);
     } else if (k === 'f' || k === 'F') this.toggleFollow();
@@ -476,9 +487,11 @@ export class App {
       case 'tgl-mine': this.toggleSetting('mine'); break;
       case 'gazette-close': this.timers.gazette = 0; this.el.gazette.classList.remove('open'); break;
       case 'gazette-off': this.setNotify('gazette', false); this.toast(t('gazette.off.done'), ''); break;
-      case 'away-close': this.closeAway(); break;
+      case 'away-close': this.closeAway(true); break;
+      case 'news': this.showNews(); break;
+      case 'news-jump': this.el.away.querySelector('.nw-h')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); break;
       case 'away-off': this.setNotify('away', false); this.toast(t('away.off.done'), ''); break;
-      case 'away-fleet': this.closeAway(); this.select({ kind: 'faction', id: OWN_FACTION }, true); break;
+      case 'away-fleet': this.closeAway(true); this.select({ kind: 'faction', id: OWN_FACTION }, true); break;
       case 'pets-peek': this.petsPeek = !this.petsPeek; this.renderPetitions(); break;
       case 'banner': if (this.bannerEv) this.focusEvent(this.bannerEv.id); break;
       case 'saves': if (!this.menuOpen) this.toggleMenu(); this.el.slots.scrollIntoView({ block: 'center' }); break;
@@ -508,6 +521,42 @@ export class App {
     this.seen = markNow(this.w);
     this.seenAt = this.markAt = performance.now();
     this.unseen = false;
+    this.welcome();
+  }
+  /**
+   * A stored world is taken up again: the player is met with where things stand — the sea does not run while the
+   * game is closed, so there are no days gone by to tell of — and with what is new in the game since they last
+   * looked. (Not in a world just begun, and not with the summaries switched off: the menu keeps the list of what
+   * is new either way.)
+   */
+  private welcome() {
+    const s = this.host.settings;
+    const card = cardOnContinue(this.w, { stored: this.host.loadedDay != null, summaries: s.away, newsSeen: s.newsSeen, savedAt: this.host.savedAt, now: Date.now() });
+    if (card) this.openCard(card);
+  }
+  /** from the menu: everything that is new, on the card (asked for, and all of it there: it has been seen) */
+  private showNews() {
+    if (this.introOpen) return;
+    if (this.menuOpen) this.toggleMenu();
+    const mark = markNow(this.w);
+    this.openCard({ from: mark, back: mark, kind: 'news' });
+    this.sawNews(NEWS_LATEST);
+  }
+  private sawNews(seen: number | undefined) {
+    if (seen === this.host.settings.newsSeen) return;
+    this.host.settings.newsSeen = seen;
+    this.host.saveSettings();
+  }
+  /** has "continue" (or "begin") been pressed? Until then the world stands as it was loaded. */
+  get begun(): boolean {
+    return !this.introOpen;
+  }
+  private openCard(card: Card) {
+    this.awayCard = card;
+    this.awayMovedOn = false;
+    this.awayWorking = false;
+    this.awayShownAt = performance.now();
+    this.renderAway();
   }
   togglePause() {
     this.paused = !this.paused;
@@ -1306,7 +1355,8 @@ export class App {
     if (this.seen && !this.introOpen && this.host.settings.away && wasAway(w, this.seen, back, idle, unseen)) {
       // (a card that is still open was never put away: the player who went off again without closing it is told
       //  of everything since they first left, not only of the last stretch)
-      this.awayCard = { from: this.awayCard?.from ?? this.seen, back };
+      //  (and what a card that met them on taking the world up again listed as new is still theirs to read)
+      this.awayCard = takeOver(this.awayCard, this.seen, back);
       this.awayMovedOn = false;
       this.awayWorking = false;
       this.awayShownAt = now;
@@ -1319,8 +1369,14 @@ export class App {
     if (!this.awayCard) { this.el.away.classList.remove('open'); return; }
     this.timers.gazette = 0;
     this.el.gazette.classList.remove('open');
-    this.el.away.innerHTML = awayHtml(this.w, this.awayCard.from, this.awayCard.back);
+    const c = this.awayCard;
+    this.el.away.innerHTML = c.kind === 'news' ? newsCardHtml()
+      : c.kind === 'welcome' ? welcomeHtml(this.w, c)
+      : awayHtml(this.w, c.from, c.back, c.news?.length ? { items: c.news, more: c.moreNews ?? 0 } : null);
+    this.el.away.scrollTop = 0;
     this.last.awayNext = awayNextHtml(this.w); // (what the card was just written with)
+    this.last.wbNow = welcomeNowHtml(this.w);
+    this.last.wbHull = welcomeHullHtml(this.w);
     this.el.away.classList.add('open');
   }
   /** the card's lines of "worth a look now" are of the present: kept true while the card is up (a thing seen to goes from the list) */
@@ -1328,8 +1384,17 @@ export class App {
     if (!this.awayCard) return;
     const el = this.el.away.querySelector<HTMLElement>('.away-next');
     if (el) this.set('awayNext', el, awayNextHtml(this.w));
+    // (so are the purse, where each ship is and how near the next one is, on the card that met a returning player)
+    if (this.awayCard.kind !== 'welcome') return;
+    const now = this.el.away.querySelector<HTMLElement>('.wb-now');
+    if (now) this.set('wbNow', now, welcomeNowHtml(this.w));
+    const hull = this.el.away.querySelector<HTMLElement>('.wb-hull');
+    if (hull) this.set('wbHull', hull, welcomeHullHtml(this.w));
   }
-  private closeAway() {
+  /** `byHand`: the player put the card by (its cross, Esc, a button at its foot) — only then does what it listed as
+   *  new count as seen (welcome.ts) */
+  private closeAway(byHand = false) {
+    this.sawNews(seenAfter(this.awayCard, byHand, this.host.settings.newsSeen));
     this.awayCard = null;
     this.awayMovedOn = false;
     this.awayWorking = false;

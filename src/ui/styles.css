@@ -422,9 +422,27 @@ b.rel1, b.rel2 { color: var(--good); }
 .fd-todo { display: inline-block; min-width: 16px; margin-left: 7px; padding: 0 4px; border-radius: 8px; background: rgba(255, 181, 97, 0.2); color: var(--amber); box-shadow: 0 0 0 1px rgba(255, 181, 97, 0.45) inset; font-family: var(--font-body); font-size: 10.5px; font-weight: 600; line-height: 16px; font-style: normal; font-variant-numeric: tabular-nums; text-align: center; vertical-align: 1px; letter-spacing: 0; }
 .away-next { padding: 0 12px; }
 .away-next .nx-h { margin-top: 8px; }
-.awaycard { width: 380px; max-height: calc(100vh - 190px); overflow-y: auto; z-index: 6; border-color: rgba(190, 160, 240, 0.45); }
+.awaycard { width: 380px; max-height: calc(100vh - 250px); overflow-y: auto; z-index: 6; border-color: rgba(190, 160, 240, 0.45); }
 .awaycard .log-row { grid-template-columns: auto 1fr; }
 .awaycard .log-day { display: inline; color: var(--muted); font-size: 11.5px; }
+/* the card that meets a player who takes up a stored world again, and the list of what is new (welcome.ts, news.ts) */
+.wb-still { margin: 0 12px 8px; padding: 6px 9px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); color: #b4c2d2; font-size: 11.5px; line-height: 1.45; }
+.wb-jump { margin: -2px 0 6px; }
+.wb-jump .link { padding: 0 12px; color: #cdb7f2; }
+.wb-jump .link:hover { color: #e6d8ff; }
+.wb-ships { margin: 6px 0 8px; padding: 0; list-style: none; }
+.wb-ships li { margin-bottom: 3px; padding: 2px 0 2px 9px; }
+.wb-days { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line-soft); }
+.nw-h { margin-top: 8px; padding-top: 9px; border-top: 1px solid var(--line-soft); }
+.nw { list-style: none; margin: 0; padding: 0 12px 4px; }
+.nw-item { padding: 5px 0 6px 9px; border-left: 2px solid rgba(190, 160, 240, 0.5); margin-bottom: 6px; }
+.nw-what { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0; font-size: 12.5px; line-height: 1.35; }
+.nw-what b { color: var(--cream); font-weight: 600; }
+.nw-what small { color: var(--muted); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nw-how { margin: 2px 0 0; color: #b4c2d2; font-size: 12px; line-height: 1.5; }
+.nw-more { margin: 0 12px 6px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.menu-news { padding: 0 0 0 8px; }
+.intro-on .menu-news { display: none; }
 .menu-row .hint { display: block; margin-top: 2px; font-size: 11px; line-height: 1.35; color: var(--muted); }
 
 /* --- almanac -------------------------------------------------------------------- */

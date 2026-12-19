@@ -81,6 +81,8 @@ export interface Booted {
   world: World | null;
   /** seed asked for the new world (undefined: the default first world; null: any) */
   seed: number | null | undefined;
+  /** when the world to continue was last saved (ms since 1970), as far as that is known */
+  savedAt?: number;
   /**
    * The slot is not to be played, and nothing may be written over it:
    *  'newer'  — it holds a world written by a newer game, left exactly as it is;
@@ -287,7 +289,9 @@ export class SaveStore {
       this.index.slots[slot] = null;
       this.writeIndex();
     }
-    return { slot, world, seed: world ? undefined : this.index.slots.some(Boolean) ? null : undefined };
+    // (when it was last saved: the live copy's own note, or the slot's — only told, never decided by)
+    const savedAt = !world ? undefined : world === live ? liveAt : meta?.savedAt;
+    return { slot, world, seed: world ? undefined : this.index.slots.some(Boolean) ? null : undefined, savedAt };
   }
 
   /** Put the newest copy of a newer game's world into its slot, if it is not there yet. False: it could not be done. */

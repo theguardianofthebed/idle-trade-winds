@@ -141,7 +141,8 @@ export function liveDecision(w: World, s: Ship): Decision | null {
   return d;
 }
 
-function shipLine(s: Ship): string {
+/** where a ship of the player's is and what it is about, in a few words (the dock's rows, and the card that meets a returning player) */
+export function shipLine(s: Ship): string {
   const o = s.own!;
   if (o.order?.kind === 'sail' && s.state === 'docked') return t('own.line.casting', { port: portName(o.order.port ?? '') });
   if (o.order?.kind === 'hold') return t('own.line.hold', { port: portName(s.portId ?? '') });
