@@ -12,7 +12,7 @@ export type { DeedId } from './player';
 export { portPath, seaPath, isLand } from './nav';
 export { cargoValue } from './combat';
 export {
-  OWN_MAX, AWAIT_HOURS, OWN_OVERDRAFT, STRATEGIES, STRATEGY_IDS, ownShips, purse, launchCost, canLaunch, launchOwn, setStrategy, setAuto,
+  OWN_MAX, AWAIT_HOURS, OWN_OVERDRAFT, STRATEGIES, STRATEGY_IDS, ownShips, purse, launchCost, canLaunch, launchOwn, setStrategy, copyStrategy, sameStrategy, strategyOdd, setAuto,
   renameOwn, canOrderSail, orderSail, orderHold, cancelOrder, retireOwn, sponsorCost, canSponsor, sponsor, setPledge,
 } from './fleet';
 export type { Pay } from './fleet';

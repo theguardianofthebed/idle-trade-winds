@@ -5,7 +5,7 @@ import { daylight, hourOf } from '../sim/chronicle';
 import { portNeeds, seasonOf } from '../sim/economy';
 import { DEEDS, answerPetition, canDeed, doDeed, type DeedId } from '../sim/player';
 import {
-  canLaunch, canOrderSail, canSponsor, cancelOrder, launchOwn, orderHold, orderSail, ownShips, renameCaptain, renameOwn, retireOwn, setAuto, setCaptainFace, setDial, setPledge, setRule, setStrategy, sponsor,
+  canLaunch, canOrderSail, canSponsor, cancelOrder, launchOwn, orderHold, orderSail, ownShips, renameCaptain, renameOwn, retireOwn, setAuto, setCaptainFace, setDial, setPledge, setRule, setStrategy, copyStrategy, strategyOdd, sponsor,
   type Pay,
 } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
@@ -918,6 +918,21 @@ export class App {
       case 'strategy': setStrategy(w, shipId, n.dataset.strat as OwnPreset); break;
       case 'rule': setRule(w, shipId, n.dataset.rule as keyof OwnRules, n.dataset.v === '1'); break;
       case 'tune': ui.tune = !ui.tune; break;
+      case 'like': {
+        const from = w.ships.find((x) => x.id === n.dataset.from);
+        const to = w.ships.find((x) => x.id === shipId);
+        if (from && to && copyStrategy(w, from.id, to.id)) this.toast(t('own.like.toast', { ship: L(to.name), from: L(from.name) }), 'good');
+        break;
+      }
+      case 'like-all': {
+        const s = w.ships.find((x) => x.id === shipId);
+        const odd = strategyOdd(w, shipId);
+        // (asked first: the dials and switches set on those ships are written over)
+        if (!s || !odd.length || !window.confirm(t('own.like.all.confirm', { ship: L(s.name), strat: t('own.strat.' + s.own!.strategy), n: odd.length, names: odd.map((o) => L(o.name)).join(', ') }))) return;
+        const done = odd.filter((o) => copyStrategy(w, shipId, o.id)).length;
+        if (done) this.toast(t('own.like.all.toast', { ship: L(s.name), n: done }), 'good');
+        break;
+      }
       case 'auto': setAuto(w, shipId, n.dataset.v === '1'); break;
       case 'sail': this.sendShip(shipId, portId); return;
       case 'hold': if (orderHold(w, shipId)) this.toast(t('own.held'), 'good'); break;

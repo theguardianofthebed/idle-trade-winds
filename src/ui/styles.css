@@ -717,6 +717,13 @@ b.rel1, b.rel2 { color: var(--good); }
 .strat:hover { color: var(--cream); border-color: var(--mine); }
 .strat.on { background: linear-gradient(180deg, #e3ccff, #a97fe0); color: #1d1030; font-weight: 700; border-color: transparent; }
 .blk-orders .note { margin: 6px 0 2px; }
+/* take another ship's way, or give this one's to the rest */
+.likes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; margin: 4px 0 6px; }
+.likes > small { color: var(--muted); font-size: 11px; margin-right: 2px; }
+.like { display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--line-soft); background: rgba(255, 255, 255, 0.04); color: var(--cream); font-size: 11.5px; transition: all 0.2s; }
+.like:hover { border-color: var(--mine); }
+.like i { font-style: normal; color: var(--muted); font-size: 10.5px; }
+.like-all { flex-basis: 100%; text-align: left; font-size: 11.5px; color: var(--mine-hi); padding: 1px 0; }
 /* the ship's strategy: dials and switches under the four temperaments */
 .strat-own { margin-left: 6px; padding: 1px 7px; border-radius: 8px; background: rgba(190, 150, 255, 0.2); color: var(--mine-hi); font-size: 10.5px; letter-spacing: 0; text-transform: none; font-weight: 600; }
 .tune-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 2px 0 6px; font-size: 11.5px; color: var(--mine-hi); }

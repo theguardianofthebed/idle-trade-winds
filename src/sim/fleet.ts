@@ -237,6 +237,34 @@ export function setRule(w: World, shipId: string, rule: keyof OwnRules, on: bool
   return true;
 }
 
+/** do two of the player's ships trade by the same dials and switches? */
+export function sameStrategy(a: Ship, b: Ship): boolean {
+  if (!a.own || !b.own) return false;
+  return DIALS.every((d) => Math.abs(a.captain.traits[d] - b.captain.traits[d]) < 0.005) && RULE_IDS.every((r) => a.own!.rules[r] === b.own!.rules[r]);
+}
+
+/**
+ * Set one of the player's ships to trade as another does: its four dials and its switches, nothing else (the
+ * captain's skill is his own; orders, name, hull and book stay the ship's). With five ships, setting each by hand
+ * is a chore. Throws no dice. False when there is nothing to change.
+ */
+export function copyStrategy(w: World, fromId: string, toId: string): boolean {
+  const from = own(w, fromId);
+  const to = own(w, toId);
+  if (!from || !to || from === to || sameStrategy(from, to)) return false;
+  Object.assign(to.captain.traits, dialsOf(from.captain.traits));
+  to.own!.rules = { ...from.own!.rules };
+  nameStrategy(to);
+  strategyTurned(w, to);
+  return true;
+}
+
+/** the player's other ships that do not yet trade as this one does (those "give this way to all" would change) */
+export function strategyOdd(w: World, shipId: string): Ship[] {
+  const s = own(w, shipId);
+  return s ? ownShips(w).filter((o) => o !== s && !sameStrategy(s, o)) : [];
+}
+
 /** auto: trade by its strategy. Not auto: wait in harbour for orders (never longer than AWAIT_HOURS). */
 export function setAuto(w: World, shipId: string, auto: boolean): boolean {
   const s = own(w, shipId);

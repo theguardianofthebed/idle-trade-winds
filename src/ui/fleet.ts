@@ -2,7 +2,7 @@
 // orders block in a ship's panel, and the fleet lines in harbour and house panels.
 import { BOON, FAVOR_DAILY, blessed, informed } from '../sim/boon';
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
-import { AWAIT_HOURS, awaitsWord, DIALS, HULL_PRICE, FIRST_FAVOR, IDLE_HOURS, OWN_FLOAT, OWN_MAX, RULE_IDS, STRATEGY_IDS, canLaunch, canOrderSail, canSponsor, cheapestHull, hullAfterLoss, inTheRed, launchCost, ownShips, purse, sponsorCost, type Pay } from '../sim/fleet';
+import { AWAIT_HOURS, awaitsWord, DIALS, HULL_PRICE, FIRST_FAVOR, IDLE_HOURS, OWN_FLOAT, OWN_MAX, RULE_IDS, STRATEGY_IDS, canLaunch, strategyOdd, canOrderSail, canSponsor, cheapestHull, hullAfterLoss, inTheRed, launchCost, ownShips, purse, sponsorCost, type Pay } from '../sim/fleet';
 import { lastDays } from '../sim/daybook';
 import { tradeOutlook, type Outlook } from '../sim/merchants';
 import { FLAG, flagHouse, fleetDues, hasFlag } from '../sim/flag';
@@ -263,12 +263,18 @@ function orderNow(w: World, s: Ship): string {
  * The ship's strategy: four ready-made temperaments, and under them the dials and switches they set.
  * Turning a dial or flipping a switch makes the strategy the player's own ("custom").
  */
-function strategyHtml(s: Ship, ui: FleetUi): string {
+export function strategyHtml(w: World, s: Ship, ui: FleetUi): string {
   const o = s.own!;
   const tr = s.captain.traits;
   let out = `<h5>${t('own.strategy')}${o.strategy === 'custom' ? ` <span class="strat-own">${t('own.strat.custom')}</span>` : ''}</h5>`;
   out += `<div class="strats">${STRATEGY_IDS.map((k) => `<button class="strat ${o.strategy === k ? 'on' : ''}" data-own="strategy" data-strat="${k}" data-ship="${s.id}" title="${esc(t('own.strat.' + k + '.tip'))}">${t('own.strat.' + k)}</button>`).join('')}</div>`;
   out += `<p class="note">${t('own.strat.' + o.strategy + '.tip')}</p>`;
+  // with more than one ship: take another ship's way, or give this one's to the rest (only where they differ)
+  const odd = strategyOdd(w, s.id);
+  if (odd.length) {
+    out += `<div class="likes"><small>${t('own.like')}</small>${odd.map((o) => `<button class="like" data-own="like" data-from="${o.id}" data-ship="${s.id}" title="${esc(t('own.like.tip', { ship: L(o.name) }))}">${esc(L(o.name))}<i>${t('own.strat.' + o.own!.strategy)}</i></button>`).join('')}`;
+    out += `<button class="link like-all" data-own="like-all" data-ship="${s.id}" title="${esc(t('own.like.all.tip'))}">${t('own.like.all', { n: odd.length })}</button></div>`;
+  }
   out += `<button class="link tune-toggle" data-own="tune" aria-expanded="${ui.tune}">${t('own.tune')}<span class="caret">${ui.tune ? ICON.up : ICON.down}</span></button>`;
   if (!ui.tune) return out;
   out += `<div class="tunes">`;
@@ -324,7 +330,7 @@ export function ownOrdersHtml(w: World, s: Ship, ui: FleetUi): string {
     out += `</tbody></table><p class="hint">${t(docked ? 'own.dest.hint' : 'own.dest.hintSea')}</p>`;
   }
   // the standing strategy comes after the word of the moment: it is set once and left alone
-  out += strategyHtml(s, ui);
+  out += strategyHtml(w, s, ui);
   if (ui.renaming === s.id) {
     out += `<div class="own-rename"><input type="text" maxlength="24" value="${esc(L(s.name))}" data-own-name aria-label="${esc(t('own.rename'))}"><button class="btn" data-own="rename-ok" data-ship="${s.id}">${t('own.rename.ok')}</button><button class="btn ghost" data-own="rename-no">${t('ui.cancel')}</button></div>`;
   } else {
