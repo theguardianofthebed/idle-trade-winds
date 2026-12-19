@@ -15,7 +15,7 @@
 // that 'daring' brings the purse a little more than 'steady' (5–15%; not the same, and not far more) while its
 // voyages still lose money oftener, it is raided oftener and it loses more ships. Never trust the seas a figure was
 // tuned on: a gain found on sixteen has vanished on forty fresh ones before.
-//   SETS=presets (default) | pair | dials | bold | boldopen | bold3 | greed | greed3 | ends | mixed     which settings to try
+//   SETS=presets (default) | pair | dials | bold | boldopen | bold3 | greed | greed3 | near | nearlow | ends | mixed     which settings to try
 //   LEAD=0                                            measure from the day of launching (a new ship's first weeks;
 //                                                     give the days to run as well, e.g. LEAD=0 … 45). Default 60
 //   NERVE='{"trust":[0.4,1,2]}'                        other figures for nerve.ts, to see what each does
@@ -67,6 +67,18 @@ const SETS: Record<string, [string, Tune][]> = {
   bold3: [0, 0.5, 1].map((v): [string, Tune] => [`bold ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'bold', v); }]),
   greed3: [0, 0.5, 1].map((v): [string, Tune] => [`greed ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'greed', v); }]),
   greed: [0, 0.25, 0.5, 0.75, 1].map((v): [string, Tune] => [`greed ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'greed', v); }]),
+  // the regular's price (src/sim/regular.ts) beside the ready-made settings: is 'near and often' a safe road to nearly
+  // what 'daring' makes? `near` with REGULAR='{"edge":…}' before it; `nearlow` is only the settings the price touches
+  near: [
+    ['steady', preset('steady')], ['daring', preset('daring')], ['provider', preset('provider')],
+    ...[0.1, 0.5, 1].map((v): [string, Tune] => [`greed ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'greed', v); }]),
+    ['steady, greed 10', (w, s) => { setStrategy(w, s.id, 'steady'); setDial(w, s.id, 'greed', 0.1); }],
+  ],
+  nearlow: [
+    ['provider', preset('provider')],
+    ['greed 10', (w, s) => { mid(w, s); setDial(w, s.id, 'greed', 0.1); }],
+    ['steady, greed 10', (w, s) => { setStrategy(w, s.id, 'steady'); setDial(w, s.id, 'greed', 0.1); }],
+  ],
   // one of each on the same sea (which ship gets which setting turns with the seed): does a setting fare differently
   // among ships of another kind than among its own? Reported by setting.
   mixed: [['mixed', (w, s, i = 0, seed = 0) => { const p = (['steady', 'daring', 'provider'] as const)[(i + seed) % 3]; setStrategy(w, s.id, p); return p; }]],
@@ -163,9 +175,12 @@ function report(name: string, everyone: ShipLife[]) {
   // the ships of one sea share its luck: how far the average might be off is told by how the seas differ
   const seas = [...new Set(lives.map((l) => l.seed))].map((seed) => mean(lives.filter((l) => l.seed === seed).map((l) => l.profitADay)));
   const off = sd(seas) / Math.sqrt(Math.max(1, seas.length));
+  // (how far the purse figure might be off, likewise from how the seas differ)
+  const purses = [...new Set(lives.map((l) => l.seed))].map((seed) => mean(lives.filter((l) => l.seed === seed).map((l) => l.purseADay)));
+  const purseOff = sd(purses) / Math.sqrt(Math.max(1, purses.length));
   const days = lives.reduce((a, l) => a + l.days, 0);
   console.log(
-    `${name.padEnd(16)} ships ${String(lives.length).padStart(2)}  profit/day ${n0(mean(perDay), 4)} ±${n0(off, 2)} (ships apart ${n0(sd(perDay), 3)})  purse/day ${n0(mean(lives.map((l) => l.purseADay)), 4)}` +
+    `${name.padEnd(16)} ships ${String(lives.length).padStart(2)}  profit/day ${n0(mean(perDay), 4)} ±${n0(off, 2)} (ships apart ${n0(sd(perDay), 3)})  purse/day ${n0(mean(lives.map((l) => l.purseADay)), 4)} ±${n0(purseOff, 2)}` +
     `  | voyages/100d ${n0((100 * all.length) / days, 3)}  stake ${n0(mean(lives.map((l) => l.stake)), 4)}  each ${n0(mean(all), 4)}  scatter ${n0(sd(all), 4)}  losing ${n0((100 * all.filter((v) => v < 0).length) / Math.max(1, all.length), 2)}%` +
     `  p10 ${n0(at(all, 0.1), 5)}  p90 ${n0(at(all, 0.9), 5)}  best ${n0(mean(lives.map((l) => Math.max(0, ...l.voyages))), 5)}  worst ${n0(mean(lives.map((l) => Math.min(0, ...l.voyages))), 6)}` +
     `  | raids/100d ${((100 * lives.reduce((a, l) => a + l.raids, 0)) / days).toFixed(1).padStart(4)}  robbed/100d ${n0((100 * lives.reduce((a, l) => a + l.robbed, 0)) / days, 4)}  storms/100d ${((100 * lives.reduce((a, l) => a + l.storms, 0)) / days).toFixed(1).padStart(4)}  bail/100d ${n0((100 * lives.reduce((a, l) => a + l.bail, 0)) / days, 4)}  lost ${lives.filter((l) => l.lost).length}${fates(lives)}${early.length ? `, and ${early.length} before day ${5 + LEAD}${fates(early)}` : ''}`,

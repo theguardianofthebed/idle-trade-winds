@@ -27,7 +27,13 @@
 //  - nothing is asked of the player and nothing can be lost by it: it follows from where the ship sails;
 //  - what regulars are, and what they get, is said in this file alone. To take the rule out again, set
 //    REGULAR.edge to 0: the calls are still counted, and nothing else reads them.
-// The figures are measured by scripts/charcheck.ts (SETS=greed, pair, presets) and scripts/callcheck.ts.
+//
+// Why 2% and not the 3% it began with (2026-12-19, sixty fresh seas, SETS=near): at 3% a ship left on 'steady' with
+// only its 'greed' dial turned down to 10 brought the purse what 'daring' does (117 against 117 gold a day; 'steady'
+// 104) and was raided the least of all — the careful road paid the bold one's wage. At 2% the low end of the dial
+// makes what its middle and its high end make (105 / 105 / 109), and 'steady' turned down to 10 makes 109: a
+// little more than 'steady', well short of 'daring'.
+// The figures are measured by scripts/charcheck.ts (SETS=greed, near, pair, presets) and scripts/callcheck.ts.
 // ---------------------------------------------------------------------------
 import { clamp } from './rng';
 import type { Ship, World } from './types';
@@ -39,7 +45,7 @@ export const REGULAR = {
   days: 12,
   /** the regular's price: the share cheaper the ship buys there, and dearer it sells — with the 'greed' dial at
    *  `full` or below; less above it, and nothing from `from` upward */
-  edge: 0.03,
+  edge: 0.02,
   from: 0.4,
   full: 0.2,
   /** no more calls than this are remembered (a ship makes one or two a day at the very most) */
