@@ -62,7 +62,8 @@ describe('the logbook: writing', () => {
         const v = log[i];
         // newest first; each is what it says it is
         if (i > 0) expect(log[i - 1].t).toBeGreaterThanOrEqual(v.t);
-        expect(Math.abs(v.got - v.spent - v.profit)).toBeLessThanOrEqual(1);
+        // (what the market paid, and what a harbour's order paid on top of it: orders.ts)
+        expect(Math.abs(v.got + (v.bounty ?? 0) - v.spent - v.profit)).toBeLessThanOrEqual(1);
         expect(v.days).toBeGreaterThan(0);
         expect(v.t).toBeLessThanOrEqual(w.t + 0.06);
         expect(w.ports[v.from] && w.ports[v.to]).toBeTruthy();
@@ -177,7 +178,8 @@ describe('the logbook: told', () => {
   it('shows the newest few and unfolds to all, in both tongues, with no raw key and no figure of the hold', () => {
     const { w, ships } = fleet(5);
     advance(w, 24 * 25);
-    orderSail(w, ships[0].id, 'tidewick');
+    // (all three are sent: one that happens to be at sea with an empty hold makes a passage that leaves no line)
+    for (const s of ships) orderSail(w, s.id, 'tidewick');
     advance(w, 24 * 8);
     for (const lang of ['ko', 'en'] as const) {
       setLang(lang); bindWorld(w);

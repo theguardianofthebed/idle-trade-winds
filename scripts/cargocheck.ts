@@ -5,13 +5,17 @@
 // and how the sea as a whole is doing. Run it before and after touching how captains reckon a
 // cargo (merchants.ts `buildBundle`) or how harbours pay for what they are short of (economy.ts).
 //   TUNE='{"key":value}' tries other figures without editing the rules (see `CARGO` in merchants.ts).
+//   ORDER='{"atOnce":0}' is the same sea without harbours' orders (see `ORDER` in orders.ts).
 import { GOOD, GOOD_IDS, MARKET_PORTS } from '../src/sim/data';
 import { consRate, prodRate } from '../src/sim/economy';
 import { CARGO } from '../src/sim/merchants';
+import { ORDER } from '../src/sim/orders';
 import { advance } from '../src/sim/sim';
 import { cargoUnits, createWorld, netWorth } from '../src/sim/world';
 
 if (process.env.TUNE) Object.assign(CARGO, JSON.parse(process.env.TUNE));
+// (the sea without harbours' orders: ORDER='{"atOnce":0}' — orders.ts)
+if (process.env.ORDER) Object.assign(ORDER, JSON.parse(process.env.ORDER));
 const days = Number(process.argv[2] ?? 250);
 const seeds = process.argv.slice(3).map(Number).filter((n) => Number.isFinite(n));
 if (!seeds.length) seeds.push(5, 7, 11);

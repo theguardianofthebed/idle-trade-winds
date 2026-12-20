@@ -138,6 +138,13 @@ small { font-size: 0.82em; color: var(--muted); }
 .flag.good { color: var(--good); border-color: rgba(143, 224, 168, 0.4); background: rgba(143, 224, 168, 0.08); }
 .flag.bad { color: var(--rose); border-color: rgba(255, 143, 126, 0.45); background: rgba(255, 143, 126, 0.09); }
 .flag.warn { color: var(--amber); border-color: rgba(255, 181, 97, 0.45); background: rgba(255, 181, 97, 0.08); }
+.flag.gold { color: var(--gold-hi); border-color: rgba(232, 194, 122, 0.55); background: rgba(232, 194, 122, 0.1); }
+.order-what { margin: 0 0 6px; color: var(--cream); line-height: 1.5; }
+.order-per { margin: 6px 0 7px; color: #b4c2d2; font-size: 12px; line-height: 1.5; }
+.order-per b { color: var(--gold-hi); white-space: nowrap; margin-left: 4px; }
+.blk-order { border-left: 2px solid rgba(232, 194, 122, 0.55); padding-left: 9px; }
+.order-mark { color: var(--gold); font-size: 10px; white-space: nowrap; }
+.order-mark .gico { width: 12px; height: 12px; vertical-align: -2px; margin-right: 1px; }
 .flag .ico { width: 12px; height: 12px; }
 .flag .ent { border: 0; }
 .meter { flex: 1; height: 6px; min-width: 40px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }

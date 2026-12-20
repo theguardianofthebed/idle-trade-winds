@@ -191,6 +191,8 @@ export interface MerchantMemory {
     incident: boolean;
     /** the harbour was named by the player (one of their own ships): the voyage is not the strategy's doing */
     bidden?: boolean;
+    /** the bounty of a harbour's order the captain reckoned on as he loaded (orders.ts) */
+    hoped?: number;
   };
   /** last few finished trips, newest first */
   ledger: { from: string; to: string; day: number; profit: number; expected: number; good?: GoodId }[];
@@ -327,6 +329,10 @@ export interface Voyage {
   raid?: boolean;
   /** a storm hurt it on the way */
   storm?: boolean;
+  /** gold paid on top of the price by a harbour that had put up a bounty for the goods (orders.ts) */
+  bounty?: number;
+  /** it sailed for such a bounty and came in after others had filled the order (or after its day) */
+  late?: boolean;
 }
 
 /** a setting of a ship's strategy: the four dials and the five switches */
@@ -478,6 +484,8 @@ export interface PortState {
   /** patronage, by the house that gave (see patron.ts) */
   patron: Record<string, Patronage>;
   festivalUntil: number;
+  /** the hour before which this harbour puts up no new order (it has had one of late: orders.ts) */
+  orderRestUntil?: number;
   /** who last sold each good here (for undercutting rivalries) */
   lastSale?: Partial<Record<GoodId, { f: string; t: number }>>;
   /** false rumours planted about this port: good -> faction that lied */
@@ -494,6 +502,24 @@ export interface PortState {
   tradeToday: number;
   visitsToday: number;
   log: number[];
+}
+
+/** a harbour's order: a bounty put up, out of its chest, for a good its shelves have long been bare of (orders.ts) */
+export interface PortOrder {
+  id: number;
+  portId: string;
+  good: GoodId;
+  /** units asked for … */
+  qty: number;
+  /** … and how many of them have come in */
+  filled: number;
+  /** the gold set aside for the whole of it when it was cried (paid out by the unit as the goods come in) … */
+  bounty: number;
+  /** … and what is left of that */
+  purse: number;
+  startT: number;
+  /** the hour it lapses (what is left of the purse goes back into the chest) */
+  endT: number;
 }
 
 /** what a harbour remembers of one patron */
@@ -823,6 +849,8 @@ export interface World {
   overcast: number;
 
   incidents: Incident[];
+  /** the orders harbours have cried and that still stand (orders.ts) */
+  orders: PortOrder[];
   chronicle: ChronicleEvent[];
   petitions: Petition[];
   stats: Stats;

@@ -4,11 +4,12 @@ import { CONS_BASE, consRate, larderRoom, makes, portNeeds, prodRate, tariffFor,
 import { RANK_MAX, rankOutlook, riseDays, seatFor } from '../sim/growth';
 import { allied } from '../sim/relations';
 import { settleOutlook } from '../sim/settle';
+import { leftOf, orderAt, perCrate } from '../sim/orders';
 import { portPathWaters } from '../sim/nav';
 import { DEEDS, canDeed, type DeedId } from '../sim/player';
 import { weatherAt } from '../sim/sailing';
 import { cargoUnits, netWorth } from '../sim/world';
-import type { ChronicleEvent, Decision, GoodId, PortState, Selection, Ship, Traits, World } from '../sim/types';
+import type { ChronicleEvent, Decision, GoodId, PortOrder, PortState, Selection, Ship, Traits, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, dayLabel, ent, esc, eventHtml, factionName, fmt, goodChip, ownFounded, t, tx } from './i18n';
@@ -256,6 +257,8 @@ export function portStatusChips(w: World, portId: string): string {
     else if (inc.kind === 'unrest') chips.push(`<span class="flag bad">${t('port.status.unrest')}</span>`);
     else if (inc.kind === 'dispute') chips.push(`<span class="flag warn">${t('port.status.dispute', { faction: L(FACTION[inc.factionA!].name) })}</span>`);
   }
+  const order = orderAt(w, portId);
+  if (order) chips.push(`<span class="flag gold">${t('port.status.order', { good: L(GOOD[order.good].name) })}</span>`);
   return chips.length ? chips.join('') : `<span class="flag calm">${t('port.status.calm')}</span>`;
 }
 
@@ -297,6 +300,25 @@ function growthHtml(w: World, port: PortState): string {
   out += `<p class="growth-line"><span>${t('port.growth.larder')}</span> <b class="larder-${state}">${t('port.growth.larder.' + state, { good: goodChip(thin.good), n: thin.days >= 30 ? '30+' : thin.days >= 10 ? String(Math.round(thin.days)) : thin.days.toFixed(1) })}</b></p>`;
   const land = port.land > 1.12 ? 'rich' : port.land < 0.9 ? 'lean' : 'fair';
   out += `<p class="growth-line"><span>${t('port.growth.land')}</span> <b class="land-${land}">${t('port.growth.land.' + land)}</b></p>`;
+  return out;
+}
+
+/** how long an order still stands, in words */
+export const orderEnds = (w: World, o: PortOrder): string => {
+  // (whole days while there are two or more of them, then hours; the last hour and a half is "very soon")
+  const h = Math.max(0, o.endT - w.t);
+  return h >= 48 ? t('port.order.days', { n: Math.floor(h / 24) }) : h >= 1.5 ? t('port.order.hours', { n: Math.round(h) }) : t('port.order.soon');
+};
+
+/** the order a harbour has cried, laid open: what for, how much, how much of it is still to be had, until when ('' if none stands) */
+export function portOrderHtml(w: World, portId: string): string {
+  const o = orderAt(w, portId);
+  if (!o) return '';
+  const per = perCrate(o);
+  let out = `<p class="order-what">${tx('port.order.what', { good: o.good, qty: o.qty, gold: Math.round(o.bounty) })}</p>`;
+  out += `<div class="bar-row"><span>${t('port.order.bar')}</span>${meter(o.qty > 0 ? o.filled / o.qty : 0, 'gold')}<b>${t('port.order.left', { left: fmt(Math.round(leftOf(o))) })}</b></div>`;
+  out += `<p class="order-per">${t('port.order.per', { per: fmt(per) })} <b>${orderEnds(w, o)}</b></p>`;
+  out += `<p class="hint">${t('port.order.hint')}</p>`;
   return out;
 }
 
@@ -350,6 +372,8 @@ function portInspector(w: World, id: string, ui: FleetUi): string {
     <div class="bar-row"><span>${t('port.unrest')}</span>${meter(port.unrest, port.unrest > 0.5 ? 'bad' : 'warn')}<b>${Math.round(port.unrest * 100)}</b></div>
     <div class="spark-row">${spark(port.history.prosperity, 250, 30, col)}</div>`);
 
+  const order = portOrderHtml(w, id);
+  if (order) out += blk(t('port.order'), order, 'blk-order');
   out += blk(t('insp.deeds'), `<div class="deeds">${(['invest', 'relief', 'festival'] as DeedId[]).map((d) => deedBtn(w, d, id)).join('')}</div>`, 'blk-deeds');
   const fleet = portFleetHtml(w, id, ui);
   if (fleet) out += blk(t('own.port'), fleet, 'blk-orders');

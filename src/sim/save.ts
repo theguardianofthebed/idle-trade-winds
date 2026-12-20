@@ -161,6 +161,13 @@ function upgradeFrom15(w: World) {
   w.version = 16;
 }
 
+/** version 16 → 17: harbours cry orders — a bounty for a good their shelves have long been bare of (orders.ts). An
+ *  old world has none standing: the first is cried when a harbour next finds itself so. */
+function upgradeFrom16(w: World) {
+  w.orders = [];
+  w.version = 17;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -178,6 +185,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 13) upgradeFrom13(w);
     if (w.version === 14) upgradeFrom14(w);
     if (w.version === 15) upgradeFrom15(w);
+    if (w.version === 16) upgradeFrom16(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     // (houses left at one another's throats by the rules before 2026-12-13 are counted as at feud: relations.ts)

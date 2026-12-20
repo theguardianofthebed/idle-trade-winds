@@ -13,6 +13,7 @@ import { portPath, portPathWaters, seaPath, pathLength } from './nav';
 import { dangerSeen, nerve, nerveTold } from './nerve';
 import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, kinPrice, noteEdgeGain, noteFlagGain, plainDuesOf, regularPart, standingOf } from './flag';
 import { isRegular, noteCall, noteRegularGain } from './regular';
+import { ORDER, bountyOn, claim, tooLate } from './orders';
 import { PATRON, notePatronGain, patronStep } from './patron';
 import { fedHome, shiftRelation, undercut } from './relations';
 import { clamp, dist, gauss, lerp, rand, range } from './rng';
@@ -76,6 +77,8 @@ interface Bundle {
   revenue: number;
   qty: number;
   top?: GoodId;
+  /** of the revenue: what a harbour's order is reckoned to pay on top of the price (orders.ts) */
+  bounty: number;
 }
 
 /** cargo already on its way to a port, as far as harbour talk reveals it */
@@ -111,7 +114,10 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
   // (…and a regular's, if the ship will still be one when it comes in: regular.ts)
   const dearer = 1 + edgeOf(w, destPort, s, voyageHours(s, here.id, dest));
   const vStock: Partial<Record<GoodId, number>> = {};
-  const out: Bundle = { dest, goods: {}, cost: 0, revenue: 0, qty: 0 };
+  const out: Bundle = { dest, goods: {}, cost: 0, revenue: 0, qty: 0, bounty: 0 };
+  // (a harbour that has cried an order pays a bounty on top of the price for the crates it still wants, if the ship
+  //  is in before the order lapses: orders.ts)
+  const order = bountyOn(w, dest, voyageHours(s, here.id, dest));
   // (the margin a crate must promise: CARGO.margin — less for a bold captain of the player's: nerve.ts)
   const least = CARGO.margin * nerve(s, 'margin');
   let room = s.capacity - cargoUnits(s);
@@ -129,6 +135,7 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
     let pickMargin = 0;
     let pickCost = 0;
     let pickRev = 0;
+    let pickPrize = 0;
     for (const g of GOOD_IDS) {
       const st = vStock[g] ?? here.stock[g];
       if (st < CHUNK + 2) continue;
@@ -138,13 +145,17 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
       const depress = 1 - Math.min(0.5, (0.75 * (already + CHUNK / 2)) / targetStock(dest, g));
       let fetch = believed[g]! * depress;
       if (CARGO.exact > 0) fetch = lerp(fetch, priceFor(dest, g, onShelf[g]! + already + CHUNK / 2), CARGO.exact);
-      const rev = fetch * 0.93 * (1 - tariff) * dearer * CHUNK;
+      // (the bounty: for the crates still wanted once those known to be on their way, those already chosen — and
+      //  any still aboard from before — are in)
+      const prize = order && order.good === g ? order.per * clamp(order.left - already - (s.cargo[g] ?? 0), 0, CHUNK) : 0;
+      const rev = fetch * 0.93 * (1 - tariff) * dearer * CHUNK + prize;
       const margin = rev - cost;
       if (margin > pickMargin && margin > cost * least) {
         pick = g;
         pickMargin = margin;
         pickCost = cost;
         pickRev = rev;
+        pickPrize = prize;
       }
     }
     if (!pick) break;
@@ -152,6 +163,7 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
     out.goods[pick] = (out.goods[pick] ?? 0) + CHUNK;
     out.cost += pickCost;
     out.revenue += pickRev;
+    out.bounty += pickPrize;
     out.qty += CHUNK;
     room -= CHUNK;
     purse -= pickCost;
@@ -337,6 +349,12 @@ export function merchantPlan(w: World, s: Ship) {
     if (key === 'opt.trade' && patronStep(w.ports[d.id], s.factionId) >= 1) reasons.push({ key: 'why.patron', params: { port: d.id }, weight: 0.3 });
     else if (key === 'opt.trade' && kinHarbour(w, s, d.id)) reasons.push({ key: 'why.kin', params: { port: d.id }, weight: 0.25 });
     if (key === 'opt.trade' && isRegular(w, s, d.id, days * 24)) reasons.push({ key: 'why.regular', params: { port: d.id }, weight: 0.25 });
+    // (a captain who has reckoned a bounty into his cargo says so — first of all, and with most weight, when it is
+    //  a fair part of what the voyage should make)
+    if (key === 'opt.trade' && bundle.bounty >= ORDER.told) {
+      const o = bountyOn(w, d.id, voyageHours(s, here.id, d.id));
+      if (o) reasons.unshift({ key: 'why.order', params: { port: d.id, good: o.good, gold: Math.round(bundle.bounty) }, weight: bundle.bounty >= profit * 0.25 ? 0.8 : 0.35 });
+    }
     if (key === 'opt.trade' && tr.greed > 0.7 && days > 2.4) reasons.push({ key: 'why.longHaul', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     else if (key === 'opt.trade' && tr.greed < 0.3 && days < 1.4) reasons.push({ key: 'why.quickTurn', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     if (s.insightUntil > w.t) reasons.push({ key: 'why.insight', weight: 0.6 });
@@ -391,15 +409,18 @@ export function merchantPlan(w: World, s: Ship) {
   let spent = 0;
   let goods: Partial<Record<GoodId, number>> = {};
   let top: GoodId | undefined;
+  let hoped = 0;
   if (best.key === 'opt.trade') {
     const b = buildBundle(w, s, here, dest, true);
     expected = b.revenue - b.cost;
     spent = b.cost;
     goods = b.goods;
     top = b.top;
+    hoped = b.bounty;
     if (b.qty > 0) fx(w, { kind: 'trade', pos: PORT[here.id].dock, portId: here.id, shipId: s.id });
   }
   m.trip = { from: here.id, to: dest, startT: w.t, expected, spent, goods, incident: false };
+  if (hoped > 0) m.trip.hoped = hoped;
   s.decision = {
     t: w.t,
     key: best.key === 'opt.trade' ? 'goal.trade' : 'goal.ballast',
@@ -422,7 +443,8 @@ export function sailByOrder(w: World, s: Ship, dest: string, load: boolean) {
   const m = s.merchant!;
   const reasons: Reason[] = [{ key: 'why.keeperWord', params: { port: dest }, weight: 1 }];
   let trip = m.trip && cargoUnits(s) > 0 ? m.trip : undefined;
-  if (trip) trip.to = dest;
+  // (a bounty reckoned on for the harbour the captain had chosen is not reckoned on for another)
+  if (trip) { if (trip.to !== dest) delete trip.hoped; trip.to = dest; }
   else trip = m.trip = { from: here.id, to: dest, startT: w.t, expected: 0, spent: 0, goods: {}, incident: false };
   trip.bidden = true; // (the player named the harbour: the ship's book counts this voyage apart, shipbook.ts)
   let top: GoodId | undefined;
@@ -430,11 +452,14 @@ export function sailByOrder(w: World, s: Ship, dest: string, load: boolean) {
     const b = buildBundle(w, s, here, dest, true);
     trip.expected += b.revenue - b.cost;
     trip.spent += b.cost;
+    if (b.bounty > 0) trip.hoped = (trip.hoped ?? 0) + b.bounty;
     for (const g of GOOD_IDS) if (b.goods[g]) trip.goods[g] = (trip.goods[g] ?? 0) + b.goods[g]!;
     top = b.top;
     if (b.qty > 0) {
       fx(w, { kind: 'trade', pos: PORT[here.id].dock, portId: here.id, shipId: s.id });
       const bp = believedPrice(w, s, dest, b.top!);
+      const o = b.bounty >= ORDER.told ? bountyOn(w, dest, voyageHours(s, here.id, dest)) : null;
+      if (o) reasons.push({ key: 'why.order', params: { port: dest, good: o.good, gold: Math.round(b.bounty) }, weight: 0.8 });
       reasons.push({ key: 'why.cheapHere', params: { good: b.top!, port: here.id, pct: Math.round((here.price[b.top!] / GOOD[b.top!].basePrice - 1) * 100) }, weight: 0.5 });
       reasons.push({ key: bp.age > 20 ? 'why.guessThere' : 'why.dearThere', params: { good: b.top!, port: dest, price: Math.round(bp.p), age: Math.min(bp.age, 99) }, weight: 0.5 });
       // (the harbour is the player's choice, the cargo for it the captain's: how he stakes has its hand in that
@@ -550,6 +575,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   const dearer = edgeOf(w, port, s);
   const haggle = (1 + 0.04 * (tr.cunning - 0.5)) * (1 + dearer);
   let revenue = 0;
+  let bounty = 0;
   let units = 0;
   let topGood: GoodId | undefined;
   let topVal = 0;
@@ -560,6 +586,8 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     port.stock[g] += q;
     revenue += val;
     units += q;
+    // (a harbour that has cried an order for this pays its bounty on the crates it still wants: orders.ts)
+    bounty += claim(w, s, port, g, q);
     if (val > topVal) { topVal = val; topGood = g; }
     // (the player's ships stand outside the houses' quarrels over price: they neither undercut nor are undercut,
     //  and leave no mark for the next seller — else a fleet of five is at feud with every house within a year
@@ -593,12 +621,17 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   const tax = revenue * tariff;
   revenue -= tax;
   port.treasury += tax;
-  s.gold += revenue;
+  // (the bounty is the harbour's gift out of its chest, not trade: no dues are taken of it, and the day's trade does not count it)
+  s.gold += revenue + bounty;
   port.tradeToday += revenue;
 
   const trip = m.trip;
   if (trip) {
-    const profit = revenue - trip.spent;
+    const profit = revenue + bounty - trip.spent;
+    // (sailed for a bounty and came in to find the order filled by others, or its day past: orders.ts)
+    const hoped = portId === trip.to ? trip.hoped ?? 0 : 0;
+    const late = tooLate(w, portId, hoped, bounty);
+    if (late) emit(w, { type: 'ev.orderLate', tag: 'trade', weight: 1, ships: [s.id], portId, pos: def.dock, factions: [s.factionId], data: { gold: Math.round(hoped - bounty) } });
     const daysTaken = Math.max(0.2, (w.t - trip.startT) / 24);
     s.stats.profit += profit;
     s.stats.trips++;
@@ -610,7 +643,9 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     if (portId === trip.to) {
       const old = m.routePref[key] ?? 1;
       let outcome: number;
-      if (trip.spent > 0) outcome = clamp(profit / Math.max(40, Math.abs(trip.expected)), -1, 2);
+      // (what the road is worth is what its market paid against what was reckoned of the market: a bounty won or
+      //  missed says nothing of the road for next time — orders.ts)
+      if (trip.spent > 0) outcome = clamp((profit - bounty) / Math.max(40, Math.abs(trip.expected - (trip.hoped ?? 0))), -1, 2);
       else outcome = 0.5;
       if (trip.incident) outcome -= 0.6;
       const target = clamp(0.55 + 0.6 * outcome, 0.4, 2);
@@ -665,7 +700,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
         data: { from: trip.from, good: topGood ?? '', qty: units, load: GOOD_IDS.reduce((a, g) => a + (trip.goods[g] ?? 0), 0), profit: Math.round(profit), expected: Math.round(trip.expected), days: Math.round(daysTaken * 10) / 10 },
       });
       if (revenue > 0) fx(w, { kind: 'coins', pos: def.dock, portId, shipId: s.id, power: clamp(profit / 400, 0.2, 1.5) });
-      if (trip.expected > 90 && profit < trip.expected * 0.25 && portId === trip.to && !trip.incident) {
+      if (trip.expected > 90 && profit < trip.expected * 0.25 && portId === trip.to && !trip.incident && !late) {
         // the news was stale (or false)
         const liar = port.planted?.[topGood ?? 'grain'];
         if (liar && liar !== s.factionId) {
@@ -675,7 +710,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
       }
     }
     // (one of the player's ships writes the voyage into its logbook: logbook.ts)
-    logVoyage(w, s, trip, portId, units, revenue, profit, units > 0 || trip.spent > 0);
+    logVoyage(w, s, trip, portId, units, revenue, profit, units > 0 || trip.spent > 0, bounty, late);
     m.trip = undefined;
     // (a change of strategy made while this voyage was under way counts from here: shipbook.ts)
     voyageOver(w, s);

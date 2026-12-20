@@ -33,7 +33,10 @@ function sea(seed: number, days: number) {
 
 describe('how captains reckon a cargo', () => {
   let run: ReturnType<typeof sea>;
-  beforeAll(() => { run = sea(7, 150); }, 60000);
+  let runs: ReturnType<typeof sea>[];
+  // (three seas for the figure that one sea's luck moves most — the cells at the ceiling: on 2026-12-21 a new rule
+  //  that left the average of sixteen seas where it was, 8.2 against 8.1, moved this one sea from 9.2 to 12.7)
+  beforeAll(() => { runs = [7, 5, 11].map((seed) => sea(seed, 150)); run = runs[0]; }, 180000);
 
   it('a cargo earns about what its captain expected, a big one as well as a middling one', () => {
     // (before: middling cargoes 70-77%, cargoes over 84 units 55-70%, over 120 units half)
@@ -53,8 +56,9 @@ describe('how captains reckon a cargo', () => {
   });
 
   it('the far harbours are served: few prices sit at the ceiling', () => {
-    // (before: 13-15 of the 120 port × good cells on an average day of the first 150; now 8-11)
-    expect(run.pinned).toBeLessThan(12.5);
+    // (before: 13-15 of the 120 port × good cells on an average day of the first 150; now 8-11 — one sea in a
+    //  dozen stands at 12 or 13 by its own luck, so three are taken together)
+    expect(runs.reduce((a, r) => a + r.pinned, 0) / runs.length).toBeLessThan(12.5);
     // …and the sea as a whole trades as busily as before
     const last = run.w.stats.days.slice(-60);
     expect(last.reduce((a, x) => a + x.trades, 0) / last.length).toBeGreaterThan(7);

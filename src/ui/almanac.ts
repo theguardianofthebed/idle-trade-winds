@@ -9,8 +9,9 @@ import type { ChronicleEvent, DaySummary, Ship, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { gazetteFleetHtml } from './daybook';
 import { ICON, goodIcon, iconFor } from './icons';
-import { L, clock, dayLabel, ent, esc, eventHtml, factionName, fmt, t, tx } from './i18n';
-import { dangerLevel, findEvent, portStatusChips, rankLabel, standLevel } from './inspector';
+import { L, clock, dayLabel, ent, esc, eventHtml, factionName, fmt, goodChip, t, tx } from './i18n';
+import { dangerLevel, findEvent, orderEnds, portStatusChips, rankLabel, standLevel } from './inspector';
+import { leftOf } from '../sim/orders';
 import { liveDecision, shownFactions } from './fleet';
 import { ownKicker } from './flag';
 import { crestSvg } from './portrait';
@@ -264,6 +265,15 @@ function tradeTab(w: World): string {
     rows += `</tr>`;
   }
   let out = `<section class="card"><h3>${t('alm.priceMatrix')}</h3><p class="hint">${t('alm.priceMatrix.hint')}</p><div class="scroll-x"><table class="matrix"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></section>`;
+
+  // --- the orders that stand: who wants what, what is left of the bounty, until when, and which ships are bound there
+  const orders = w.orders.slice().sort((a, b) => a.endT - b.endT);
+  out += `<section class="card"><h3>${t('alm.orders')} <em>${orders.length}</em></h3>` + (orders.length
+    ? `<table class="tbl"><thead><tr><th>${t('alm.orders.port')}</th><th>${t('alm.orders.good')}</th><th class="num">${t('alm.orders.left')}</th><th class="num">${t('alm.orders.gold')}</th><th>${t('alm.orders.ends')}</th><th>${t('alm.orders.bound')}</th></tr></thead><tbody>${orders.map((o) => {
+      const bound = w.ships.filter((s) => s.alive && s.kind === 'merchant' && s.state !== 'docked' && s.destPortId === o.portId && (s.cargo[o.good] ?? 0) >= 1);
+      return `<tr data-sel="port:${o.portId}"><td>${ent('port', o.portId)}</td><td>${goodChip(o.good)}</td><td class="num">${fmt(Math.round(leftOf(o)))} / ${fmt(o.qty)}</td><td class="num pos">${fmt(Math.round(o.purse))}</td><td>${orderEnds(w, o)}</td><td>${bound.length ? bound.map((s) => ent('ship', s.id)).join(' ') : '<span class="muted">—</span>'}</td></tr>`;
+    }).join('')}</tbody></table><p class="hint">${t('alm.orders.hint')}</p>`
+    : `<p class="muted">${t('alm.orders.none')}</p>`) + `</section>`;
 
   const lanes = Object.values(w.stats.lanes).filter((l) => l.trips > 0.4).sort((a, b) => b.trips - a.trips).slice(0, 14);
   const maxT = Math.max(1, ...lanes.map((l) => l.trips));

@@ -46,9 +46,10 @@ const tenth = (x: number) => Math.round(x * 10) / 10;
 /**
  * A voyage has been reckoned to the end in this harbour (merchants.ts — the one place where a voyage ends).
  * `told`: it carried or bought something — the same voyages the books count; an empty passage leaves no line.
+ * `got` is what the market paid after the harbour's dues; `bounty` what a harbour's order paid on top (in `profit`).
  * Whatever was noted for the voyage is cleared either way: the next one begins clean.
  */
-export function logVoyage(w: World, s: Ship, trip: NonNullable<MerchantMemory['trip']>, portId: string, sold: number, got: number, profit: number, told: boolean) {
+export function logVoyage(w: World, s: Ship, trip: NonNullable<MerchantMemory['trip']>, portId: string, sold: number, got: number, profit: number, told: boolean, bounty = 0, late = false) {
   const o = s.own;
   if (!o) return;
   const noted = o.setOut;
@@ -66,6 +67,9 @@ export function logVoyage(w: World, s: Ship, trip: NonNullable<MerchantMemory['t
   else if (noted?.why?.length) v.why = noted.why;
   if (noted?.raid) v.raid = true;
   if (noted?.storm) v.storm = true;
+  // (a harbour's order: what it paid on top of the price — or that the ship sailed for it and came too late: orders.ts)
+  if (bounty >= 0.5) v.bounty = Math.round(bounty);
+  if (late) v.late = true;
   (o.logbook ||= []).unshift(v);
   if (o.logbook.length > LOGBOOK.kept) o.logbook.length = LOGBOOK.kept;
 }

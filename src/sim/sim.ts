@@ -14,6 +14,7 @@ import { dailyFinds } from './finds';
 import { dailyFortune, dailyGrowth } from './growth';
 import { dailySettling } from './settle';
 import { dailyIncidents, dailyPetitions } from './incidents';
+import { dailyOrders } from './orders';
 import { stepMerchant } from './merchants';
 import { pirateDaily, stepPirate } from './pirates';
 import { driftRelations } from './relations';
@@ -88,6 +89,8 @@ function endOfDay(w: World) {
     dailyPatronage(w, w.ports[p.id]);
     shortageWatch(w, w.ports[p.id]);
   }
+  // (after the harbours have closed their day: an order is cried on what the day's prices have been)
+  dailyOrders(w);
   dailySettling(w);
   for (const s of w.ships) if (s.alive && s.pirate) pirateDaily(w, s);
 

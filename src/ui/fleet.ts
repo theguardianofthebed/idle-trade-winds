@@ -12,7 +12,8 @@ import { PATRON, PATRON_STEPS, daysToFade, patronGain, patronGifts, patronGiven,
 import { BUILD_STATS, DESIGN_IDS, buildBars, buildVerdict, yardHull } from '../sim/yard';
 import type { Decision, DesignId, FactionDef, PortState, Ship, World } from '../sim/types';
 import { ICON, goodIcon } from './icons';
-import { L, ent, esc, fmt, portName, t } from './i18n';
+import { L, ent, esc, fmt, goodName, portName, t } from './i18n';
+import { orderAt } from '../sim/orders';
 import { firstFlagHtml, flagHtml, type FlagUi } from './flag';
 import { fleetWeekHtml } from './daybook';
 import { NEXT, nextBadgeHtml, nextUpHtml } from './nextup';
@@ -309,6 +310,13 @@ export function destRows(w: World, s: Ship, ui: FleetUi): Outlook[] {
   return look;
 }
 
+/** beside a harbour's name in the list of destinations: a small mark where an order stands (what the captain could
+ *  win of it with a cargo from here is in the profit shown beside it, when one is shown) */
+function orderMark(w: World, portId: string): string {
+  const o = orderAt(w, portId);
+  return o ? ` <span class="order-mark" title="${esc(t('own.dest.order', { good: goodName(o.good) }))}">${goodIcon(o.good)}✦</span>` : '';
+}
+
 /** the orders block at the top of one of the player's ships */
 export function ownOrdersHtml(w: World, s: Ship, ui: FleetUi): string {
   const o = s.own!;
@@ -328,7 +336,7 @@ export function ownOrdersHtml(w: World, s: Ship, ui: FleetUi): string {
     for (const x of look) {
       const risk = Math.round(x.risk * 100);
       const profit = x.profit == null ? `<span class="muted">${t('own.atSea')}</span>` : x.qty > 0 && ui.load ? `${x.top ? goodIcon(x.top) : ''}<b class="${x.profit >= 0 ? 'pos' : 'neg'}">${x.profit >= 0 ? '+' : ''}${fmt(Math.round(x.profit))}</b>` : `<span class="muted">—</span>`;
-      out += `<tr data-own="sail" data-ship="${s.id}" data-port="${x.port}" class="${o.order?.kind === 'sail' && o.order.port === x.port ? 'on' : ''}"><td>${esc(portName(x.port))}</td><td>${x.days.toFixed(1)}${t('ui.daysShort')}</td><td>${profit}</td><td class="${risk >= 35 ? 'neg' : risk >= 15 ? 'warn' : ''}">${x.profit == null ? '' : risk + '%'}</td></tr>`;
+      out += `<tr data-own="sail" data-ship="${s.id}" data-port="${x.port}" class="${o.order?.kind === 'sail' && o.order.port === x.port ? 'on' : ''}"><td>${esc(portName(x.port))}${orderMark(w, x.port)}</td><td>${x.days.toFixed(1)}${t('ui.daysShort')}</td><td>${profit}</td><td class="${risk >= 35 ? 'neg' : risk >= 15 ? 'warn' : ''}">${x.profit == null ? '' : risk + '%'}</td></tr>`;
     }
     out += `</tbody></table><p class="hint">${t(docked ? 'own.dest.hint' : 'own.dest.hintSea')}</p>`;
   }

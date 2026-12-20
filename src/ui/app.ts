@@ -12,6 +12,7 @@ import {
 import { tradeOutlook } from '../sim/merchants';
 import { FLAG, canFound, canJoin, flagHouse, hasFlag } from '../sim/flag';
 import { patronStep } from '../sim/patron';
+import { orderAt } from '../sim/orders';
 import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { foundingOpen } from './flag';
 import { awayHtml, awayNextHtml, markNow, wasAway, type AwayMark } from './daybook';
@@ -1329,7 +1330,10 @@ export class App {
       const inc = w.incidents.filter((i) => i.portId === p.id);
       const short = inc.find((i) => i.kind === 'shortage');
       const blight = inc.find((i) => i.kind === 'blight');
+      // (an order tells more than the shortage it comes of — what is wanted, and that it pays — and comes before a feast)
+      const order = orderAt(w, p.id);
       if (inc.some((i) => i.kind === 'unrest')) out[p.id] = { text: t('port.status.unrest'), tone: 'bad' };
+      else if (order) out[p.id] = { text: t('port.status.order', { good: L(GOOD[order.good].name) }), tone: 'info' };
       else if (short) out[p.id] = { text: t('port.status.shortage', { good: L(GOOD[short.good!].name) }), tone: 'bad' };
       else if (st.festivalUntil > w.t) out[p.id] = { text: t('port.status.festival'), tone: 'good' };
       else if (blight) out[p.id] = { text: t('port.status.blight', { good: L(GOOD[blight.good!].name) }), tone: 'warn' };

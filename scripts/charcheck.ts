@@ -26,6 +26,7 @@ import { NERVE } from '../src/sim/nerve';
 import { shipTallyBetween, toPurse } from '../src/sim/shipbook';
 import { advance } from '../src/sim/sim';
 import { REGULAR } from '../src/sim/regular';
+import { ORDER } from '../src/sim/orders';
 import { createWorld } from '../src/sim/world';
 import type { OwnPreset, Ship, World } from '../src/sim/types';
 import { grantShip } from './grant';
@@ -42,6 +43,12 @@ if (process.env.REGULAR) {
   const tried = JSON.parse(process.env.REGULAR) as Record<string, number>;
   for (const k of Object.keys(tried)) if (!(k in REGULAR)) throw new Error(`REGULAR has no figure '${k}' (it has: ${Object.keys(REGULAR).join(', ')})`);
   Object.assign(REGULAR, tried);
+}
+// (to try the sea without harbours' orders: ORDER='{"atOnce":0}' — or other figures for them: orders.ts)
+if (process.env.ORDER) {
+  const tried = JSON.parse(process.env.ORDER) as Record<string, number>;
+  for (const k of Object.keys(tried)) if (!(k in ORDER)) throw new Error(`ORDER has no figure '${k}' (it has: ${Object.keys(ORDER).join(', ')})`);
+  Object.assign(ORDER, tried);
 }
 const HOMES = ['auremar', 'tidewick', 'corran'];
 const LEAD = Number(process.env.LEAD || 60);
