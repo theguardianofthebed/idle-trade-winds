@@ -291,6 +291,42 @@ export interface OwnShip {
   calls: { p: string; t: number }[];
   /** what the regular's price has come to for this ship, in gold (regular.ts) */
   regularGain: number;
+  /** its last voyages, one by one, newest first (logbook.ts) */
+  logbook: Voyage[];
+  /** what is noted of the voyage under way for the line it will leave in the logbook: the reasons the captain gave
+   *  as he put to sea, and what has befallen since (logbook.ts) */
+  setOut?: { why?: Reason[]; raid?: boolean; storm?: boolean };
+}
+
+/** a voyage of one of the player's ships as its logbook tells it (logbook.ts) */
+export interface Voyage {
+  from: string;
+  /** the harbour where it ended */
+  to: string;
+  /** the harbour it had set out for, when it came in somewhere else */
+  meant?: string;
+  /** when it ended (hour) */
+  t: number;
+  /** how long it took (days) */
+  days: number;
+  /** what was in the hold when it put to sea (units) */
+  goods: Partial<Record<GoodId, number>>;
+  /** units sold at the end */
+  sold: number;
+  /** paid for the cargo, taken for it after the harbour's dues, and the difference */
+  spent: number;
+  got: number;
+  profit: number;
+  /** what the captain reckoned the voyage would make as he put to sea */
+  expected: number;
+  /** why he chose this road: the foremost reasons he gave (none for a harbour the player named) */
+  why?: Reason[];
+  /** the harbour was named by the player */
+  bidden?: boolean;
+  /** pirates fell on it on the way */
+  raid?: boolean;
+  /** a storm hurt it on the way */
+  storm?: boolean;
 }
 
 /** a setting of a ship's strategy: the four dials and the five switches */

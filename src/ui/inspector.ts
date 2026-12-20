@@ -18,6 +18,7 @@ import { flagKicker, ownKicker } from './flag';
 import { deedTipParams, keeperHtml, liveDecision, newFleetUi, ownBoonHtml, ownBuildHtml, ownCaptainHtml, ownOrdersHtml, portFleetHtml, shownFactions, type FleetUi } from './fleet';
 import { OWN_FACTION } from '../sim/data';
 import { ownBookHtml } from './shipbook';
+import { logbookHtml } from './logbook';
 
 export function findEvent(w: World, id: number): ChronicleEvent | undefined {
   const a = w.chronicle;
@@ -157,6 +158,8 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   out += blk(t('insp.now'), decisionHtml(s.own ? liveDecision(w, s) : s.decision), 'blk-now');
   // (one of the player's ships: its own book — what it has earned and met with, and how its strategy has served: shipbook.ts)
   if (s.own && s.alive) out += blk(t('sb.title'), ownBookHtml(w, s), 'blk-book');
+  // (…and its logbook: the voyages one by one — logbook.ts)
+  if (s.own && s.alive) out += blk(t('lb.title'), logbookHtml(s, ui.log), 'blk-log');
   // (other ships: the old deeds, the two blessings among them, until the owner says whether they stay)
   if (!s.own) {
     const deeds: DeedId[] = s.kind === 'merchant' ? ['bless', 'whisper'] : s.kind === 'pirate' ? ['omen'] : ['bless'];
@@ -213,7 +216,8 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   if (s.kind === 'merchant') rec += `<p class="note">${t('insp.record.merchant', { trips: s.stats.trips, profit: fmt(s.stats.profit), attacked: s.stats.attacked, escaped: s.stats.escaped })}</p>`;
   else if (s.kind === 'pirate') rec += `<p class="note">${t('insp.record.pirate', { won: s.stats.raidsWon, lost: s.stats.raidsLost, loot: fmt(s.stats.loot) })}</p>`;
   else rec += `<p class="note">${t('insp.record.warden', { captures: s.stats.captures })}</p>`;
-  if (s.merchant) {
+  // (a ship of the player's with a logbook tells its voyages there, and more fully)
+  if (s.merchant && !(s.own && s.alive && s.own.logbook?.length)) {
     rec += `<h5>${t('insp.ledger')}</h5>`;
     rec += s.merchant.ledger.length
       ? `<ul class="ledger">${s.merchant.ledger.slice(0, 6).map((l) => `<li><span class="lg-route">${ent('port', l.from)} → ${ent('port', l.to)}</span>${l.good ? goodIcon(l.good) : ''}<b class="${l.profit >= 0 ? 'pos' : 'neg'}">${l.profit >= 0 ? '+' : ''}${fmt(l.profit)}</b><small>${l.expected ? t('insp.expected', { n: fmt(l.expected) }) : ''}</small></li>`).join('')}</ul>`

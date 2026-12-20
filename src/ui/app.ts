@@ -978,6 +978,7 @@ export class App {
       case 'strategy': this.issue({ do: 'strategy', ship: shipId, strategy: n.dataset.strat as OwnPreset }); break;
       case 'rule': this.issue({ do: 'rule', ship: shipId, rule: n.dataset.rule as keyof OwnRules, on: n.dataset.v === '1' }); break;
       case 'tune': ui.tune = !ui.tune; break;
+      case 'logbook': ui.log = !ui.log; break;
       case 'like': {
         const from = w.ships.find((x) => x.id === n.dataset.from);
         const to = w.ships.find((x) => x.id === shipId);

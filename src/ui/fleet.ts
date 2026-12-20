@@ -49,6 +49,8 @@ export interface FleetUi extends FlagUi {
   naming: string | null;
   /** the dials and switches under the temperaments are unfolded */
   tune: boolean;
+  /** the ship's logbook is unfolded: all the voyages it remembers, not only the newest few */
+  log: boolean;
   /** the ship whose captain's portrait is being chosen, and which page of faces is shown */
   faces: string | null;
   facePage: number;
@@ -64,7 +66,7 @@ export interface FleetUi extends FlagUi {
 }
 
 /** a fresh state for the fleet's part of the interface */
-export const newFleetUi = (): FleetUi => ({ destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, faces: null, facePage: 0, yard: false, flags: false, founding: false, destOrder: null });
+export const newFleetUi = (): FleetUi => ({ destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, log: false, faces: null, facePage: 0, yard: false, flags: false, founding: false, destOrder: null });
 
 /**
  * A hull as the player is allowed to see it: three bars and a line of words, never the figures.

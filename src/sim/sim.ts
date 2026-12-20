@@ -5,6 +5,7 @@ import { TICK, dayOf, emit } from './chronicle';
 import { FAVOR_DAILY, turnsAside } from './boon';
 import { sinkShip } from './combat';
 import { closeDaybook, note } from './daybook';
+import { markVoyage } from './logbook';
 import { dailyCrews } from './crew';
 import { dailyPatronage } from './fleet';
 import { FACTIONS, GOOD_IDS, PORTS, WATERS, openPorts, waterAt } from './data';
@@ -60,7 +61,7 @@ function stormToll(w: World, dt: number) {
         if (s.merchant) {
           const wid = waterAt(s.pos.x, s.pos.y);
           s.merchant.danger[wid] = clamp((s.merchant.danger[wid] ?? 0.1) + 0.03, 0, 1);
-          if (s.merchant.trip && s.stormHurt > 14) s.merchant.trip.incident = true;
+          if (s.merchant.trip && s.stormHurt > 14) { s.merchant.trip.incident = true; markVoyage(s, 'storm'); }
         }
         if (s.hull <= 0) {
           sinkShip(w, s, 'storm');

@@ -154,6 +154,13 @@ function upgradeFrom14(w: World) {
   w.version = 15;
 }
 
+/** version 15 → 16: each ship of the player's keeps a logbook of its voyages (logbook.ts). A ship of an old world
+ *  begins with an empty one: the voyages it made before were never written down, and are not made up. */
+function upgradeFrom15(w: World) {
+  for (const s of w.ships) if (s.own) s.own.logbook = [];
+  w.version = 16;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -170,6 +177,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 12) upgradeFrom12(w);
     if (w.version === 13) upgradeFrom13(w);
     if (w.version === 14) upgradeFrom14(w);
+    if (w.version === 15) upgradeFrom15(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     // (houses left at one another's throats by the rules before 2026-12-13 are counted as at feud: relations.ts)

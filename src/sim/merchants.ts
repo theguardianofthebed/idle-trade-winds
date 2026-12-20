@@ -4,6 +4,7 @@
 import { dayOf, emit, fx } from './chronicle';
 import { note, noteVoyage } from './daybook';
 import { voyageOver } from './shipbook';
+import { logVoyage, setOut } from './logbook';
 import { FACTION, GOOD, GOOD_IDS, PORT, WATER, openPorts } from './data';
 import { settleDebts } from './crew';
 import { IDLE_HOURS, ownStandingOrders } from './fleet';
@@ -407,6 +408,8 @@ export function merchantPlan(w: World, s: Ship) {
     reasons: [...best.reasons, ...(best.stake ? [{ key: best.stake === 'high' ? 'why.stakeHigh' : 'why.stakeLow', weight: best.stake === 'high' ? 0.25 : 0.2 }] : [])].slice(0, 6),
     options: shown,
   };
+  // (one of the player's ships keeps what its captain said of the road for its logbook: logbook.ts)
+  setOut(s, s.decision.reasons);
   depart(w, s, dest);
 }
 
@@ -671,6 +674,8 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
         }
       }
     }
+    // (one of the player's ships writes the voyage into its logbook: logbook.ts)
+    logVoyage(w, s, trip, portId, units, revenue, profit, units > 0 || trip.spent > 0);
     m.trip = undefined;
     // (a change of strategy made while this voyage was under way counts from here: shipbook.ts)
     voyageOver(w, s);

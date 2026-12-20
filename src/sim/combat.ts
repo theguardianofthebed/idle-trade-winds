@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 import { bury, dayOf, emit, fx } from './chronicle';
 import { note } from './daybook';
+import { markVoyage } from './logbook';
 import { FACTION, GOOD, GOOD_IDS, PORT, waterAt } from './data';
 import { knownAs } from './flag';
 import { seaPath } from './nav';
@@ -117,6 +118,7 @@ export function resolveRaid(w: World, pirate: Ship, victim: Ship) {
   pirate.pirate!.lastRaidT = w.t;
   pirate.cooldownUntil = w.t + range(w, 3, 7);
   if (victim.merchant?.trip) victim.merchant.trip.incident = true;
+  markVoyage(victim, 'raid');
   const m = victim.merchant;
   if (m) m.danger[waterId] = clamp((m.danger[waterId] ?? 0.1) + 0.45, 0, 1);
   bumpDanger(w, waterId, 0.2);
