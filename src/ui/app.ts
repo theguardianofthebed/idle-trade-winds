@@ -3,13 +3,14 @@
 import { GOOD, OWN_FACTION, PORT, WATER, openPorts, waterAt } from '../sim/data';
 import { daylight, hourOf } from '../sim/chronicle';
 import { portNeeds, seasonOf } from '../sim/economy';
-import { DEEDS, answerPetition, canDeed, doDeed, type DeedId } from '../sim/player';
+import { DEEDS, canDeed, type DeedId } from '../sim/player';
+import { issue, type Command, type Outcome } from '../sim/command';
 import {
-  canLaunch, canOrderSail, canSponsor, cancelOrder, launchOwn, orderHold, orderSail, ownShips, renameCaptain, renameOwn, retireOwn, setAuto, setCaptainFace, setDial, setPledge, setRule, setStrategy, copyStrategy, strategyOdd, sponsor,
+  canLaunch, canOrderSail, canSponsor, ownShips, strategyOdd,
   type Pay,
 } from '../sim/fleet';
 import { tradeOutlook } from '../sim/merchants';
-import { FLAG, canFound, canJoin, flagHouse, foundFleet, hasFlag, joinHouse, nameFleet } from '../sim/flag';
+import { FLAG, canFound, canJoin, flagHouse, hasFlag } from '../sim/flag';
 import { patronStep } from '../sim/patron';
 import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { foundingOpen } from './flag';
@@ -332,7 +333,7 @@ export class App {
       if (el.dataset?.slotName != null) { this.host.saves.rename(+el.dataset.slotName, el.value); return; }
       if (el.dataset?.ownDial) {
         // a dial of one of the player's ships: the ship takes the new value at once, the panel is rebuilt on release
-        if (setDial(this.w, el.dataset.ship ?? '', el.dataset.ownDial as OwnDial, +el.value / 100)) {
+        if (this.issue({ do: 'dial', ship: el.dataset.ship ?? '', dial: el.dataset.ownDial as OwnDial, value: +el.value / 100 }).ok) {
           const out = el.parentElement?.querySelector('output');
           if (out) out.textContent = String(Math.round(+el.value));
         }
@@ -832,10 +833,19 @@ export class App {
     else if (e.ships?.[0]) this.select({ kind: 'ship', id: e.ships[0] });
   }
 
+  /**
+   * Everything the player does to the world leaves the screen through here, as a plain command (src/sim/command.ts).
+   * Today the world is in this window and the command is carried out at once; when a server keeps the world, this
+   * is the one place that changes.
+   */
+  private issue(cmd: Command): Outcome {
+    return issue(this.w, cmd);
+  }
+
   private deed(deed: DeedId, target: string) {
     const can = canDeed(this.w, deed, target);
     if (!can.ok) { this.toast(t(can.why ?? 'deed.badTarget'), 'bad'); return; }
-    if (doDeed(this.w, deed, target)) {
+    if (this.issue({ do: 'deed', deed, target }).ok) {
       this.toast(`${t('deed.' + deed)} — ${t('deed.done')}`, 'good');
       this.el.favor.classList.remove('pulse');
       void this.el.favor.offsetWidth;
@@ -858,7 +868,7 @@ export class App {
   private sendShip(shipId: string, portId: string) {
     const can = canOrderSail(this.w, shipId, portId);
     if (!can.ok) { this.toast(t(can.why ?? 'own.badPort'), 'bad'); return; }
-    if (orderSail(this.w, shipId, portId, this.fleetUi.load)) {
+    if (this.issue({ do: 'sail', ship: shipId, port: portId, load: this.fleetUi.load }).ok) {
       const s = this.w.ships.find((x) => x.id === shipId)!;
       this.toast(t('own.sent', { ship: L(s.name), port: L(PORT[portId].name) }), 'good');
       this.sound.chime('player', 2);
@@ -941,7 +951,8 @@ export class App {
         const design = (n.dataset.design as DesignId) ?? 'trader';
         const can = canLaunch(w, portId, pay, design);
         if (!can.ok) { this.toast(t(can.why ?? 'own.badPort'), 'bad'); return; }
-        const s = launchOwn(w, portId, pay, 'steady', design);
+        const made = this.issue({ do: 'launch', port: portId, pay, design, strategy: 'steady' });
+        const s = made.ok ? w.ships.find((x) => x.id === made.ship) : undefined;
         if (s) {
           ui.yard = false;
           this.toast(t('own.launched.toast', { ship: L(s.name) }), 'good');
@@ -964,13 +975,13 @@ export class App {
         if (ui.yard) this.showYard();
         return;
       }
-      case 'strategy': setStrategy(w, shipId, n.dataset.strat as OwnPreset); break;
-      case 'rule': setRule(w, shipId, n.dataset.rule as keyof OwnRules, n.dataset.v === '1'); break;
+      case 'strategy': this.issue({ do: 'strategy', ship: shipId, strategy: n.dataset.strat as OwnPreset }); break;
+      case 'rule': this.issue({ do: 'rule', ship: shipId, rule: n.dataset.rule as keyof OwnRules, on: n.dataset.v === '1' }); break;
       case 'tune': ui.tune = !ui.tune; break;
       case 'like': {
         const from = w.ships.find((x) => x.id === n.dataset.from);
         const to = w.ships.find((x) => x.id === shipId);
-        if (from && to && copyStrategy(w, from.id, to.id)) this.toast(t('own.like.toast', { ship: L(to.name), from: L(from.name) }), 'good');
+        if (from && to && this.issue({ do: 'like', ship: to.id, from: from.id }).ok) this.toast(t('own.like.toast', { ship: L(to.name), from: L(from.name) }), 'good');
         break;
       }
       case 'like-all': {
@@ -978,14 +989,14 @@ export class App {
         const odd = strategyOdd(w, shipId);
         // (asked first: the dials and switches set on those ships are written over)
         if (!s || !odd.length || !window.confirm(t('own.like.all.confirm', { ship: L(s.name), strat: t('own.strat.' + s.own!.strategy), n: odd.length, names: odd.map((o) => L(o.name)).join(', ') }))) return;
-        const done = odd.filter((o) => copyStrategy(w, shipId, o.id)).length;
+        const done = odd.filter((o) => this.issue({ do: 'like', ship: o.id, from: shipId }).ok).length;
         if (done) this.toast(t('own.like.all.toast', { ship: L(s.name), n: done }), 'good');
         break;
       }
-      case 'auto': setAuto(w, shipId, n.dataset.v === '1'); break;
+      case 'auto': this.issue({ do: 'auto', ship: shipId, on: n.dataset.v === '1' }); break;
       case 'sail': this.sendShip(shipId, portId); return;
-      case 'hold': if (orderHold(w, shipId)) this.toast(t('own.held'), 'good'); break;
-      case 'cancel': cancelOrder(w, shipId); break;
+      case 'hold': if (this.issue({ do: 'hold', ship: shipId }).ok) this.toast(t('own.held'), 'good'); break;
+      case 'cancel': this.issue({ do: 'cancel', ship: shipId }); break;
       case 'dest': ui.destOpen = !ui.destOpen; ui.destOrder = null; break;
       case 'load': ui.load = n.dataset.v === '1'; break;
       case 'pick': this.setPicking(ui.picking === shipId ? null : shipId); return;
@@ -995,7 +1006,7 @@ export class App {
         const field = this.el.inspBody.querySelector('[data-own-name]') as HTMLInputElement | null;
         const id = ui.renaming;
         ui.renaming = null;
-        if (id && field && renameOwn(w, id, field.value)) { this.lastFeedId = -1; this.host.renderer?.setLang(getLang()); }
+        if (id && field && this.issue({ do: 'nameShip', ship: id, name: field.value }).ok) { this.lastFeedId = -1; this.host.renderer?.setLang(getLang()); }
         break;
       }
       case 'rename-no': ui.renaming = null; break;
@@ -1004,7 +1015,7 @@ export class App {
         const field = this.el.inspBody.querySelector('[data-own-captain]') as HTMLInputElement | null;
         const id = ui.naming;
         ui.naming = null;
-        if (id && field && renameCaptain(w, id, field.value)) this.lastFeedId = -1;
+        if (id && field && this.issue({ do: 'nameCaptain', ship: id, name: field.value }).ok) this.lastFeedId = -1;
         break;
       }
       case 'captain-no': ui.naming = null; break;
@@ -1019,15 +1030,15 @@ export class App {
       }
       case 'faces-more': ui.facePage = (ui.facePage + 1) % FACE_PAGES; break;
       case 'faces-close': ui.faces = null; break;
-      case 'face': setCaptainFace(w, shipId, +n.dataset.face!); break;
+      case 'face': this.issue({ do: 'face', ship: shipId, face: +n.dataset.face! }); break;
       case 'retire': {
         const s = w.ships.find((x) => x.id === shipId);
         // (asked with the price in plain sight: the hull's price does not come back, and the next ship is dearer still)
         if (!s || !s.own || !window.confirm(retireAsk(w, s))) return;
-        if (retireOwn(w, shipId)) { this.toast(t('own.retired.toast', { ship: L(s.name) }), ''); this.select(null); }
+        if (this.issue({ do: 'retire', ship: shipId }).ok) { this.toast(t('own.retired.toast', { ship: L(s.name) }), ''); this.select(null); }
         break;
       }
-      case 'pledge': setPledge(w, portId, n.dataset.v === '1'); break;
+      case 'pledge': this.issue({ do: 'pledge', port: portId, on: n.dataset.v === '1' }); break;
       case 'flags': {
         ui.flags = !ui.flags;
         this.afterOwn();
@@ -1046,7 +1057,7 @@ export class App {
         // (the first flag is chosen freely; after that a change holds for a while, so it is asked twice)
         const first = !hasFlag(w);
         if (!first && !window.confirm(t('flag.join.confirm', { house: factionName(house), days: FLAG.changeDays }))) return;
-        if (joinHouse(w, house)) {
+        if (this.issue({ do: 'join', house }).ok) {
           ui.flags = false;
           this.toast(t('flag.joined.toast', { house: factionName(house) }), 'good');
           this.sound.chime('player', 2);
@@ -1066,10 +1077,10 @@ export class App {
         const field = this.el.inspBody.querySelector('[data-own-fleet]') as HTMLInputElement | null;
         ui.founding = false;
         const name = field?.value ?? '';
-        if (w.player.flag.founded && !flagHouse(w)) { if (nameFleet(w, name)) this.flagChanged(); break; }
+        if (w.player.flag.founded && !flagHouse(w)) { if (this.issue({ do: 'nameFleet', name }).ok) this.flagChanged(); break; }
         const can = canFound(w);
         if (!can.ok) { this.toast(t(can.why ?? 'flag.fewShips', { n: FLAG.foundShips }), 'bad'); break; }
-        if (foundFleet(w, name)) {
+        if (this.issue({ do: 'found', name }).ok) {
           this.toast(t('flag.founded.toast', { name: factionName(OWN_FACTION) }), 'good');
           this.sound.chime('player', 3);
           this.flagChanged();
@@ -1081,7 +1092,7 @@ export class App {
         const can = canSponsor(w, portId);
         if (!can.ok) { this.toast(t(can.why ?? 'own.badPort'), 'bad'); return; }
         const before = patronStep(w.ports[portId], OWN_FACTION);
-        if (sponsor(w, portId)) {
+        if (this.issue({ do: 'sponsor', port: portId }).ok) {
           // a gift that lifts the fleet a step is greeted more warmly than one that only keeps its place
           const step = patronStep(w.ports[portId], OWN_FACTION);
           const port = L(PORT[portId].name);
@@ -1094,7 +1105,7 @@ export class App {
   }
 
   private petition(id: number, choice: string) {
-    const res = answerPetition(this.w, id, choice);
+    const res = this.issue({ do: 'petition', id, choice }).petition;
     if (res === 'noFavor') this.toast(t('deed.noFavor'), 'bad');
     else if (res === 'gone') this.toast(t('pet.tooLate'), 'bad');
     else if (res === 'done') { this.toast(t('deed.done'), 'good'); if (choice !== 'decline') this.mark('deed'); }

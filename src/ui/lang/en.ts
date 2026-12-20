@@ -564,6 +564,8 @@ export const en: Record<string, string> = {
   'deed.badTarget': 'That cannot be done here.',
   'deed.done': 'It is done.',
   'pet.tooLate': 'Too late — the moment has passed.',
+  'cmd.bad': 'That is no order that can be understood.',
+  'cmd.refused': 'That cannot be done just now.',
 
   // --- almanac
   'alm.glance': 'At a glance',

@@ -554,6 +554,8 @@ export const ko: Record<string, string> = {
   'deed.badTarget': '여기서는 할 수 없습니다.',
   'deed.done': '이루어졌습니다.',
   'pet.tooLate': '너무 늦었습니다. 때가 지났습니다.',
+  'cmd.bad': '알아들을 수 없는 지시입니다.',
+  'cmd.refused': '지금은 그렇게 할 수 없습니다.',
 
   'alm.glance': '한눈에',
   'alm.trade': '교역',

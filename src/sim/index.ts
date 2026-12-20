@@ -9,6 +9,8 @@ export { weatherAt, visibility, fighting } from './sailing';
 export { relation, feuding } from './relations';
 export { DEEDS, canDeed, doDeed, answerPetition } from './player';
 export type { DeedId } from './player';
+export { issue, isCommand, replay, COMMAND_KINDS } from './command';
+export type { Command, CommandKind, Outcome, Stamped } from './command';
 export { portPath, seaPath, isLand } from './nav';
 export { cargoValue } from './combat';
 export {
