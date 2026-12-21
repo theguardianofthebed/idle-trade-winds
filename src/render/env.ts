@@ -97,8 +97,9 @@ const _tmp = new THREE.Color();
 const _amb = new THREE.Color();
 const _gnd = new THREE.Color();
 
-export function updateEnv(env: Env, world: World, animDt: number) {
-  const t = world.t;
+export function updateEnv(env: Env, world: World, animDt: number, ahead = 0) {
+  // the world's clock goes in steps; the sun does not (`ahead`: hours into the next step — src/pace.ts)
+  const t = world.t + ahead;
   const h = hourOf(t);
   env.hour = h;
   env.daylight = daylight(t);
@@ -191,7 +192,8 @@ export function updateEnv(env: Env, world: World, animDt: number) {
   for (let c = 0; c < cells.length && n < MAX_CELLS; c++) {
     const cell = cells[c];
     const age = clamp((t - cell.bornT) / 3) * clamp((cell.dieT - t) / 3);
-    U.uCells.value[n].set(cell.pos.x, cell.pos.y, cell.radius, cell.intensity * age);
+    // (a storm drifts in a straight line: drawn as far along as the sun, it does not shiver with the world's steps)
+    U.uCells.value[n].set(cell.pos.x + cell.vel.x * ahead, cell.pos.y + cell.vel.y * ahead, cell.radius, cell.intensity * age);
     U.uCellKind.value[n] = cell.kind === 'rain' ? 1 : cell.kind === 'storm' ? 2 : 3;
     n++;
   }

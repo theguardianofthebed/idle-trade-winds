@@ -76,6 +76,8 @@ export interface Settings {
 
 export interface AppHost {
   world: World;
+  /** hours the window is into the world's next step (src/pace.ts) — the clock in the ribbon is shown that far along */
+  ahead?(): number;
   renderer: RendererLike | null;
   settings: Settings;
   /** day number of a stored chronicle, if this world was loaded from one */
@@ -1181,7 +1183,7 @@ export class App {
     const h = hourOf(w.t);
     this.txt('day', this.el.day, t('ui.day', { n: day + 1 }));
     this.txt('season', this.el.season, `${t('season.' + seasonOf(w.t))} · ${t('ui.year', { n: Math.floor(day / 96) + 1 })}`);
-    this.txt('clock', this.el.clock, clock(w.t));
+    this.txt('clock', this.el.clock, clock(w.t + (this.host.ahead?.() ?? 0)));
     const tod = h < 5 ? 'night' : h < 7.5 ? 'dawn' : h < 11 ? 'morning' : h < 14 ? 'noon' : h < 18 ? 'afternoon' : h < 20.5 ? 'dusk' : 'night';
     this.txt('tod', this.el.tod, t('time.' + tod));
     this.el.orbit.style.transform = `rotate(${(((h - 13) / 24) * 360).toFixed(1)}deg)`;

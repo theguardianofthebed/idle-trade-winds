@@ -43,7 +43,8 @@ export interface RendererOptions {
 export interface RenderStats { calls: number; triangles: number; points: number; lines: number; geometries: number; textures: number; pixelRatio: number; /** 1 = full sharpness; lower while the renderer is keeping pace on a slow machine */ resScale?: number }
 export interface WorldRenderer {
   /** call once per animation frame; `world` may be a different object than last time (load / new game) */
-  frame(world: World, realDt: number, timeScale: number): void;
+  /** `ahead`: hours the window is into the world's next step (src/pace.ts) — ships and the sun are drawn that far along */
+  frame(world: World, realDt: number, timeScale: number, ahead?: number): void;
   resize(): void;
   setSelection(sel: Selection): void;
   setHover(sel: Selection): void;
@@ -321,7 +322,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   resize();
 
   // --- frame -------------------------------------------------------------------
-  function frame(w: World, realDt: number, timeScale: number) {
+  function frame(w: World, realDt: number, timeScale: number, ahead = 0) {
     if (disposed) return;
     if (governor.frame(performance.now(), typeof document !== 'undefined' && document.hidden)) resize();
     const dt = clamp(realDt, 0, 0.1);
@@ -334,7 +335,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       slowTimer = 10;
     }
     const animDt = dt * (timeScale <= 0 ? 0.25 : clamp(0.75 + timeScale * 0.6, 0.8, 2.2));
-    updateEnv(env, world, animDt);
+    updateEnv(env, world, animDt, ahead);
 
     // camera
     if (followId) {
@@ -354,7 +355,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     stage.sea.update(env, dt);
     const ships = stage.ships;
     ships.zoomScale = 1 + 0.85 * smooth(350, 2000, rig.dist);
-    ships.update(world, env, animDt, stormAt, dt, Math.max(0, timeScale));
+    ships.update(world, env, animDt, stormAt, dt, Math.max(0, timeScale), ahead);
     if (overlays.weather) stage.weather.update(world, env, cam, animDt);
     stage.beam?.update(env.time);
 

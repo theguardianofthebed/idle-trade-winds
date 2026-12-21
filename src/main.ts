@@ -7,6 +7,7 @@ import '@fontsource-variable/noto-sans-kr/index.css';
 import './ui/styles.css';
 import { SaveStore, browserBlobs, browserKV } from './saves';
 import { TICK, createWorld, serialize, stepWorld } from './sim';
+import { ahead, newPace, stepsDue } from './pace';
 import type { Selection, World } from './sim';
 import { App, type AppHost, type RendererLike, type Settings } from './ui/app';
 import { setLang } from './ui/i18n';
@@ -17,7 +18,7 @@ const SETTINGS_KEY = 'ltw.settings.v1';
 
 /** what the 3D module gives back (see src/render/index.ts) */
 interface Renderer3D extends RendererLike {
-  frame(world: World, realDt: number, timeScale: number): void;
+  frame(world: World, realDt: number, timeScale: number, ahead?: number): void;
   resize(): void;
   dispose(): void;
 }
@@ -187,8 +188,10 @@ async function boot() {
   }
   if (!renderer) stage.classList.add('fallback');
 
+  const pace = newPace();
   const host: AppHost = {
     world,
+    ahead: () => ahead(pace),
     renderer,
     settings,
     loadedDay,
@@ -234,12 +237,11 @@ async function boot() {
     const realDt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     const scale = app!.timeScale();
-    const hours = realDt * scale;
-    if (hours > 0) {
-      const steps = Math.min(40, Math.ceil(hours / TICK));
-      const each = hours / steps;
+    // the sea goes at one step, whatever the frame rate and the speed (src/pace.ts)
+    const steps = stepsDue(pace, realDt * scale);
+    if (steps > 0) {
       try {
-        for (let i = 0; i < steps; i++) stepWorld(world, each);
+        for (let i = 0; i < steps; i++) stepWorld(world, TICK);
       } catch (err) {
         // one bad tick must not freeze the whole game: report it and carry on with the next frame
         if (simErrors++ < 5) console.error('simulation step failed', err);
@@ -248,7 +250,7 @@ async function boot() {
     // a minimised window keeps living (the sea goes on) but nothing is drawn
     if (renderer && !document.hidden) {
       try {
-        renderer.frame(world, realDt, scale);
+        renderer.frame(world, realDt, scale, ahead(pace));
       } catch (err) {
         console.error('renderer frame failed', err);
       }

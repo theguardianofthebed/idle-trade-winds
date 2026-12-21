@@ -3,6 +3,7 @@
 // lanterns, mooring offsets and the sinking animation.
 // ---------------------------------------------------------------------------
 import * as THREE from 'three';
+import { TICK } from '../sim/chronicle';
 import { FACTION, PORT } from '../sim/data';
 import { flagHouse } from '../sim/flag';
 import type { Ship, World } from '../sim/types';
@@ -289,6 +290,8 @@ interface View {
   baseScale: number;
   scale: number;
   spawn: number;        // 0..1 fade-in
+  // the last two places the simulation put it, and the hour of the later: the world moves in steps, the picture between them
+  fromX: number; fromZ: number; atX: number; atZ: number; atT: number;
   roll: number;
   wakeK: number;
 }
@@ -372,8 +375,9 @@ export class Ships {
    * `dt` drives the animation (bobbing, heeling); `realDt` and `simRate` (game hours per real
    * second) say how far a ship can really have sailed since the last frame.
    */
-  update(world: World, env: Env, dt: number, stormAt: (x: number, z: number) => number, realDt = dt, simRate = 0.4) {
+  update(world: World, env: Env, dt: number, stormAt: (x: number, z: number) => number, realDt = dt, simRate = 0.4, ahead = 0) {
     this.frame++;
+    const between = clamp(ahead / TICK);
     const ships = world.ships;
     const flag = flagHouse(world);
     let wn = 0;
@@ -395,6 +399,7 @@ export class Ships {
           id: s.id, mesh, info, x: s.pos.x, z: s.pos.y, y: 0, heading: s.heading,
           slot: hs % BERTH_SLOTS, slotPort: null, sink: -1, gone: false, seen: 0, phase: (hs % 1000) / 1000 * 6.28, baseScale, scale: baseScale,
           spawn: world.t - s.bornT < 1 ? 0 : 1, roll: 0, wakeK: 0,
+          fromX: s.pos.x, fromZ: s.pos.y, atX: s.pos.x, atZ: s.pos.y, atT: world.t,
         };
         this.views.set(s.id, v);
       }
@@ -411,12 +416,23 @@ export class Ships {
       // toward a berth of its own by its distance from the dock (see berth.ts), so that it glides
       // in and out at sailing pace. A sinking ship stays where it went down.
       const docked = s.state === 'docked' && s.portId !== null && s.alive;
-      let tx = s.pos.x, tz = s.pos.y, th = s.heading;
+      // Between two steps of the world it is drawn on the way from where it was to where it is (one step behind, a
+      // quarter of a second at the slowest speed) — or it would lurch four times a second. A leap is not eased.
+      if (world.t !== v.atT) {
+        // (a frame at the fast speeds brings several steps: only the last of them is drawn across, or the pace would
+        // waver with the number of steps a frame happens to bring)
+        const k = Math.max(1, Math.round((world.t - v.atT) / TICK));
+        const mx = s.pos.x - v.atX, mz = s.pos.y - v.atZ;
+        const leapt = Math.hypot(mx, mz) > 60 || world.t < v.atT;
+        v.fromX = leapt ? s.pos.x : s.pos.x - mx / k; v.fromZ = leapt ? s.pos.y : s.pos.y - mz / k;
+        v.atX = s.pos.x; v.atZ = s.pos.y; v.atT = world.t;
+      }
+      let tx = lerp(v.fromX, v.atX, between), tz = lerp(v.fromZ, v.atZ, between), th = s.heading;
       let berthW = 0;
       if (s.alive) {
         const near = (portId: string | null) => {
           const p = portId ? PORT[portId] : undefined;
-          return p ? Math.hypot(s.pos.x - p.dock.x, s.pos.y - p.dock.y) : Infinity;
+          return p ? Math.hypot(tx - p.dock.x, tz - p.dock.y) : Infinity; // (from where it is drawn, not where the last step put it)
         };
         let berthPort: string | null = null;
         let d = Infinity;

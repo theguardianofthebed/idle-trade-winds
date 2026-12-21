@@ -226,9 +226,10 @@ export function dayLabel(t: number): string {
 }
 const t0 = t;
 export function clock(t: number): string {
-  const h = t - Math.floor(t / 24) * 24;
-  const hh = Math.floor(h);
-  const mm = Math.floor((h - hh) * 60);
+  // whole minutes first: the world's clock is a sum of tenths of an hour, and 7.999999 hours is eight o'clock, not 07:59
+  const min = Math.floor(t * 60 + 1e-6);
+  const hh = Math.floor(min / 60) % 24;
+  const mm = min % 60;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 export function agoLabel(now: number, then: number): string {
