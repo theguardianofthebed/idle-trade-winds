@@ -43,6 +43,7 @@ export const NEWS: NewsItem[] = [
   { n: 15, day: '2026-12-20', id: 'welcome', say: { news: 'news.title' } },
   { n: 16, day: '2026-12-20', id: 'logbook', say: { log: 'lb.title' } },
   { n: 17, day: '2026-12-21', id: 'orders', say: { almanac: 'ui.almanac', trade: 'alm.trade', log: 'lb.title' } },
+  { n: 18, day: '2026-12-21', id: 'wary', say: { bold: 'trait.bold', steady: 'own.strat.steady' } },
 ];
 
 /** the highest number there is: what a player who has seen everything has seen */

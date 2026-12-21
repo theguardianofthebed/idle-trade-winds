@@ -19,10 +19,12 @@
 //   LEAD=0                                            measure from the day of launching (a new ship's first weeks;
 //                                                     give the days to run as well, e.g. LEAD=0 … 45). Default 60
 //   NERVE='{"trust":[0.4,1,2]}'                        other figures for nerve.ts, to see what each does
+//   WARY='{"chase":1}'                                a careful captain chases a harbour's bounty as everyone does (nerve.ts)
 //   PAR=4                                             seas run side by side
 import { spawn } from 'node:child_process';
 import { DIALS, setDial, setRule, setStrategy } from '../src/sim/fleet';
-import { NERVE } from '../src/sim/nerve';
+import { NERVE, WARY } from '../src/sim/nerve';
+import { logbookOf } from '../src/sim/logbook';
 import { shipTallyBetween, toPurse } from '../src/sim/shipbook';
 import { advance } from '../src/sim/sim';
 import { REGULAR } from '../src/sim/regular';
@@ -49,6 +51,12 @@ if (process.env.ORDER) {
   const tried = JSON.parse(process.env.ORDER) as Record<string, number>;
   for (const k of Object.keys(tried)) if (!(k in ORDER)) throw new Error(`ORDER has no figure '${k}' (it has: ${Object.keys(ORDER).join(', ')})`);
   Object.assign(ORDER, tried);
+}
+// (a careful captain and a harbour's bounty: WARY='{"chase":1}' is the sea in which he loads for it as everyone does)
+if (process.env.WARY) {
+  const tried = JSON.parse(process.env.WARY) as Record<string, number>;
+  for (const k of Object.keys(tried)) if (!(k in WARY)) throw new Error(`WARY has no figure '${k}' (it has: ${Object.keys(WARY).join(', ')})`);
+  Object.assign(WARY, tried);
 }
 const HOMES = ['auremar', 'tidewick', 'corran'];
 const LEAD = Number(process.env.LEAD || 60);
@@ -101,6 +109,11 @@ const SETS: Record<string, [string, Tune][]> = {
 interface ShipLife {
   days: number;
   voyages: number[];
+  /** voyages a harbour's order paid a bounty on, and what the bounties came to; voyages that came too late for one,
+   *  and what those made */
+  paid: number;
+  bounty: number;
+  late: number[];
   /** what the cargoes cost, on average */
   stake: number;
   profitADay: number;
@@ -135,6 +148,9 @@ function life(seed: number, days: number, tune: Tune): ShipLife[] {
   const endT = mine.map(() => w.t);
   const spent = mine.map(() => 0);
   const stakes: number[][] = mine.map(() => []);
+  const paid = mine.map(() => 0);
+  const bounty = mine.map(() => 0);
+  const late: number[][] = mine.map(() => []);
   for (let h = (5 + LEAD) * 24; h < days * 24; h += 2) {
     advance(w, 2);
     mine.forEach((s, i) => {
@@ -146,6 +162,10 @@ function life(seed: number, days: number, tune: Tune): ShipLife[] {
         spent[i] = 0;
         // (two voyages cannot end within two hours: the difference of the sums is the one voyage's profit)
         voyages[i].push(tl.profit - sums[i]);
+        // (the voyage just ended is the last line of the ship's logbook)
+        const line = logbookOf(s).at(-1);
+        if (line?.bounty) { paid[i]++; bounty[i] += line.bounty; }
+        if (line?.late) late[i].push(tl.profit - sums[i]);
         seen[i] = tl.voyages;
         sums[i] = tl.profit;
       }
@@ -153,10 +173,10 @@ function life(seed: number, days: number, tune: Tune): ShipLife[] {
     });
   }
   return mine.map((s, i): ShipLife => {
-    if (!from[i].alive) return { days: 0, voyages: [], stake: 0, profitADay: 0, purseADay: 0, raids: 0, robbed: 0, storms: 0, bail: 0, lost: true, fate: w.graveyard.find((g) => g.id === s.id)?.fate ?? '?', gold: 0, label: labels[i] || undefined, seed, early: true };
+    if (!from[i].alive) return { days: 0, voyages: [], paid: 0, bounty: 0, late: [], stake: 0, profitADay: 0, purseADay: 0, raids: 0, robbed: 0, storms: 0, bail: 0, lost: true, fate: w.graveyard.find((g) => g.id === s.id)?.fate ?? '?', gold: 0, label: labels[i] || undefined, seed, early: true };
     const d = Math.max(1, (endT[i] - from[i].t) / 24);
     const t = shipTallyBetween(from[i].tally, s.own!.tally);
-    return { days: d, voyages: voyages[i], stake: mean(stakes[i]), profitADay: t.profit / d, purseADay: toPurse(t) / d, raids: t.raids, robbed: t.robbed, storms: t.storms, bail: t.bail, lost: !s.alive, fate: s.alive ? undefined : w.graveyard.find((g) => g.id === s.id)?.fate ?? '?', gold: s.alive ? s.gold : 0, label: labels[i] || undefined, seed };
+    return { days: d, voyages: voyages[i], paid: paid[i], bounty: bounty[i], late: late[i], stake: mean(stakes[i]), profitADay: t.profit / d, purseADay: toPurse(t) / d, raids: t.raids, robbed: t.robbed, storms: t.storms, bail: t.bail, lost: !s.alive, fate: s.alive ? undefined : w.graveyard.find((g) => g.id === s.id)?.fate ?? '?', gold: s.alive ? s.gold : 0, label: labels[i] || undefined, seed };
   });
 }
 
@@ -191,6 +211,12 @@ function report(name: string, everyone: ShipLife[]) {
     `  | voyages/100d ${n0((100 * all.length) / days, 3)}  stake ${n0(mean(lives.map((l) => l.stake)), 4)}  each ${n0(mean(all), 4)}  scatter ${n0(sd(all), 4)}  losing ${n0((100 * all.filter((v) => v < 0).length) / Math.max(1, all.length), 2)}%` +
     `  p10 ${n0(at(all, 0.1), 5)}  p90 ${n0(at(all, 0.9), 5)}  best ${n0(mean(lives.map((l) => Math.max(0, ...l.voyages))), 5)}  worst ${n0(mean(lives.map((l) => Math.min(0, ...l.voyages))), 6)}` +
     `  | raids/100d ${((100 * lives.reduce((a, l) => a + l.raids, 0)) / days).toFixed(1).padStart(4)}  robbed/100d ${n0((100 * lives.reduce((a, l) => a + l.robbed, 0)) / days, 4)}  storms/100d ${((100 * lives.reduce((a, l) => a + l.storms, 0)) / days).toFixed(1).padStart(4)}  bail/100d ${n0((100 * lives.reduce((a, l) => a + l.bail, 0)) / days, 4)}  lost ${lives.filter((l) => l.lost).length}${fates(lives)}${early.length ? `, and ${early.length} before day ${5 + LEAD}${fates(early)}` : ''}`,
+  );
+  // (harbours' orders: how often a ship was paid a bounty, what it came to, how often it came too late and what a late voyage made)
+  const lateAll = lives.flatMap((l) => l.late);
+  const paidN = lives.reduce((a, l) => a + l.paid, 0);
+  console.log(
+    `${''.padEnd(16)} orders: paid/100d ${((100 * paidN) / days).toFixed(2)}  bounty/day ${(lives.reduce((a, l) => a + l.bounty, 0) / days).toFixed(1)}  late/100d ${((100 * lateAll.length) / days).toFixed(2)} (${lateAll.length} voyages: each ${n0(mean(lateAll), 4)}, losing ${lateAll.filter((v) => v < 0).length}, worst ${n0(Math.min(0, ...lateAll), 5)})`,
   );
 }
 

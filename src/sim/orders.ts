@@ -20,7 +20,9 @@
 // What it costs a captain who loses the race: he has loaded crates for the bounty that the market alone would not
 // have paid for (about four crates in ten of those loaded with a bounty in mind), and sells them into a market
 // another ship has just filled. Three late ships in ten lose money on the voyage. That is the stake: it is every
-// captain's alike, the player's too — no dial or switch of theirs has a hand in it yet (docs/ideas.md).
+// captain's alike — but for a careful captain of the player's (the 'bold' dial below its rest), who loads only
+// what the market alone would pay for and takes the bounty on that if he is in time (nerve.ts: the player's
+// say in the stake, since 2026-12-21).
 //
 // Promises kept here:
 //  - what an order is, when it is cried, what it pays, when it ends and when a ship was too late for it is said in

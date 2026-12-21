@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { GOOD, GOOD_IDS, openPorts } from '../src/sim/data';
 import { consRate } from '../src/sim/economy';
-import { orderSail } from '../src/sim/fleet';
+import { orderSail, setDial, setStrategy } from '../src/sim/fleet';
 import { logbookOf } from '../src/sim/logbook';
 import { merchantArrive, sailByOrder, tradeOutlook } from '../src/sim/merchants';
+import { WARY, bountyChase, nerveTold } from '../src/sim/nerve';
 import { ORDER, bountyOn, claim, dailyOrders, leftOf, orderAt, perCrate, wantOf } from '../src/sim/orders';
 import { deserialize, serialize } from '../src/sim/save';
 import { advance } from '../src/sim/sim';
@@ -25,7 +26,8 @@ import { ko } from '../src/ui/lang/ko';
 import { grantShip } from '../scripts/grant';
 
 const KEPT = { ...ORDER };
-afterEach(() => { Object.assign(ORDER, KEPT); });
+const WARY_KEPT = { ...WARY };
+afterEach(() => { Object.assign(ORDER, KEPT); Object.assign(WARY, WARY_KEPT); });
 
 const read = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 const raw = /\{\w+\}|\[[가-힣]+\/[가-힣]+\]|(?:lb|why|own|ui|news|port|alm|ev)\.[a-z]+[.\w]*/i;
@@ -531,6 +533,8 @@ describe('a harbour’s order: captains and ships', () => {
   it('a harbour the player names: the captain loads for its order and says so, and a hope for another harbour is dropped', () => {
     const w = young();
     const { s, g, dest } = lying(w, true);
+    // (the dial at rest: a careful captain loads for an order only what the market would pay for — below)
+    setDial(w, s.id, 'bold', 0.5);
     stand(w, dest, g, 40, 4000);
     sailByOrder(w, s, dest, true);
     expect(s.merchant!.trip!.bidden).toBe(true);
@@ -605,6 +609,147 @@ describe('a harbour’s order: captains and ships', () => {
     // ships do come too late on such a sea, and not every ship that sails for a bounty
     expect(late).toBeGreaterThan(0);
     expect(late).toBeLessThan(cried * 2);
+  });
+});
+
+// The player's say in it (2026-12-21, second turn; src/sim/nerve.ts, WARY): every captain loads crates for a bounty
+// that the market alone would not pay for, and loses by them if he comes too late. A careful captain of the
+// player's — the 'bold' dial below 40, as 'steady' has it — loads only what the market would pay for anyway.
+describe('a harbour’s order: a careful captain of the player’s', () => {
+  /**
+   * One of the player's ships lying in harbour, a near harbour, and a good that lies here in plenty and that the
+   * captain would NOT carry there for what the market pays (found by letting him load on a copy of the sea).
+   */
+  function scene(seed: number, dialAt: number | 'steady'): { w: World; s: Ship; dest: string; dull: GoodId } | null {
+    const w = young(seed);
+    const s = grantShip(w, 'auremar', 'steady')!;
+    if (dialAt !== 'steady') setDial(w, s.id, 'bold', dialAt);
+    s.state = 'docked'; s.portId = s.homePortId; s.destPortId = null; s.pursuerId = null; s.path = [];
+    s.merchant!.trip = undefined;
+    s.cargo = {};
+    s.gold = 6000;
+    const here = w.ports[s.portId!];
+    for (const g of GOOD_IDS) here.stock[g] = Math.max(here.stock[g], 60);
+    // (the harbour his cargo would make most at: there is something he would carry there)
+    const dest = tradeOutlook(w, s).sort((x, y) => (y.profit ?? 0) - (x.profit ?? 0))[0].port;
+    const v = JSON.parse(JSON.stringify(w)) as World;
+    const t = v.ships.find((x) => x.id === s.id)!;
+    sailByOrder(v, t, dest, true);
+    const dull = GOOD_IDS.find((g) => !t.cargo[g]);
+    return dull && GOOD_IDS.some((g) => (t.cargo[g] ?? 0) >= 8) ? { w, s, dest, dull } : null;
+  }
+  const first = (dialAt: number | 'steady') => { for (const seed of [5, 7, 11, 13, 17, 23]) { const x = scene(seed, dialAt); if (x) return x; } throw new Error('no sea with a dull good'); };
+
+  it('who is careful: the player’s ships with the dial below its rest — nobody else, and not with the dial at rest or high', () => {
+    const w = young();
+    const mine = grantShip(w, 'auremar', 'steady')!;
+    expect(nerveTold(mine)).toBe('low');
+    expect(bountyChase(mine)).toBe(0);
+    for (const v of [0, 0.2, 0.39]) { setDial(w, mine.id, 'bold', v); expect(bountyChase(mine), String(v)).toBe(0); }
+    for (const v of [0.4, 0.5, 0.6, 0.61, 1]) { setDial(w, mine.id, 'bold', v); expect(bountyChase(mine), String(v)).toBe(1); }
+    for (const p of ['daring', 'pathfinder', 'provider'] as const) { setStrategy(w, mine.id, p); expect(bountyChase(mine), p).toBe(1); }
+    const other = w.ships.find((x) => x.alive && x.kind === 'merchant' && !x.own)!;
+    for (const v of [0, 0.2, 0.9]) { other.captain.traits.bold = v; expect(bountyChase(other)).toBe(1); }
+    // …and it is said in nerve.ts alone
+    for (const f of readdirSync('src/sim').filter((x) => x.endsWith('.ts') && x !== 'nerve.ts')) expect(readFileSync(join('src/sim', f), 'utf8'), f).not.toMatch(/\bWARY\b/);
+  });
+
+  it('a captain with the dial at rest loads a good for the bounty that the market alone would not pay for', () => {
+    const { w, s, dest, dull } = first(0.5);
+    const plain = tradeOutlook(w, s).find((x) => x.port === dest)!.profit!;
+    stand(w, dest, dull, 40, 40 * GOOD[dull].basePrice * 4);
+    expect(tradeOutlook(w, s).find((x) => x.port === dest)!.profit!).toBeGreaterThan(plain + 200);
+    sailByOrder(w, s, dest, true);
+    expect(s.cargo[dull] ?? 0).toBeGreaterThanOrEqual(8);
+    expect(s.merchant!.trip!.hoped!).toBeGreaterThan(ORDER.told);
+    expect(s.decision!.reasons.some((r) => r.key === 'why.orderWary')).toBe(false);
+  });
+
+  it('a careful one leaves it ashore, reckons on no bounty for it — and says so', () => {
+    const { w, s, dest, dull } = first('steady');
+    const plain = tradeOutlook(w, s).find((x) => x.port === dest)!;
+    stand(w, dest, dull, 40, 40 * GOOD[dull].basePrice * 4);
+    const wary = tradeOutlook(w, s).find((x) => x.port === dest)!;
+    // the cargo he would load is the cargo he would have loaded without the order
+    expect(wary.profit!).toBeCloseTo(plain.profit!, 6);
+    expect(wary.qty).toBe(plain.qty);
+    sailByOrder(w, s, dest, true);
+    expect(s.cargo[dull] ?? 0).toBe(0);
+    expect(s.merchant!.trip!.hoped).toBeUndefined();
+    expect(s.decision!.reasons.some((r) => r.key === 'why.order')).toBe(false);
+    expect(s.decision!.reasons).toContainEqual(expect.objectContaining({ key: 'why.orderWary', params: { port: dest, good: dull } }));
+    // with the rule taken out again (WARY.chase = 1) he loads for it as everyone does
+    const again = first('steady');
+    WARY.chase = 1;
+    stand(again.w, again.dest, again.dull, 40, 40 * GOOD[again.dull].basePrice * 4);
+    sailByOrder(again.w, again.s, again.dest, true);
+    expect(again.s.cargo[again.dull] ?? 0).toBeGreaterThanOrEqual(8);
+  });
+
+  it('a good the market would pay for anyway he loads, and counts its bounty: he is paid like any ship if he is in time', () => {
+    const { w, s, dest } = first('steady');
+    const v = JSON.parse(JSON.stringify(w)) as World;
+    const t = v.ships.find((x) => x.id === s.id)!;
+    sailByOrder(v, t, dest, true);
+    const good = GOOD_IDS.slice().sort((a, b) => (t.cargo[b] ?? 0) - (t.cargo[a] ?? 0))[0];
+    expect(t.cargo[good]!).toBeGreaterThanOrEqual(8);
+    stand(w, dest, good, 40, 40 * GOOD[good].basePrice);
+    sailByOrder(w, s, dest, true);
+    expect(s.cargo[good]!).toBeGreaterThanOrEqual(t.cargo[good]! - 4);
+    expect(s.merchant!.trip!.hoped!).toBeGreaterThan(ORDER.told);
+    expect(s.decision!.reasons.some((r) => r.key === 'why.order' && r.params?.good === good)).toBe(true);
+  });
+
+  it('left to himself he says it too (first after the bounty, if he names one) — and says nothing where his care changed no crate', () => {
+    const { w, s, dest, dull } = first('steady');
+    stand(w, dest, dull, 40, 40 * GOOD[dull].basePrice * 4);
+    s.busyUntil = w.t;
+    let left = 400;
+    while (s.state === 'docked' && left-- > 0) advance(w, 0.1);
+    expect(s.state).toBe('sailing');
+    expect(s.cargo[dull] ?? 0).toBe(0);
+    const said = s.decision!.reasons.filter((r) => r.key === 'why.orderWary');
+    // (whichever road he took: the order's harbour with another cargo, or another harbour he would not have taken)
+    expect(said).toHaveLength(1);
+    expect(said[0].params).toEqual({ port: dest, good: dull });
+    expect(s.decision!.reasons.indexOf(said[0])).toBeLessThanOrEqual(1);
+    // an order for a good that lies nowhere near: nothing he would have loaded, nothing to say
+    const v = first('steady');
+    const here = v.w.ports[v.s.portId!];
+    here.stock[v.dull] = 0;
+    stand(v.w, v.dest, v.dull, 40, 40 * GOOD[v.dull].basePrice * 4);
+    sailByOrder(v.w, v.s, v.dest, true);
+    expect(v.s.decision!.reasons.some((r) => r.key === 'why.orderWary')).toBe(false);
+  });
+
+  it('it is the careful captain’s alone: a sea without ships of the player’s, and ships with the dial at rest or high, sail the same with the rule in and out', () => {
+    const run = (tune: (w: World) => void, chase: number) => {
+      const w = createWorld(5);
+      advance(w, 24 * 2);
+      tune(w);
+      ORDER.daily = 1;
+      WARY.chase = chase;
+      advance(w, 24 * 40);
+      WARY.chase = 0;
+      return serialize(w);
+    };
+    const fleets: [string, (w: World) => void][] = [
+      ['nobody', () => {}],
+      ['daring', (w) => { for (const h of ['auremar', 'tidewick']) grantShip(w, h, 'daring'); }],
+      ['at rest', (w) => { for (const [h, v] of [['auremar', 0.4], ['tidewick', 0.6]] as const) setDial(w, grantShip(w, h, 'steady')!.id, 'bold', v); }],
+    ];
+    for (const [name, tune] of fleets) expect(run(tune, 1) === run(tune, 0), name).toBe(true);
+  }, 120000);
+
+  it('the captain’s word, the dial’s and the setting’s descriptions and the news say it, in both languages', () => {
+    for (const lang of ['ko', 'en'] as const) {
+      const d = lang === 'ko' ? ko : en;
+      expect(d['why.orderWary']).toMatch(/\{port\}.*\{good\}/);
+      expect(d['own.dial.bold.tip']).toMatch(lang === 'ko' ? /주문/ : /harbour’s order/);
+      expect(d['own.strat.steady.tip']).toMatch(lang === 'ko' ? /주문/ : /harbour’s order/);
+      expect(d['news.wary.how']).toMatch(/\{bold\}.*\{steady\}/);
+    }
+    expect(NEWS.at(-1)).toMatchObject({ n: NEWS_LATEST, id: 'wary' });
   });
 });
 
@@ -711,9 +856,8 @@ describe('a harbour’s order: kept and told', () => {
     }
     setLang('en');
     // the game says so itself: the newest line of "what is new"
-    const item = NEWS[NEWS.length - 1];
-    expect(item.id).toBe('orders');
-    expect(item.n).toBe(NEWS_LATEST);
+    const item = NEWS.find((x) => x.id === 'orders')!;
+    expect(item.n).toBe(17);
     for (const d of [ko, en] as Record<string, string>[]) {
       expect(d['news.orders']).toBeTruthy();
       expect(d['news.orders.how']).toBeTruthy();

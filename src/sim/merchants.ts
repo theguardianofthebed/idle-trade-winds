@@ -10,7 +10,7 @@ import { settleDebts } from './crew';
 import { IDLE_HOURS, ownStandingOrders } from './fleet';
 import { buyCost, consRate, priceFor, sellValue, targetStock } from './economy';
 import { portPath, portPathWaters, seaPath, pathLength } from './nav';
-import { dangerSeen, nerve, nerveTold } from './nerve';
+import { bountyChase, dangerSeen, nerve, nerveTold } from './nerve';
 import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, kinPrice, noteEdgeGain, noteFlagGain, plainDuesOf, regularPart, standingOf } from './flag';
 import { isRegular, noteCall, noteRegularGain } from './regular';
 import { ORDER, bountyOn, claim, tooLate } from './orders';
@@ -79,6 +79,11 @@ interface Bundle {
   top?: GoodId;
   /** of the revenue: what a harbour's order is reckoned to pay on top of the price (orders.ts) */
   bounty: number;
+  /** a good the captain left crates of ashore that only the bounty would have paid for (a careful captain of the
+   *  player's: nerve.ts) — set only when the cargo is another than he would have loaded counting all of the bounty,
+   *  and `forgone` is what that other cargo was reckoned to make more than this one */
+  wary?: GoodId;
+  forgone?: number;
 }
 
 /** cargo already on its way to a port, as far as harbour talk reveals it */
@@ -105,7 +110,7 @@ function shelf(dest: string, g: GoodId, believed: number): number {
 const voyageHours = (s: Ship, from: string, to: string) => (portPath(from, to).len / (s.baseSpeed * 24) + 0.45) * 24;
 
 /** greedily fill the hold with whatever earns the best margin at `dest` */
-function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: boolean): Bundle {
+function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: boolean, chaseAll = false): Bundle {
   const destPort = w.ports[dest];
   const tariff = duesOf(w, destPort, s);
   // (a harbour sells a little cheaper to its patron's ships, and pays them a little more: patron.ts — and so to kin: flag.ts)
@@ -120,6 +125,9 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
   const order = bountyOn(w, dest, voyageHours(s, here.id, dest));
   // (the margin a crate must promise: CARGO.margin — less for a bold captain of the player's: nerve.ts)
   const least = CARGO.margin * nerve(s, 'margin');
+  // (how much of a bounty counts in asking whether a crate is worth loading at all: all of it — but a careful
+  //  captain of the player's loads only what the market alone would pay for: nerve.ts)
+  const chase = chaseAll ? 1 : bountyChase(s);
   let room = s.capacity - cargoUnits(s);
   let purse = s.gold + CREDIT; // houses and harbours advance goods to a known captain
   const believed: Partial<Record<GoodId, number>> = {};
@@ -150,6 +158,7 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
       const prize = order && order.good === g ? order.per * clamp(order.left - already - (s.cargo[g] ?? 0), 0, CHUNK) : 0;
       const rev = fetch * 0.93 * (1 - tariff) * dearer * CHUNK + prize;
       const margin = rev - cost;
+      if (chase < 1 && prize > 0 && margin > cost * least && !(margin - prize * (1 - chase) > cost * least)) { out.wary = g; continue; }
       if (margin > pickMargin && margin > cost * least) {
         pick = g;
         pickMargin = margin;
@@ -172,6 +181,13 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
       const v = (out.goods[pick] ?? 0) * GOOD[pick].basePrice;
       if (v > bestGain) { bestGain = v; out.top = pick; }
     }
+  }
+  // (did his care change the cargo at all? Only then is it worth a word — the same reckoning with all of the bounty
+  //  counted tells; it reads only, and throws no dice)
+  if (out.wary) {
+    const full = buildBundle(w, s, here, dest, false, true);
+    if (GOOD_IDS.every((g) => (full.goods[g] ?? 0) === (out.goods[g] ?? 0))) delete out.wary;
+    else out.forgone = full.revenue - full.cost - (out.revenue - out.cost);
   }
   if (commit) {
     for (const g of GOOD_IDS) {
@@ -282,7 +298,7 @@ export function merchantPlan(w: World, s: Ship) {
     return;
   }
 
-  const options: (DecisionOption & { bundle?: Bundle; dest?: string; reasons: Reason[]; shun?: boolean; stake?: 'low' | 'high' | null })[] = [];
+  const options: (DecisionOption & { bundle?: Bundle; dest?: string; reasons: Reason[]; shun?: boolean; stake?: 'low' | 'high' | null; chased?: number })[] = [];
   const shuns = !!s.own?.rules.shunDanger;
   const awayDays = m.ledger.length ? 0 : 0;
   const homesick = s.morale < 0.45 || (tr.honor > 0.6 && here.id !== s.homePortId && rand(w) < 0.15);
@@ -355,6 +371,9 @@ export function merchantPlan(w: World, s: Ship) {
       const o = bountyOn(w, d.id, voyageHours(s, here.id, d.id));
       if (o) reasons.unshift({ key: 'why.order', params: { port: d.id, good: o.good, gold: Math.round(bundle.bounty) }, weight: bundle.bounty >= profit * 0.25 ? 0.8 : 0.35 });
     }
+    // (…and a careful captain of the player's whose care changed the cargo for this harbour says that, right after:
+    //  the dial acts nowhere that he does not say so — nerve.ts)
+    if (bundle.wary) reasons.splice(reasons[0]?.key === 'why.order' ? 1 : 0, 0, { key: 'why.orderWary', params: { port: d.id, good: bundle.wary }, weight: 0.3 });
     if (key === 'opt.trade' && tr.greed > 0.7 && days > 2.4) reasons.push({ key: 'why.longHaul', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     else if (key === 'opt.trade' && tr.greed < 0.3 && days < 1.4) reasons.push({ key: 'why.quickTurn', params: { days: Math.round(days * 10) / 10 }, weight: 0.3 });
     if (s.insightUntil > w.t) reasons.push({ key: 'why.insight', weight: 0.6 });
@@ -363,6 +382,8 @@ export function merchantPlan(w: World, s: Ship) {
       key, params: { port: d.id, good: bundle.top ?? '', qty: bundle.qty }, score, chosen: false,
       parts: { profit: Math.round(profit), risk: -Math.round(riskCost), habit: Math.round(habit * 100) / 100, days: Math.round(days * 10) / 10, danger: Math.round(risk.p * 100) },
       bundle, dest: d.id, reasons, shun: shuns && risk.p > SHUN_RISK,
+      // (what this road would have scored had he loaded for the bounty as everyone does — nearly: the same dice)
+      chased: bundle.wary ? score + ((bundle.forgone ?? 0) * habit) / haste : undefined,
       // (how this captain of the player's stakes had a hand in the cargo. A careful one told the prices doubts no
       //  talk — there is none to doubt — and says nothing; a bold one loads the thin crates all the same: nerve.ts)
       stake: key === 'opt.trade' && (told === 'high' || s.insightUntil <= w.t) ? told : null,
@@ -389,6 +410,9 @@ export function merchantPlan(w: World, s: Ship) {
     if (road && w.t - s.own.idleT >= IDLE_HOURS) { best = road; restless = true; }
   }
   best.chosen = true;
+  // (a careful captain who would have taken another road for a bounty, had he loaded for it, says that too)
+  const passed = options.find((o) => o !== best && o.bundle?.wary && o.dest && (o.chased ?? -Infinity) > best.score);
+  if (passed) best.reasons.unshift({ key: 'why.orderWary', params: { port: passed.dest!, good: passed.bundle!.wary! }, weight: 0.3 });
   // the roads left aside are not offered among the choices weighed
   const shown: DecisionOption[] = options.filter((o) => o.score > -50000 || o === best).slice(0, 5).map(({ key, params, score, parts, chosen }) => ({ key, params, score: Math.round(score * 10) / 10, parts, chosen }));
 
@@ -467,6 +491,8 @@ export function sailByOrder(w: World, s: Ship, dest: string, load: boolean) {
       const told = nerveTold(s);
       if (told === 'high' || (told === 'low' && s.insightUntil <= w.t)) reasons.push({ key: told === 'high' ? 'why.stakeHigh' : 'why.stakeLow', weight: told === 'high' ? 0.25 : 0.2 });
     } else reasons.push({ key: 'why.nothingToLoad', params: { port: dest }, weight: -0.3 });
+    // (a careful captain who left crates ashore that only the bounty would have paid for says that: nerve.ts)
+    if (b.wary) reasons.push({ key: 'why.orderWary', params: { port: dest, good: b.wary }, weight: 0.3 });
   }
   s.decision = {
     t: w.t, key: 'goal.order',

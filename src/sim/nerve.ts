@@ -17,6 +17,10 @@
 //    carried to the same market: that made him lose oftener and left him no better off than a careful one, and
 //    was taken out again when the owner asked that risk be paid.)
 //  - between 40 and 60 the dial is at rest: nothing is changed.
+//  - and since 2026-12-21, a harbour's order (orders.ts): every captain reckons the bounty into his cargo, and loads
+//    crates for it that the market alone would not pay for — which is what a ship that comes in too late loses by.
+//    A careful captain does not: he loads only what the market would pay for anyway, and takes the bounty on those
+//    crates if he is in time (WARY). The player had no say in that stake before; this is the say.
 // One switch belongs with it: a captain told to go around dangerous waters now asks the harbour master which waters
 // those are (the raids of the last days), and no longer goes by hearsay alone. Until then the switch cost a tenth of
 // the ship's earnings and kept no pirate away.
@@ -43,6 +47,13 @@ export const NERVE = {
   lookout: [2, 1, 1],
 } as const;
 export type NerveKey = keyof typeof NERVE;
+
+/**
+ * A harbour's bounty and a careful captain of the player's: the share of it he counts when he asks whether a crate
+ * is worth loading at all (every other captain counts all of it). At 0 he loads no crate for the bounty's sake — to
+ * take the rule out again, set it to 1.
+ */
+export const WARY = { chase: 0 };
 
 /** the dial rests within this much of the middle: there it does nothing, and beyond it a captain's choices are
  *  told as careful or bold. ('pathfinder' stands at 60 and 'provider' at 55: both trade as they always did.) */
@@ -71,6 +82,12 @@ export function nerveTold(s: Ship): 'low' | 'high' | null {
   const b = dial(s);
   return beyond(b) <= 0 ? null : b < 0.5 ? 'low' : 'high';
 }
+
+/**
+ * How much of a harbour's bounty this captain counts in asking whether a crate is worth its room (merchants.ts):
+ * all of it, but for a careful captain of the player's (who says so: 'why.orderWary').
+ */
+export const bountyChase = (s: Ship): number => (nerveTold(s) === 'low' ? WARY.chase : 1);
 
 /**
  * How dangerous a water is taken to be by this captain, who believes `heard` of it. A captain of the player's told
