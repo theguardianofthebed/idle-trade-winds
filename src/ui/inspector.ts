@@ -4,6 +4,7 @@ import { CONS_BASE, consRate, larderRoom, makes, portNeeds, prodRate, tariffFor,
 import { RANK_MAX, rankOutlook, riseDays, seatFor } from '../sim/growth';
 import { allied } from '../sim/relations';
 import { settleOutlook } from '../sim/settle';
+import { FEAST, feastIn } from '../sim/feast';
 import { leftOf, orderAt, perCrate } from '../sim/orders';
 import { portPathWaters } from '../sim/nav';
 import { DEEDS, canDeed, type DeedId } from '../sim/player';
@@ -249,6 +250,8 @@ export function portStatusChips(w: World, portId: string): string {
   const port = w.ports[portId];
   const chips: string[] = [];
   if (port.festivalUntil > w.t) chips.push(`<span class="flag good">${ICON.lantern}${t('port.status.festival')}</span>`);
+  const feast = feastIn(w, port);
+  if (feast !== null) chips.push(`<span class="flag good">${ICON.lantern}${feastWhen(feast)}</span>`);
   for (const inc of w.incidents) {
     if (inc.portId !== portId) continue;
     if (inc.kind === 'blight') chips.push(`<span class="flag bad">${t('port.status.blight', { good: L(GOOD[inc.good!].name) })}</span>`);
@@ -258,7 +261,7 @@ export function portStatusChips(w: World, portId: string): string {
     else if (inc.kind === 'dispute') chips.push(`<span class="flag warn">${t('port.status.dispute', { faction: L(FACTION[inc.factionA!].name) })}</span>`);
   }
   const order = orderAt(w, portId);
-  if (order) chips.push(`<span class="flag gold">${t('port.status.order', { good: L(GOOD[order.good].name) })}</span>`);
+  if (order) chips.push(`<span class="flag gold">${t(order.why === 'feast' ? 'port.status.feastOrder' : 'port.status.order', { good: L(GOOD[order.good].name) })}</span>`);
   return chips.length ? chips.join('') : `<span class="flag calm">${t('port.status.calm')}</span>`;
 }
 
@@ -310,15 +313,21 @@ export const orderEnds = (w: World, o: PortOrder): string => {
   return h >= 48 ? t('port.order.days', { n: Math.floor(h / 24) }) : h >= 1.5 ? t('port.order.hours', { n: Math.round(h) }) : t('port.order.soon');
 };
 
+/** how long until a festival `hours` away, counted the way an order's deadline is (`orderEnds`: whole days while
+ *  two or more are left, then hours) — the two stand on one card, and the order ends when the festival begins */
+export const feastWhen = (hours: number) =>
+  hours >= 48 ? t('port.status.feastSoon', { n: Math.floor(hours / 24) }) : hours >= 1.5 ? t('port.status.feastHours', { n: Math.round(hours) }) : t('port.status.feastVerySoon');
+
 /** the order a harbour has cried, laid open: what for, how much, how much of it is still to be had, until when ('' if none stands) */
 export function portOrderHtml(w: World, portId: string): string {
   const o = orderAt(w, portId);
   if (!o) return '';
   const per = perCrate(o);
-  let out = `<p class="order-what">${tx('port.order.what', { good: o.good, qty: o.qty, gold: Math.round(o.bounty) })}</p>`;
+  const feast = o.why === 'feast';
+  let out = `<p class="order-what">${tx(feast ? 'port.order.what.feast' : 'port.order.what', { good: o.good, qty: o.qty, gold: Math.round(o.bounty) })}</p>`;
   out += `<div class="bar-row"><span>${t('port.order.bar')}</span>${meter(o.qty > 0 ? o.filled / o.qty : 0, 'gold')}<b>${t('port.order.left', { left: fmt(Math.round(leftOf(o))) })}</b></div>`;
   out += `<p class="order-per">${t('port.order.per', { per: fmt(per) })} <b>${orderEnds(w, o)}</b></p>`;
-  out += `<p class="hint">${t('port.order.hint')}</p>`;
+  out += `<p class="hint">${feast ? t('port.order.hint.feast', { days: FEAST.ahead }) : t('port.order.hint')}</p>`;
   return out;
 }
 
@@ -389,6 +398,7 @@ function portInspector(w: World, id: string, ui: FleetUi): string {
     if (inc.kind === 'unrest') why.push(t('port.why.unrest'));
   }
   if (port.festivalUntil > w.t) why.push(t('port.why.festival'));
+  if (feastIn(w, port) !== null) why.push(t('port.why.feastSoon'));
   for (const g of needs.scarce.slice(0, 2)) {
     const prod = prodRate(w, port, g);
     const cons = consRate(w, port, g);

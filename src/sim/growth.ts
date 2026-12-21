@@ -23,6 +23,7 @@
 import { emit, fx } from './chronicle';
 import { DAYS_PER_SEASON, FACTION, GOOD, GOOD_IDS, PORT, openPorts } from './data';
 import { CONS_BASE, PROD_BASE, RANK_CAP } from './economy';
+import { feastCried, feastDay, herald } from './feast';
 
 export { RANK_CAP };
 import { chance, clamp, gauss, pick } from './rng';
@@ -206,14 +207,11 @@ export function dailyGrowth(w: World, port: PortState) {
   const upkeep = UPKEEP * port.works;
   if (port.treasury >= upkeep) port.treasury -= upkeep;
   else port.works = Math.max(0, port.works - WORKS_DECAY);
-  // a town with a full chest throws a festival of its own now and then
-  if (port.treasury > 5000 + port.pop * 120 && port.festivalUntil < w.t && port.unrest < 0.3 && chance(w, 0.04)) {
-    port.treasury -= 600 + port.pop * 30;
-    port.festivalUntil = w.t + 24 * 3;
-    w.incidents.push({ id: w.nextId++, kind: 'festival', portId: port.id, startT: w.t, endT: w.t + 72, power: 1 });
-    emit(w, { type: 'ev.festival', tag: 'port', weight: 2, portId: port.id, pos: def.dock, data: {} });
-    fx(w, { kind: 'festival', pos: def.town, portId: port.id });
-  }
+  // a festival the town cried some days ago begins today (feast.ts) …
+  feastDay(w, port);
+  // … and a town with a full chest decides on a festival of its own now and then: paid for now, cried for some days
+  // hence, with a bounty for its table (feast.ts — what it costs and what it asks for is said there)
+  if (port.treasury > 5000 + port.pop * 120 && port.festivalUntil < w.t && !feastCried(port) && port.unrest < 0.3 && chance(w, 0.04)) herald(w, port);
   const o = rankOutlook(port);
 
   // a thriving, crowded town spends its harbour dues on works of its own

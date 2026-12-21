@@ -9,6 +9,7 @@
 import { GOOD, GOOD_IDS, MARKET_PORTS } from '../src/sim/data';
 import { consRate, prodRate } from '../src/sim/economy';
 import { CARGO } from '../src/sim/merchants';
+import { FEAST } from '../src/sim/feast';
 import { ORDER } from '../src/sim/orders';
 import { advance } from '../src/sim/sim';
 import { cargoUnits, createWorld, netWorth } from '../src/sim/world';
@@ -16,6 +17,8 @@ import { cargoUnits, createWorld, netWorth } from '../src/sim/world';
 if (process.env.TUNE) Object.assign(CARGO, JSON.parse(process.env.TUNE));
 // (the sea without harbours' orders: ORDER='{"atOnce":0}' — orders.ts)
 if (process.env.ORDER) Object.assign(ORDER, JSON.parse(process.env.ORDER));
+// (festivals unannounced and no orders for their tables: FEAST='{"ahead":0}' — feast.ts)
+if (process.env.FEAST) Object.assign(FEAST, JSON.parse(process.env.FEAST));
 const days = Number(process.argv[2] ?? 250);
 const seeds = process.argv.slice(3).map(Number).filter((n) => Number.isFinite(n));
 if (!seeds.length) seeds.push(5, 7, 11);

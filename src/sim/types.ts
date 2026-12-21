@@ -193,6 +193,8 @@ export interface MerchantMemory {
     bidden?: boolean;
     /** the bounty of a harbour's order the captain reckoned on as he loaded (orders.ts) */
     hoped?: number;
+    /** … and the hour he last did so (an order cried at that harbour after this hour is not the one he sailed for) */
+    hopedAt?: number;
   };
   /** last few finished trips, newest first */
   ledger: { from: string; to: string; day: number; profit: number; expected: number; good?: GoodId }[];
@@ -486,6 +488,8 @@ export interface PortState {
   festivalUntil: number;
   /** the hour before which this harbour puts up no new order (it has had one of late: orders.ts) */
   orderRestUntil?: number;
+  /** the hour the festival this town has cried is to begin, while one is cried and not yet begun (feast.ts) */
+  feastAt?: number;
   /** who last sold each good here (for undercutting rivalries) */
   lastSale?: Partial<Record<GoodId, { f: string; t: number }>>;
   /** false rumours planted about this port: good -> faction that lied */
@@ -520,6 +524,8 @@ export interface PortOrder {
   startT: number;
   /** the hour it lapses (what is left of the purse goes back into the chest) */
   endT: number;
+  /** why it was cried, if not for a shelf long bare: 'feast' = for the table of a festival the town has cried (feast.ts) */
+  why?: 'feast';
 }
 
 /** what a harbour remembers of one patron */

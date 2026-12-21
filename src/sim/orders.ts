@@ -14,6 +14,13 @@
 // harbour sends it out; nobody has to chance upon it), every captain reckons with it as he loads (merchants.ts)
 // — what is still wanted, less what he knows to be on its way there already — and says so.
 //
+// A second reason to cry one (2026-12-22, feast.ts): a town that has cried a festival of its own puts up part of
+// the gold it spends on it as a bounty for its table — wine, tea, spice, glass — until the day the festival begins.
+// Such an order (`why: 'feast'`) is paid, raced for and reckoned with like any other; it differs in three things
+// only: the gold is the festival's (which the chest spent before, and nobody got), it does not count among the
+// orders for bare shelves (`atOnce` is theirs: a feast must not crowd out a hungry town's cry), and the harbour
+// does not rest after it.
+//
 // What it does not do: mend the bare shelves. A shelf is bare because the whole sea is short of the good; an order
 // draws it to this harbour and away from another (measured: as many bare shelf-days with orders as without).
 //
@@ -104,8 +111,26 @@ function close(w: World, o: PortOrder) {
   const port = w.ports[o.portId];
   port.treasury += o.purse;
   o.purse = 0;
-  port.orderRestUntil = w.t + ORDER.rest * 24;
+  // (a harbour rests after an order for a bare shelf; the table of a feast is no reason to keep a hungry town waiting)
+  if (!o.why) port.orderRestUntil = w.t + ORDER.rest * 24;
   w.orders = w.orders.filter((x) => x !== o);
+}
+
+/**
+ * A harbour cries an order: the gold is set aside out of its chest, and the whole sea hears of it. This is the one
+ * place an order is made (the daily round below, for a shelf long bare; feast.ts, for the table of a festival).
+ * Nothing is cried — and nothing touched — if orders are switched off, if one already stands at this harbour, if
+ * the hour it would lapse is not ahead, or if the chest does not hold the bounty.
+ */
+export function cry(w: World, port: PortState, ask: { good: GoodId; qty: number; bounty: number; endT: number; why?: 'feast' }): PortOrder | null {
+  if (ORDER.atOnce <= 0 || orderAt(w, port.id)) return null;
+  if (!(ask.qty > 0) || !(ask.bounty > 0) || !(ask.endT > w.t) || port.treasury < ask.bounty) return null;
+  port.treasury -= ask.bounty;
+  const o: PortOrder = { id: w.nextId++, portId: port.id, good: ask.good, qty: ask.qty, filled: 0, bounty: ask.bounty, purse: ask.bounty, startT: w.t, endT: ask.endT };
+  if (ask.why) o.why = ask.why;
+  w.orders.push(o);
+  emit(w, { type: o.why === 'feast' ? 'ev.orderFeast' : 'ev.order', tag: 'port', weight: 2, portId: o.portId, pos: PORT[o.portId].dock, data: { good: o.good, qty: o.qty, gold: o.bounty, days: Math.round((o.endT - w.t) / 24) } });
+  return o;
 }
 
 /**
@@ -132,14 +157,16 @@ export function claim(w: World, s: Ship, port: PortState, g: GoodId, q: number):
 }
 
 /**
- * A ship that reckoned on `hoped` gold of bounty as it loaded is in at the harbour it loaded for, and has been paid
- * `got`: did it come too late? Only if it was paid well short of what it reckoned on *and the order is over* — a
- * ship that pirates left a few crates to has not come late to an order that still wants the rest.
+ * A ship that reckoned on `hoped` gold of bounty as it loaded (at the hour `since`) is in at the harbour it loaded
+ * for, and has been paid `got`: did it come too late? Only if it was paid well short of what it reckoned on *and
+ * the order is over* — a ship that pirates left a few crates to has not come late to an order that still wants
+ * the rest. An order cried here after the ship loaded is another order (a harbour may cry one for its feast's
+ * table the day after one for a bare shelf is filled, and the other way round): the one sailed for is over.
  */
-export function tooLate(w: World, portId: string, hoped: number, got: number): boolean {
+export function tooLate(w: World, portId: string, hoped: number, got: number, since: number): boolean {
   if (hoped < ORDER.told || got >= hoped * ORDER.late) return false;
   const o = orderAt(w, portId);
-  return !o || leftOf(o) < 0.5;
+  return !o || o.startT > since || leftOf(o) < 0.5;
 }
 
 /** how many of the last days the shelf of a good has been bare at this harbour, counted back from today */
@@ -180,7 +207,8 @@ export function dailyOrders(w: World) {
     emit(w, { type: 'ev.orderLapsed', tag: 'port', weight: 1, portId: o.portId, pos: PORT[o.portId].dock, data: { good: o.good, qty: o.qty, left: Math.round(leftOf(o)) } });
     close(w, o);
   }
-  if (w.orders.length >= ORDER.atOnce) return;
+  // (`atOnce` counts the orders for bare shelves: one for a feast's table stands beside them)
+  if (w.orders.filter((o) => !o.why).length >= ORDER.atOnce) return;
   const asking: { port: PortState; good: GoodId; qty: number; bounty: number }[] = [];
   for (const p of openPorts(w)) {
     const port = w.ports[p.id];
@@ -193,8 +221,5 @@ export function dailyOrders(w: World) {
   // (a town short of bread or fish is heard before one short of anything else)
   const hungry = asking.filter((x) => GOOD[x.good].cls === 'staple');
   const a = pick(w, hungry.length ? hungry : asking);
-  a.port.treasury -= a.bounty;
-  const o: PortOrder = { id: w.nextId++, portId: a.port.id, good: a.good, qty: a.qty, filled: 0, bounty: a.bounty, purse: a.bounty, startT: w.t, endT: w.t + ORDER.days * 24 };
-  w.orders.push(o);
-  emit(w, { type: 'ev.order', tag: 'port', weight: 2, portId: o.portId, pos: PORT[o.portId].dock, data: { good: o.good, qty: o.qty, gold: o.bounty, days: ORDER.days } });
+  cry(w, a.port, { good: a.good, qty: a.qty, bounty: a.bounty, endT: w.t + ORDER.days * 24 });
 }

@@ -444,7 +444,7 @@ export function merchantPlan(w: World, s: Ship) {
     if (b.qty > 0) fx(w, { kind: 'trade', pos: PORT[here.id].dock, portId: here.id, shipId: s.id });
   }
   m.trip = { from: here.id, to: dest, startT: w.t, expected, spent, goods, incident: false };
-  if (hoped > 0) m.trip.hoped = hoped;
+  if (hoped > 0) { m.trip.hoped = hoped; m.trip.hopedAt = w.t; }
   s.decision = {
     t: w.t,
     key: best.key === 'opt.trade' ? 'goal.trade' : 'goal.ballast',
@@ -468,7 +468,7 @@ export function sailByOrder(w: World, s: Ship, dest: string, load: boolean) {
   const reasons: Reason[] = [{ key: 'why.keeperWord', params: { port: dest }, weight: 1 }];
   let trip = m.trip && cargoUnits(s) > 0 ? m.trip : undefined;
   // (a bounty reckoned on for the harbour the captain had chosen is not reckoned on for another)
-  if (trip) { if (trip.to !== dest) delete trip.hoped; trip.to = dest; }
+  if (trip) { if (trip.to !== dest) { delete trip.hoped; delete trip.hopedAt; } trip.to = dest; }
   else trip = m.trip = { from: here.id, to: dest, startT: w.t, expected: 0, spent: 0, goods: {}, incident: false };
   trip.bidden = true; // (the player named the harbour: the ship's book counts this voyage apart, shipbook.ts)
   let top: GoodId | undefined;
@@ -476,7 +476,7 @@ export function sailByOrder(w: World, s: Ship, dest: string, load: boolean) {
     const b = buildBundle(w, s, here, dest, true);
     trip.expected += b.revenue - b.cost;
     trip.spent += b.cost;
-    if (b.bounty > 0) trip.hoped = (trip.hoped ?? 0) + b.bounty;
+    if (b.bounty > 0) { trip.hoped = (trip.hoped ?? 0) + b.bounty; trip.hopedAt = w.t; }
     for (const g of GOOD_IDS) if (b.goods[g]) trip.goods[g] = (trip.goods[g] ?? 0) + b.goods[g]!;
     top = b.top;
     if (b.qty > 0) {
@@ -656,7 +656,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
     const profit = revenue + bounty - trip.spent;
     // (sailed for a bounty and came in to find the order filled by others, or its day past: orders.ts)
     const hoped = portId === trip.to ? trip.hoped ?? 0 : 0;
-    const late = tooLate(w, portId, hoped, bounty);
+    const late = tooLate(w, portId, hoped, bounty, trip.hopedAt ?? trip.startT);
     if (late) emit(w, { type: 'ev.orderLate', tag: 'trade', weight: 1, ships: [s.id], portId, pos: def.dock, factions: [s.factionId], data: { gold: Math.round(hoped - bounty) } });
     const daysTaken = Math.max(0.2, (w.t - trip.startT) / 24);
     s.stats.profit += profit;

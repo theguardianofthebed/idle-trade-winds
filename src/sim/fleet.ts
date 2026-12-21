@@ -335,12 +335,12 @@ export function orderSail(w: World, shipId: string, portId: string, load = true)
     // running from a pirate: first get clear. The order stands, and the ship turns for that harbour once it is safe
     const m = s.merchant!;
     // (a ship sent where it was going anyway is on its captain's voyage still: shipbook.ts counts the others apart)
-    if (m.trip) { if (m.trip.to !== portId) { m.trip.bidden = true; delete m.trip.hoped; } m.trip.to = portId; }
+    if (m.trip) { if (m.trip.to !== portId) { m.trip.bidden = true; delete m.trip.hoped; delete m.trip.hopedAt; } m.trip.to = portId; }
   } else {
     // already under way: put the helm over now; whatever is in the hold is sold there
     const m = s.merchant!;
     // (the player named another harbour than the captain had chosen: this voyage is not the strategy's doing)
-    if (m.trip) { if (m.trip.to !== portId) { m.trip.bidden = true; delete m.trip.hoped; } m.trip.to = portId; }
+    if (m.trip) { if (m.trip.to !== portId) { m.trip.bidden = true; delete m.trip.hoped; delete m.trip.hopedAt; } m.trip.to = portId; }
     else m.trip = { from: s.homePortId, to: portId, startT: w.t, expected: 0, spent: 0, goods: { ...s.cargo }, incident: false, bidden: true };
     s.state = 'sailing';
     s.destPortId = portId;

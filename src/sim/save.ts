@@ -168,6 +168,12 @@ function upgradeFrom16(w: World) {
   w.version = 17;
 }
 
+/** version 17 → 18: a town's own festival is cried some days ahead, with an order for its table (feast.ts). An old
+ *  world has no festival cried and no such order standing: the next one a town decides on is the first. */
+function upgradeFrom17(w: World) {
+  w.version = 18;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -186,6 +192,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 14) upgradeFrom14(w);
     if (w.version === 15) upgradeFrom15(w);
     if (w.version === 16) upgradeFrom16(w);
+    if (w.version === 17) upgradeFrom17(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     // (houses left at one another's throats by the rules before 2026-12-13 are counted as at feud: relations.ts)

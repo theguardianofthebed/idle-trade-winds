@@ -3,9 +3,10 @@
 // and a ship that sailed for it and came in after the others gets a filled market and nothing more.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GOOD, GOOD_IDS, openPorts } from '../src/sim/data';
 import { consRate } from '../src/sim/economy';
+import { FEAST } from '../src/sim/feast';
 import { orderSail, setDial, setStrategy } from '../src/sim/fleet';
 import { logbookOf } from '../src/sim/logbook';
 import { merchantArrive, sailByOrder, tradeOutlook } from '../src/sim/merchants';
@@ -27,7 +28,10 @@ import { grantShip } from '../scripts/grant';
 
 const KEPT = { ...ORDER };
 const WARY_KEPT = { ...WARY };
-afterEach(() => { Object.assign(ORDER, KEPT); Object.assign(WARY, WARY_KEPT); });
+const FEAST_KEPT = { ...FEAST };
+// (these are the orders for bare shelves: the ones for a festival's table have tests of their own — tests/feast.test.ts)
+beforeEach(() => { FEAST.share = 0; });
+afterEach(() => { Object.assign(ORDER, KEPT); Object.assign(WARY, WARY_KEPT); Object.assign(FEAST, FEAST_KEPT); });
 
 const read = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 const raw = /\{\w+\}|\[[가-힣]+\/[가-힣]+\]|(?:lb|why|own|ui|news|port|alm|ev)\.[a-z]+[.\w]*/i;
@@ -351,7 +355,7 @@ describe('a harbour’s order: captains and ships', () => {
     s.state = 'sailing';
     s.portId = null;
     s.destPortId = 'greywater';
-    s.merchant!.trip = { from: 'auremar', to: 'greywater', startT: w.t - 30, expected: 300, spent: 250, goods: { ore: 12 }, incident: false, ...(hoped ? { hoped } : {}) };
+    s.merchant!.trip = { from: 'auremar', to: 'greywater', startT: w.t - 30, expected: 300, spent: 250, goods: { ore: 12 }, incident: false, ...(hoped ? { hoped, hopedAt: w.t } : {}) };
     return s;
   }
   /** all the gold there is: aboard, in the houses' and the harbours' chests, and set aside for orders */
@@ -749,7 +753,7 @@ describe('a harbour’s order: a careful captain of the player’s', () => {
       expect(d['own.strat.steady.tip']).toMatch(lang === 'ko' ? /주문/ : /harbour’s order/);
       expect(d['news.wary.how']).toMatch(/\{bold\}.*\{steady\}/);
     }
-    expect(NEWS.at(-1)).toMatchObject({ n: NEWS_LATEST, id: 'wary' });
+    expect(NEWS.find((x) => x.id === 'wary')).toMatchObject({ n: 18 });
   });
 });
 

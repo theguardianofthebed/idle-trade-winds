@@ -12,6 +12,7 @@ import {
 import { tradeOutlook } from '../sim/merchants';
 import { FLAG, canFound, canJoin, flagHouse, hasFlag } from '../sim/flag';
 import { patronStep } from '../sim/patron';
+import { feastIn } from '../sim/feast';
 import { orderAt } from '../sim/orders';
 import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { foundingOpen } from './flag';
@@ -23,7 +24,7 @@ import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/typ
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
 import { ICON } from './icons';
 import { L, bindWorld, clock, ent, esc, eventHtml, factionName, fmt, getLang, ownFounded, setLang, t, tx, type Lang } from './i18n';
-import { dangerLevel, findEvent, inspectorHtml, portStatusChips } from './inspector';
+import { dangerLevel, feastWhen, findEvent, inspectorHtml, portStatusChips } from './inspector';
 import { Sound, type Sky } from './audio';
 import { parseSeed, type SlotMeta } from '../saves';
 import { syncPetitions } from './petitions';
@@ -1335,9 +1336,13 @@ export class App {
       // (an order tells more than the shortage it comes of — what is wanted, and that it pays — and comes before a feast)
       const order = orderAt(w, p.id);
       if (inc.some((i) => i.kind === 'unrest')) out[p.id] = { text: t('port.status.unrest'), tone: 'bad' };
-      else if (order) out[p.id] = { text: t('port.status.order', { good: L(GOOD[order.good].name) }), tone: 'info' };
+      else if (order && order.why !== 'feast') out[p.id] = { text: t('port.status.order', { good: L(GOOD[order.good].name) }), tone: 'info' };
       else if (short) out[p.id] = { text: t('port.status.shortage', { good: L(GOOD[short.good!].name) }), tone: 'bad' };
+      // (the order for a feast's table comes of no shortage: a town short of something says that first)
+      else if (order) out[p.id] = { text: t('port.status.feastOrder', { good: L(GOOD[order.good].name) }), tone: 'good' };
       else if (st.festivalUntil > w.t) out[p.id] = { text: t('port.status.festival'), tone: 'good' };
+      // (a festival cried and not yet begun, whose table asks for nothing — or has all it asked for)
+      else if (feastIn(w, st) !== null) out[p.id] = { text: feastWhen(feastIn(w, st)!), tone: 'good' };
       else if (blight) out[p.id] = { text: t('port.status.blight', { good: L(GOOD[blight.good!].name) }), tone: 'warn' };
     }
     const key = JSON.stringify(out);

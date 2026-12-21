@@ -1,6 +1,9 @@
 // Headless run for balancing:  npm run sim -- [days] [seed]
 import { GOOD, GOOD_IDS, MARKET_PORTS, WATERS } from '../src/sim/data';
+import { FEAST } from '../src/sim/feast';
 import { advance } from '../src/sim/sim';
+// (FEAST='{"ahead":0}' = festivals unannounced and no orders for their tables, as before 2026-12-22)
+if (process.env.FEAST) Object.assign(FEAST, JSON.parse(process.env.FEAST));
 import { createWorld, netWorth } from '../src/sim/world';
 
 const days = Number(process.argv[2] ?? 60);

@@ -11,6 +11,7 @@ import { gazetteFleetHtml } from './daybook';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, clock, dayLabel, ent, esc, eventHtml, factionName, fmt, goodChip, t, tx } from './i18n';
 import { dangerLevel, findEvent, orderEnds, portStatusChips, rankLabel, standLevel } from './inspector';
+import { feastCried } from '../sim/feast';
 import { leftOf } from '../sim/orders';
 import { liveDecision, shownFactions } from './fleet';
 import { ownKicker } from './flag';
@@ -188,6 +189,8 @@ export function seaBrief(w: World): string {
   if (troubles.length) add(ICON.port ?? '', t('brief.troubles', { list: troubles.slice(0, 4).join(', ') }) + (troubles.length > 4 ? ' …' : ''), 'warn');
   const feasts = ports.filter((p) => p.festivalUntil > w.t);
   if (feasts.length) add(ICON.port ?? '', t('brief.festival', { list: feasts.map((p) => ent('port', p.id)).join(', ') }), 'good');
+  const soon = ports.filter((p) => feastCried(p));
+  if (soon.length) add(ICON.lantern ?? '', t('brief.feastSoon', { list: soon.map((p) => ent('port', p.id)).join(', ') }), 'good');
 
   // --- danger at sea
   const pirates = alive.filter((s) => s.kind === 'pirate').length;
@@ -271,7 +274,7 @@ function tradeTab(w: World): string {
   out += `<section class="card"><h3>${t('alm.orders')} <em>${orders.length}</em></h3>` + (orders.length
     ? `<table class="tbl"><thead><tr><th>${t('alm.orders.port')}</th><th>${t('alm.orders.good')}</th><th class="num">${t('alm.orders.left')}</th><th class="num">${t('alm.orders.gold')}</th><th>${t('alm.orders.ends')}</th><th>${t('alm.orders.bound')}</th></tr></thead><tbody>${orders.map((o) => {
       const bound = w.ships.filter((s) => s.alive && s.kind === 'merchant' && s.state !== 'docked' && s.destPortId === o.portId && (s.cargo[o.good] ?? 0) >= 1);
-      return `<tr data-sel="port:${o.portId}"><td>${ent('port', o.portId)}</td><td>${goodChip(o.good)}</td><td class="num">${fmt(Math.round(leftOf(o)))} / ${fmt(o.qty)}</td><td class="num pos">${fmt(Math.round(o.purse))}</td><td>${orderEnds(w, o)}</td><td>${bound.length ? bound.map((s) => ent('ship', s.id)).join(' ') : '<span class="muted">—</span>'}</td></tr>`;
+      return `<tr data-sel="port:${o.portId}"><td>${ent('port', o.portId)}</td><td>${goodChip(o.good)}${o.why === 'feast' ? ` <span class="feast-mark" title="${esc(t('alm.orders.feast'))}">${ICON.lantern}${esc(t('alm.orders.feast'))}</span>` : ''}</td><td class="num">${fmt(Math.round(leftOf(o)))} / ${fmt(o.qty)}</td><td class="num pos">${fmt(Math.round(o.purse))}</td><td>${orderEnds(w, o)}</td><td>${bound.length ? bound.map((s) => ent('ship', s.id)).join(' ') : '<span class="muted">—</span>'}</td></tr>`;
     }).join('')}</tbody></table><p class="hint">${t('alm.orders.hint')}</p>`
     : `<p class="muted">${t('alm.orders.none')}</p>`) + `</section>`;
 

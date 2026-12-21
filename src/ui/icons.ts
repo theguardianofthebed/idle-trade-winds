@@ -45,7 +45,7 @@ export const ICON: Record<string, string> = {
 export function iconFor(type: string, tag: string): string {
   if (type.startsWith('ev.sunk') || type === 'ev.captured') return ICON.skull;
   if (type.startsWith('ev.storm')) return ICON.storm;
-  if (type === 'ev.festival' || type === 'ev.deed.festival') return ICON.lantern;
+  if (type === 'ev.festival' || type === 'ev.deed.festival' || type === 'ev.feastSoon' || type === 'ev.orderFeast') return ICON.lantern;
   if (type.startsWith('ev.warden') || type === 'ev.newCutter') return ICON.shield;
   if (type.startsWith('ev.trade') || type === 'ev.endow' || type === 'ev.find.flotsam') return ICON.coin;
   if (type.startsWith('ev.find.') || type.startsWith('ev.luck.')) return ICON.spark;

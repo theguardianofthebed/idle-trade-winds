@@ -1008,3 +1008,7 @@ body.ltw-picking .ltw-canvas { cursor: crosshair !important; }
 .flag-card .deeds { margin: 7px 0 0; }
 .flag-card .note { margin: 5px 0 0; }
 .flag-now { font-size: 12px; color: var(--gold-hi); }
+
+/* an order cried for the table of a festival to come (almanac: the orders that stand) */
+.feast-mark { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; font-size: 11px; color: #ffe2a6; white-space: nowrap; }
+.feast-mark svg { width: 13px; height: 13px; }

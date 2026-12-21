@@ -28,6 +28,7 @@ import { logbookOf } from '../src/sim/logbook';
 import { shipTallyBetween, toPurse } from '../src/sim/shipbook';
 import { advance } from '../src/sim/sim';
 import { REGULAR } from '../src/sim/regular';
+import { FEAST } from '../src/sim/feast';
 import { ORDER } from '../src/sim/orders';
 import { createWorld } from '../src/sim/world';
 import type { OwnPreset, Ship, World } from '../src/sim/types';
@@ -51,6 +52,12 @@ if (process.env.ORDER) {
   const tried = JSON.parse(process.env.ORDER) as Record<string, number>;
   for (const k of Object.keys(tried)) if (!(k in ORDER)) throw new Error(`ORDER has no figure '${k}' (it has: ${Object.keys(ORDER).join(', ')})`);
   Object.assign(ORDER, tried);
+}
+// (festivals cried ahead and the orders for their tables — feast.ts: FEAST='{"share":0}' = no such orders, FEAST='{"ahead":0}' = as before 2026-12-22)
+if (process.env.FEAST) {
+  const tried = JSON.parse(process.env.FEAST) as Record<string, number>;
+  for (const k of Object.keys(tried)) if (!(k in FEAST)) throw new Error(`FEAST has no figure '${k}' (it has: ${Object.keys(FEAST).join(', ')})`);
+  Object.assign(FEAST, tried);
 }
 // (a careful captain and a harbour's bounty: WARY='{"chase":1}' is the sea in which he loads for it as everyone does)
 if (process.env.WARY) {
