@@ -95,6 +95,14 @@ function variant(key: string, p: Record<string, string | number>, factions?: str
     p.pct = Math.abs(pct);
     return pct <= -NEAR_PAR ? key : pct >= NEAR_PAR ? 'why.cheapHere.dear' : 'why.cheapHere.par';
   }
+  // …word heard this very day is not "0 days old", nor yesterday's "1 days old"
+  if (key === 'why.dearThere' && (p.age === 0 || p.age === 1)) return p.age ? 'why.dearThere.one' : 'why.dearThere.today';
+  // …one hand, one road
+  if ((key === 'ev.desertion' || key === 'why.shunned') && p.n === 1) return key + '.one';
+  // …a ship that came in with less than she set out with (pirates had some of it, or all) did not lose by a fallen price
+  if (key === 'ev.tradeLoss' && typeof p.load === 'number' && typeof p.qty === 'number' && p.qty < p.load - 0.5) return 'ev.tradeLoss.short';
+  // …and a hold of several goods is not so many crates of the chief one
+  if (key === 'ev.trade' && typeof p.kinds === 'number' && p.kinds > 1) return typeof p.profit === 'number' && p.profit < 0 ? 'ev.tradeFlat.mixed' : 'ev.trade.mixed';
   // a small loss reads better as its own sentence than as "a profit of -25"
   if (key === 'ev.trade' && typeof p.profit === 'number' && p.profit < 0) return 'ev.tradeFlat';
   // …a standing that has faded to nothing has no step left to name
@@ -221,13 +229,23 @@ export function eventHtml(ev: ChronicleEvent): string {
   return lang === 'ko' ? josa(s) : cap(s);
 }
 
+/**
+ * The day an hour of the world falls on, counted the way `clock` reads its hour: in whole minutes. The world's clock
+ * is a sum of tenths of an hour, and midnight can stand at 2519.9999999 — which `clock` rightly prints as 00:00, and
+ * which a plain floor would file under the day before (the chronicle listed a "00:00" at the head of yesterday).
+ * The simulation's own books (stats, the daybook) turn their page by a plain floor, one step later on such a
+ * midnight: that is their affair, and no rule here reads this.
+ */
+export const dayOf = (t: number): number => Math.floor(Math.round(t * 60) / 1440);
 export function dayLabel(t: number): string {
-  return t0('ui.day', { n: Math.floor(t / 24) + 1 });
+  return t0('ui.day', { n: dayOf(t) + 1 });
 }
 const t0 = t;
 export function clock(t: number): string {
-  // whole minutes first: the world's clock is a sum of tenths of an hour, and 7.999999 hours is eight o'clock, not 07:59
-  const min = Math.floor(t * 60 + 1e-6);
+  // whole minutes first: the world's clock is a sum of tenths of an hour, and 7.999999 hours is eight o'clock, not 07:59.
+  // (The NEAREST minute: the sum drifts as the world ages — by day 851 midnight stands at 20423.99999998, further
+  //  from the hour than the hair that was allowed for here at first, and half the midnights of a long sea read 23:59.)
+  const min = Math.round(t * 60);
   const hh = Math.floor(min / 60) % 24;
   const mm = min % 60;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;

@@ -723,7 +723,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
       emit(w, {
         type: bad ? 'ev.tradeLoss' : big ? 'ev.tradeBig' : 'ev.trade',
         tag: 'trade', weight: big || bad ? 2 : 1, ships: [s.id], portId, pos: def.dock, factions: [s.factionId],
-        data: { from: trip.from, good: topGood ?? '', qty: units, load: GOOD_IDS.reduce((a, g) => a + (trip.goods[g] ?? 0), 0), profit: Math.round(profit), expected: Math.round(trip.expected), days: Math.round(daysTaken * 10) / 10 },
+        data: { from: trip.from, good: topGood ?? '', qty: units, kinds: GOOD_IDS.reduce((a, g) => a + ((trip.goods[g] ?? 0) > 0 ? 1 : 0), 0), load: GOOD_IDS.reduce((a, g) => a + (trip.goods[g] ?? 0), 0), profit: Math.round(profit), expected: Math.round(trip.expected), days: Math.round(daysTaken * 10) / 10 },
       });
       if (revenue > 0) fx(w, { kind: 'coins', pos: def.dock, portId, shipId: s.id, power: clamp(profit / 400, 0.2, 1.5) });
       if (trip.expected > 90 && profit < trip.expected * 0.25 && portId === trip.to && !trip.incident && !late) {

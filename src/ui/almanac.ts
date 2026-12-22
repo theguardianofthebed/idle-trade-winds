@@ -9,7 +9,7 @@ import type { ChronicleEvent, DaySummary, Ship, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { gazetteFleetHtml } from './daybook';
 import { ICON, goodIcon, iconFor } from './icons';
-import { L, clock, dayLabel, ent, esc, eventHtml, factionName, fmt, goodChip, t, tx } from './i18n';
+import { L, clock, dayLabel, dayOf, ent, esc, eventHtml, factionName, fmt, goodChip, t, tx } from './i18n';
 import { dangerLevel, findEvent, orderEnds, portStatusChips, rankLabel, standLevel } from './inspector';
 import { feastCried } from '../sim/feast';
 import { leftOf } from '../sim/orders';
@@ -274,7 +274,7 @@ function tradeTab(w: World): string {
   out += `<section class="card"><h3>${t('alm.orders')} <em>${orders.length}</em></h3>` + (orders.length
     ? `<table class="tbl"><thead><tr><th>${t('alm.orders.port')}</th><th>${t('alm.orders.good')}</th><th class="num">${t('alm.orders.left')}</th><th class="num">${t('alm.orders.gold')}</th><th>${t('alm.orders.ends')}</th><th>${t('alm.orders.bound')}</th></tr></thead><tbody>${orders.map((o) => {
       const bound = w.ships.filter((s) => s.alive && s.kind === 'merchant' && s.state !== 'docked' && s.destPortId === o.portId && (s.cargo[o.good] ?? 0) >= 1);
-      return `<tr data-sel="port:${o.portId}"><td>${ent('port', o.portId)}</td><td>${goodChip(o.good)}${o.why === 'feast' ? ` <span class="feast-mark" title="${esc(t('alm.orders.feast'))}">${ICON.lantern}${esc(t('alm.orders.feast'))}</span>` : ''}</td><td class="num">${fmt(Math.round(leftOf(o)))} / ${fmt(o.qty)}</td><td class="num pos">${fmt(Math.round(o.purse))}</td><td>${orderEnds(w, o)}</td><td>${bound.length ? bound.map((s) => ent('ship', s.id)).join(' ') : '<span class="muted">—</span>'}</td></tr>`;
+      return `<tr data-sel="port:${o.portId}"><td>${ent('port', o.portId)}</td><td>${goodChip(o.good)}${o.why === 'feast' ? ` <span class="feast-mark" title="${esc(t('alm.orders.feast'))}">${ICON.lantern}${esc(t('alm.orders.feast'))}</span>` : ''}</td><td class="num">${fmt(Math.round(leftOf(o)))} / ${fmt(o.qty)}</td><td class="num pos">${fmt(Math.round(o.purse))}</td><td>${orderEnds(w, o)}</td><td>${bound.length ? bound.map((s) => ent('ship', s.id)).join(', ') : '<span class="muted">—</span>'}</td></tr>`;
     }).join('')}</tbody></table><p class="hint">${t('alm.orders.hint')}</p>`
     : `<p class="muted">${t('alm.orders.none')}</p>`) + `</section>`;
 
@@ -326,7 +326,7 @@ function watersTab(w: World): string {
   }).join('')}</ul></section>`;
   const cells = w.cells.filter((c) => c.intensity > 0.15);
   const dirs = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
-  const windDir = dirs[((Math.round(w.wind.dir / (Math.PI / 4)) % 8) + 8) % 8];
+  const windDir = t('dir.' + dirs[((Math.round(w.wind.dir / (Math.PI / 4)) % 8) + 8) % 8]);
   out += `<section class="card"><h3>${t('alm.weatherNow')}</h3><p class="note">${ICON.wind} ${t('alm.wind')}: ${windDir} · ${(w.wind.speed * 10).toFixed(0)}</p>` + (cells.length ? `<ul class="wxlist">${cells.map((c) => `<li class="wx-${c.kind}">${c.kind === 'storm' ? ICON.storm : c.kind === 'fog' ? ICON.fog : ICON.rain}<b>${c.name ? esc(L(c.name)) : t('alm.weather.' + c.kind)}</b><span>${tx('alm.weather.near', { water: waterAt(c.pos.x, c.pos.y) })}</span>${meter(c.intensity, c.kind === 'storm' ? 'bad' : 'info')}</li>`).join('')}</ul>` : `<p class="muted">${t('alm.weather.none')}</p>`) + `</section>`;
   return `<div class="two wide-left">${out}</div>`;
 }
@@ -408,13 +408,13 @@ function chronicleTab(w: World, f: ChronFilter): string {
   for (let i = w.chronicle.length - 1; i >= 0 && n < 260; i--) {
     const e = w.chronicle[i];
     if (!passes(e, f)) continue;
-    const d = Math.floor(e.t / 24);
+    const d = dayOf(e.t);
     if (!byDay.has(d)) byDay.set(d, []);
     byDay.get(d)!.push(e);
     n++;
   }
   if (!n) return out + `<p class="muted pad">${t('ui.noEvents')}</p>`;
-  const today = Math.floor(w.t / 24);
+  const today = dayOf(w.t);
   out += `<div class="timeline">`;
   for (const [d, evs] of byDay) {
     const sum = d === today ? w.stats.today : w.stats.days.find((x) => x.day === d);

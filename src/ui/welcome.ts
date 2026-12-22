@@ -18,7 +18,7 @@ import { ICON } from './icons';
 import { BOOK_WEEK, awayEvents, awayNextHtml, markNow, nextHullHtml, tallyBody, type AwayMark } from './daybook';
 import { shipLine } from './fleet';
 import { dayLabel, ent, esc, eventHtml, fmt, t } from './i18n';
-import { NEWS, NEWS_LATEST, NEWS_ON_CARD, newsJumpHtml, newsListHtml, unseenNews, type NewsItem } from './news';
+import { NEWS, NEWS_IN_MENU, NEWS_LATEST, NEWS_ON_CARD, newsJumpHtml, newsListHtml, unseenNews, type NewsItem } from './news';
 
 /** how things stood when the world was taken up again: written on the card once, whatever the sea does afterwards */
 export interface Stood {
@@ -159,6 +159,9 @@ export function welcomeHtml(w: World, o: WelcomeOpts = {}): string {
 /** from the menu: everything that is new since the last numbered release, newest first */
 export function newsCardHtml(): string {
   let out = `<header><span class="gz-ico">${ICON.book}</span><div><h3>${t('news.title')}</h3><small>${esc(t('news.sub'))}</small></div>${closeBtn()}</header>`;
-  out += newsListHtml([...NEWS].reverse(), 0, false);
+  // (the newest in full; the rest folded away — the whole list had grown into four screens of text)
+  const all = [...NEWS].reverse();
+  out += newsListHtml(all.slice(0, NEWS_IN_MENU), 0, false);
+  if (all.length > NEWS_IN_MENU) out += `<details class="nw-older"><summary>${esc(t('news.older', { n: all.length - NEWS_IN_MENU }))}</summary>${newsListHtml(all.slice(NEWS_IN_MENU), 0, false)}</details>`;
   return out;
 }

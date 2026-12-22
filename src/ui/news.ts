@@ -47,6 +47,7 @@ export const NEWS: NewsItem[] = [
   { n: 19, day: '2026-12-22', id: 'feast', say: { almanac: 'ui.almanac', trade: 'alm.trade', orders: 'alm.orders' } },
   { n: 20, day: '2026-12-22', id: 'garland' },
   { n: 21, day: '2026-12-22', id: 'shapes', say: { hauler: 'own.design.hauler', runner: 'own.design.runner', stout: 'own.design.stout' } },
+  { n: 22, day: '2026-12-23', id: 'polish', say: { log: 'lb.title', wait: 'own.mode.manual' } },
 ];
 
 /** the highest number there is: what a player who has seen everything has seen */
@@ -54,6 +55,9 @@ export const NEWS_LATEST = NEWS.length ? NEWS[NEWS.length - 1].n : 0;
 
 /** how many of the newest entries the card that meets a returning player lists (the rest is in the menu) */
 export const NEWS_ON_CARD = 4;
+
+/** how many of the newest entries the menu's list shows in full (the older ones are folded under one line) */
+export const NEWS_IN_MENU = 6;
 
 /** the entries a player who has seen up to number `seen` has not seen yet, newest first */
 export function unseenNews(seen: number | null | undefined): NewsItem[] {

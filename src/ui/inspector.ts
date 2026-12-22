@@ -138,7 +138,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   let out = `<header class="insp-head" style="--fc:${f.color}">
     <div class="insp-portrait">${s.own && s.alive ? `<button class="portrait-btn" data-own="faces" data-ship="${s.id}" title="${esc(t('own.face'))}">${portraitSvg(s.captain, look, s.kind, 92)}</button>` : portraitSvg(s.captain, s.factionId, s.kind, 92)}</div>
     <div class="insp-id">
-      <div class="kicker">${s.own && s.alive && !ownFounded(w) ? ent('faction', OWN_FACTION, t('own.kicker.ship')) : `${t('kind.' + s.kind)} · ${ent('faction', s.factionId)}`}${s.own && s.alive ? flagKicker(w) : ''}</div>
+      <div class="kicker">${s.own && s.alive ? (ownFounded(w) ? `${t('own.kicker.ship')} · ${ent('faction', s.factionId)}` : ent('faction', OWN_FACTION, t('own.kicker.ship'))) : `${t('kind.' + s.kind)} · ${ent('faction', s.factionId)}`}${s.own && s.alive ? flagKicker(w) : ''}</div>
       <h2>${esc(L(s.name))}</h2>
       <div class="sub">${esc(L(s.captain.title))} <b>${esc(L(s.captain.name))}</b> · ${t('insp.age', { n: s.captain.age })}</div>
       <div class="where">${shipWhere(w, s)}</div>
@@ -170,7 +170,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
 
   // --- status
   let status = `<div class="stats">
-    <div class="stat"><span>${t('insp.gold')}</span><b class="${s.gold < 0 ? 'neg' : ''}">${fmt(s.gold)}</b></div>
+    <div class="stat"><span>${t('insp.gold')}</span><b class="${s.gold < 0 ? 'neg' : ''}">${s.gold <= -0.5 ? '−' : ''}${fmt(Math.abs(Math.round(s.gold)))}</b></div>
     <div class="stat"><span>${t('insp.crew')}</span><b>${s.crew}<small>/${s.maxCrew}</small></b></div>
     ${s.own ? '' : `<div class="stat"><span>${t('insp.speed')}</span><b>${s.speed.toFixed(1)}<small>/${s.baseSpeed.toFixed(1)}</small></b></div>`}
     <div class="stat"><span>${t('insp.arms')}</span><b>${(s.arms * 10).toFixed(0)}</b></div>
@@ -300,23 +300,48 @@ function growthHtml(w: World, port: PortState): string {
   const thin = thinnestStaple(w, port);
   const room = larderRoom(thin.days);
   const state = room >= 1 ? 'full' : room > 0 ? 'thin' : 'bare';
-  out += `<p class="growth-line"><span>${t('port.growth.larder')}</span> <b class="larder-${state}">${t('port.growth.larder.' + state, { good: goodChip(thin.good), n: thin.days >= 30 ? '30+' : thin.days >= 10 ? String(Math.round(thin.days)) : thin.days.toFixed(1) })}</b></p>`;
+  out += `<p class="growth-line"><span>${t('port.growth.larder')}</span> <b class="larder-${state}">${t('port.growth.larder.' + state, { good: goodChip(thin.good), n: thin.days >= 30 ? '30+' : daysOf(thin.days) })}</b></p>`;
   const land = port.land > 1.12 ? 'rich' : port.land < 0.9 ? 'lean' : 'fair';
   out += `<p class="growth-line"><span>${t('port.growth.land')}</span> <b class="land-${land}">${t('port.growth.land.' + land)}</b></p>`;
   return out;
 }
 
+/**
+ * What kind of place a harbour is today, in the words its own panel uses: its rank as it stands (a town that has
+ * grown into a city is a city), an empty shore, or — for the hidden haven — what it is. The tip over a harbour on
+ * the map used to say what the place was when the world began ("great port" over a town its panel called a city).
+ */
+export function portKind(w: World, portId: string): string {
+  const port = w.ports[portId];
+  const def = PORT[portId];
+  if (!port || !def) return '';
+  return port.vacant ? t('port.vacant.kicker') : def.hidden ? t('portkind.' + def.kind) : rankLabel(port.rank, def.kind);
+}
+
+/**
+ * How many days a harbour's stock of a good lasts at what it eats NOW. (`port.cover` is the same count as it stood
+ * at the last dawn: the panel used to print the larder from the one and the market from the other, and a town was
+ * said to have 1.6, 2.5 and "3" days of grain within one scroll.)
+ */
+export function coverNow(w: World, port: PortState, g: GoodId): number {
+  const cons = consRate(w, port, g);
+  return cons > 0.01 ? port.stock[g] / cons : 30;
+}
+/** a count of days as the panel writes it: tenths while there are fewer than ten, whole days from there */
+export const daysOf = (days: number) => (days >= 10 ? String(Math.round(days)) : days.toFixed(1));
+
 /** how long an order still stands, in words */
 export const orderEnds = (w: World, o: PortOrder): string => {
-  // (whole days while there are two or more of them, then hours; the last hour and a half is "very soon")
+  // (the nearest whole day while there are two or more of them, then hours; the last hour and a half is "very soon".
+  //  The nearest, not the days gone by in full: a festival cried "in 5 days" read "4 days" six minutes later.)
   const h = Math.max(0, o.endT - w.t);
-  return h >= 48 ? t('port.order.days', { n: Math.floor(h / 24) }) : h >= 1.5 ? t('port.order.hours', { n: Math.round(h) }) : t('port.order.soon');
+  return h >= 48 ? t('port.order.days', { n: Math.round(h / 24) }) : h >= 1.5 ? t('port.order.hours', { n: Math.round(h) }) : t('port.order.soon');
 };
 
-/** how long until a festival `hours` away, counted the way an order's deadline is (`orderEnds`: whole days while
- *  two or more are left, then hours) — the two stand on one card, and the order ends when the festival begins */
+/** how long until a festival `hours` away, counted the way an order's deadline is (`orderEnds`: the nearest whole
+ *  day while two or more are left, then hours) — the two stand on one card, and the order ends when the festival begins */
 export const feastWhen = (hours: number) =>
-  hours >= 48 ? t('port.status.feastSoon', { n: Math.floor(hours / 24) }) : hours >= 1.5 ? t('port.status.feastHours', { n: Math.round(hours) }) : t('port.status.feastVerySoon');
+  hours >= 48 ? t('port.status.feastSoon', { n: Math.round(hours / 24) }) : hours >= 1.5 ? t('port.status.feastHours', { n: Math.round(hours) }) : t('port.status.feastVerySoon');
 
 /** the order a harbour has cried, laid open: what for, how much, how much of it is still to be had, until when ('' if none stands) */
 export function portOrderHtml(w: World, portId: string): string {
@@ -338,7 +363,7 @@ function portInspector(w: World, id: string, ui: FleetUi): string {
   let out = `<header class="insp-head" style="--fc:${col}">
     <div class="insp-portrait">${portEmblem(def.kind, col, 84)}</div>
     <div class="insp-id">
-      <div class="kicker">${port.vacant ? t('port.vacant.kicker') : def.hidden ? t('portkind.' + def.kind) : rankLabel(port.rank, def.kind)}${def.homeFaction ? ' · ' + ent('faction', def.homeFaction) : ''}</div>
+      <div class="kicker">${portKind(w, id)}${def.homeFaction ? ' · ' + ent('faction', def.homeFaction) : ''}</div>
       <h2>${esc(L(def.name))}</h2>
       <div class="sub"><i>${esc(L(def.epithet))}</i></div>
     </div>
@@ -402,7 +427,7 @@ function portInspector(w: World, id: string, ui: FleetUi): string {
   for (const g of needs.scarce.slice(0, 2)) {
     const prod = prodRate(w, port, g);
     const cons = consRate(w, port, g);
-    why.push(prod > 0.5 ? tx('port.why.scarceProd', { good: g, prod: prod.toFixed(1) }) : tx('port.why.scarceNoProd', { good: g, cons: cons.toFixed(1), cover: port.cover[g].toFixed(1) }));
+    why.push(prod > 0.5 ? tx('port.why.scarceProd', { good: g, prod: prod.toFixed(1) }) : tx('port.why.scarceNoProd', { good: g, cons: cons.toFixed(1), cover: daysOf(coverNow(w, port, g)) }));
   }
   for (const g of needs.plenty.slice(0, 2)) why.push(tx('port.why.plenty', { good: g, prod: prodRate(w, port, g).toFixed(1), cons: consRate(w, port, g).toFixed(1) }));
   if (!why.length) why.push(t('port.why.balanced'));
@@ -414,7 +439,7 @@ function portInspector(w: World, id: string, ui: FleetUi): string {
     const prod = makes(port, g.id) > 0 ? prodRate(w, port, g.id) : 0;
     const cons = CONS_BASE[id][g.id] > 0 ? consRate(w, port, g.id) : 0;
     if (prod === 0 && cons < 0.05) continue;
-    rows += `<tr class="tone-${priceTone(r)}"><td class="g">${goodIcon(g.id)}<span>${esc(L(g.name))}</span></td><td class="p"><b>${fmt(port.price[g.id])}</b><small>${r >= 1 ? '+' : ''}${Math.round((r - 1) * 100)}%</small></td><td class="sp">${spark(port.history.price[g.id].slice(-30), 56, 18, 'currentColor', false)}</td><td class="st">${fmt(Math.round(port.stock[g.id]))}<small>${port.cover[g.id] >= 29 ? '∞' : port.cover[g.id].toFixed(0) + t('ui.daysShort')}</small></td><td class="fl">${prod ? `<span class="pos">+${prod.toFixed(1)}</span>` : ''}${cons ? `<span class="neg">−${cons.toFixed(1)}</span>` : ''}</td></tr>`;
+    rows += `<tr class="tone-${priceTone(r)}"><td class="g">${goodIcon(g.id)}<span>${esc(L(g.name))}</span></td><td class="p"><b>${fmt(port.price[g.id])}</b><small>${r >= 1 ? '+' : ''}${Math.round((r - 1) * 100)}%</small></td><td class="sp">${spark(port.history.price[g.id].slice(-30), 56, 18, 'currentColor', false)}</td><td class="st">${fmt(Math.round(port.stock[g.id]))}<small>${coverNow(w, port, g.id) >= 29 ? '∞' : daysOf(coverNow(w, port, g.id)) + t('ui.daysShort')}</small></td><td class="fl">${prod ? `<span class="pos">+${prod.toFixed(1)}</span>` : ''}${cons ? `<span class="neg">−${cons.toFixed(1)}</span>` : ''}</td></tr>`;
   }
   out += blk(t('port.market'), `<table class="market"><thead><tr><th>${t('port.good')}</th><th>${t('port.price')}</th><th></th><th>${t('port.stock')}</th><th>${t('port.flow')}</th></tr></thead><tbody>${rows}</tbody></table><h5>${t('port.why')}</h5><ul class="reasons plain">${why.map((x) => `<li><span>${x}</span></li>`).join('')}</ul>`);
 

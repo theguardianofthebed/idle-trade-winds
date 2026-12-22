@@ -567,7 +567,8 @@ describe('a festival to come: kept and told', () => {
     }
     // the festival and the order that ends when it begins are counted alike, an hour on, a day on and at the last
     setLang('ko');
-    for (const [on, both] of [[1, `${FEAST.ahead - 1}일`], [25, `${FEAST.ahead - 2}일`], [FEAST.ahead * 24 - 30, '30시간']] as const) {
+    // (the nearest whole day: an hour after "in 5 days" it is still 5 days, a day after it is 4 — it used to say 4 and 3)
+    for (const [on, both] of [[1, `${FEAST.ahead}일`], [25, `${FEAST.ahead - 1}일`], [FEAST.ahead * 24 - 30, '30시간']] as const) {
       const v = JSON.parse(JSON.stringify(w)) as World;
       v.t += on;
       bindWorld(v);
@@ -587,7 +588,9 @@ describe('a festival to come: kept and told', () => {
   it('says how long until the festival the way an order’s deadline is said', () => {
     setLang('ko');
     expect(feastWhen(120)).toBe('축제까지 5일');
-    expect(feastWhen(119)).toBe('축제까지 4일');
+    expect(feastWhen(119)).toBe('축제까지 5일');
+    expect(feastWhen(107)).toBe('축제까지 4일');
+    expect(feastWhen(92)).toBe('축제까지 4일');
     expect(feastWhen(48)).toBe('축제까지 2일');
     expect(feastWhen(47)).toBe('축제까지 47시간');
     expect(feastWhen(2)).toBe('축제까지 2시간');

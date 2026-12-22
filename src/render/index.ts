@@ -6,7 +6,7 @@
 import { ResGovernor } from './governor';
 import * as THREE from 'three';
 import { FACTION, PORT, PORTS, WATER, waterAt } from '../sim/data';
-import { awaitsWord } from '../sim/fleet';
+import { OWN_MAX, awaitsWord } from '../sim/fleet';
 import type { Selection, Ship, Vec2, World } from '../sim/types';
 import { CameraRig } from './camera';
 import { U, createEnv, updateEnv, type Env } from './env';
@@ -52,6 +52,8 @@ export interface WorldRenderer {
   focusOn(target: Vec2 | Selection, opts?: { distance?: number; instant?: boolean }): void;
   follow(shipId: string | null): void;
   setOverlays(o: Partial<Overlays>): void;
+  /** so many pixels on the right of the window are under a panel: the pennants of ships out of view keep clear of it */
+  setEdgeRoom(right: number): void;
   setLang(lang: Lang): void;
   setPortBadges(b: Record<string, { text: string; tone?: 'good' | 'warn' | 'bad' | 'info' }>): void;
   screenOf(pos: Vec2, height?: number): { x: number; y: number; visible: boolean };
@@ -228,7 +230,9 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   });
   let stage = new Stage(renderer, rig.camera, quality);
   let labels = new Labels(container, lang, stage.info);
-  const pings = new Pings(container);
+  // (a pennant for every ship the player may have: there were three, from the days of three ships, and the fourth
+  //  and fifth sailed with a ring on the water but no name over them and no arrow at the edge of the screen)
+  const pings = new Pings(container, OWN_MAX);
   pings.onClick = (id, offscreen) => {
     const sel: Selection = { kind: 'ship', id };
     if (offscreen) focusOn(sel);
@@ -576,6 +580,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       stage.winds.setVisible(overlays.lanes);
       stage.weather.group.visible = overlays.weather;
     },
+    setEdgeRoom(right) { pings.room = Math.max(0, right); pings.pad.r = 26 + pings.room; },
     setLang(l) { lang = l; labels.setLang(l); },
     setPortBadges(b) { badges = b; labels.setBadges(b); },
     screenOf(pos, height = 0) {

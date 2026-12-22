@@ -104,6 +104,8 @@ small { font-size: 0.82em; color: var(--muted); }
 .tgl.on { color: #1c1407; background: linear-gradient(180deg, #f0cf8c, #c99b4c); border-color: transparent; box-shadow: 0 0 16px rgba(232, 194, 122, 0.3); }
 
 /* --- banner / toasts / tooltip -------------------------------------------- */
+/* (app.ts moves it aside — `left` and `max-width` — while the dawn ledger, a card or the side panel takes the middle
+   of the window: the great events used to be cut off behind them. It is never drawn OVER them: it is a button.) */
 .banner { position: absolute; top: 84px; left: 50%; transform: translate(-50%, -16px); opacity: 0; pointer-events: none !important; transition: opacity 0.6s, transform 0.6s var(--ease); max-width: min(620px, 46vw); }
 .banner.open { opacity: 1; transform: translate(-50%, 0); pointer-events: auto !important; }
 .banner-card { display: flex; align-items: center; gap: 12px; padding: 10px 20px 10px 14px; border-radius: 30px; background: linear-gradient(180deg, rgba(40, 30, 16, 0.92), rgba(20, 16, 12, 0.92)); border: 1px solid var(--gold); color: var(--cream); font-family: var(--ltw-font-display); font-size: 15px; text-align: left; box-shadow: 0 0 34px rgba(232, 194, 122, 0.28), 0 10px 30px rgba(0, 0, 0, 0.5); }
@@ -111,7 +113,8 @@ small { font-size: 0.82em; color: var(--muted); }
 .banner-card.tag-weather { border-color: var(--info); background: linear-gradient(180deg, rgba(20, 34, 58, 0.94), rgba(10, 18, 34, 0.94)); box-shadow: 0 0 34px rgba(120, 170, 255, 0.3), 0 10px 30px rgba(0, 0, 0, 0.5); }
 .b-ico { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.08); color: var(--gold-hi); flex: none; }
 .banner-card .ent { color: var(--gold-hi); font-weight: 700; }
-.toasts { position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none !important; }
+/* (a notice is drawn over the cards and the almanac — it takes no clicks, and under them it was said to nobody) */
+.toasts { z-index: 8; position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none !important; }
 .toast { padding: 8px 18px; border-radius: 20px; background: rgba(12, 22, 38, 0.92); border: 1px solid var(--line); color: var(--cream); animation: rise 0.4s var(--ease); transition: opacity 0.5s, transform 0.5s; }
 .toast.good { border-color: var(--good); }
 .toast.bad { border-color: var(--rose); }
@@ -126,6 +129,9 @@ small { font-size: 0.82em; color: var(--muted); }
 /* --- shared bits ------------------------------------------------------------ */
 .x { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); z-index: 3; transition: all 0.2s; }
 .x:hover { color: var(--cream); background: rgba(255, 255, 255, 0.08); transform: rotate(90deg); }
+/* the side panel's text scrolls under its ✕: a dark disc keeps the cross legible over whatever passes beneath */
+.insp > .x { background: rgba(12, 22, 38, 0.82); box-shadow: 0 0 0 1px var(--line-soft); }
+.insp > .x:hover { background: rgba(30, 44, 66, 0.95); }
 .ent { color: var(--ent, var(--cream)); cursor: pointer; text-decoration: none; border-bottom: 1px dotted color-mix(in srgb, var(--ent, var(--cream)) 55%, transparent); transition: color 0.15s, border-color 0.15s, text-shadow 0.15s; white-space: nowrap; }
 .ent:hover { color: #fff; border-bottom-color: #fff; text-shadow: 0 0 10px var(--ent, var(--gold)); }
 .ent-port { --ent: #ffe2a6; }
@@ -362,6 +368,12 @@ b.rel1, b.rel2 { color: var(--good); }
 /* --- petitions & gazette ------------------------------------------------------ */
 .petitions { position: absolute; right: 14px; bottom: 14px; width: 330px; display: flex; flex-direction: column; gap: 8px; transition: right 0.5s var(--ease), transform 0.7s var(--ease), opacity 0.7s; }
 .has-insp .petitions, .has-insp .gazette { right: 412px; }
+/* The ledger and the cards above the petitions end where the petitions begin (--pet-h: how tall their stack stands
+   just now — app.ts keeps it), with room between for one line of notice. They used to lie over a second petition. */
+.gazette { max-height: max(200px, calc(100vh - 112px - var(--pet-h, 0px))); overflow-y: auto; }
+.has-insp .gazette { max-height: max(200px, calc(100vh - 166px - var(--pet-h, 0px))); }
+/* a notice said while a side panel is open lands in the middle of the window, where the petitions then stand: above them */
+.has-insp .toasts { bottom: calc(var(--pet-h, 0px) + 30px); }
 .petition { padding: 12px 14px; animation: rise 0.6s var(--ease); border-color: rgba(255, 226, 166, 0.5); box-shadow: 0 0 26px rgba(232, 194, 122, 0.18), 0 10px 34px rgba(2, 6, 14, 0.5); }
 .petition header { display: flex; align-items: center; gap: 8px; color: var(--gold); margin-bottom: 6px; }
 .petition header b { font-family: var(--ltw-font-display); font-size: 14.5px; flex: 1; }
@@ -374,7 +386,8 @@ b.rel1, b.rel2 { color: var(--good); }
 .pet-chip:hover, .pet-chip.on { color: var(--gold-hi); border-color: rgba(255, 226, 166, 0.5); }
 .gazette { position: absolute; top: 84px; right: 14px; width: 350px; padding: 14px 6px 10px; opacity: 0; transform: translateY(-14px) scale(0.98); pointer-events: none !important; transition: opacity 0.6s, transform 0.6s var(--ease), right 0.5s var(--ease); background: linear-gradient(180deg, rgba(44, 36, 24, 0.94), rgba(22, 20, 18, 0.94)); }
 .gazette.open { opacity: 1; transform: none; pointer-events: auto !important; }
-.gazette header { display: flex; align-items: center; gap: 10px; padding: 0 12px 8px; }
+/* (the head stays in view while a long card is scrolled, and its ✕ with it: a card read to its foot had no way to be shut in sight) */
+.gazette header { display: flex; align-items: center; gap: 10px; padding: 14px 12px 8px; margin: -14px -6px 0; position: sticky; top: -14px; z-index: 2; background: linear-gradient(180deg, rgb(44, 36, 24) 70%, rgba(40, 33, 23, 0.94)); border-radius: var(--radius, 14px) var(--radius, 14px) 0 0; }
 .gz-ico { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(232, 194, 122, 0.16); color: var(--gold-hi); }
 .gazette h3 { font-family: var(--ltw-font-display); font-size: 18px; color: var(--cream); line-height: 1.1; }
 .gz-line { padding: 4px 12px 8px; font-size: 12.5px; color: var(--gold-hi); border-bottom: 1px solid var(--line-soft); margin-bottom: 4px; }
@@ -425,6 +438,7 @@ b.rel1, b.rel2 { color: var(--good); }
 .sb-score td:first-child { text-align: left; padding-left: 0; color: #b4c2d2; }
 .sb-score td b { color: var(--gold-hi); }
 .sb-say { margin: 6px 0 2px; }
+.sb-ends + .hint { margin-top: 8px; }
 .sb-say.sb-better { color: #a9d8a6; }
 .sb-say.sb-worse { color: #f0a08c; }
 .here li small.sb-row { color: #93a3b5; font-variant-numeric: tabular-nums; }
@@ -448,7 +462,13 @@ b.rel1, b.rel2 { color: var(--good); }
 .fd-todo { display: inline-block; min-width: 16px; margin-left: 7px; padding: 0 4px; border-radius: 8px; background: rgba(255, 181, 97, 0.2); color: var(--amber); box-shadow: 0 0 0 1px rgba(255, 181, 97, 0.45) inset; font-family: var(--font-body); font-size: 10.5px; font-weight: 600; line-height: 16px; font-style: normal; font-variant-numeric: tabular-nums; text-align: center; vertical-align: 1px; letter-spacing: 0; }
 .away-next { padding: 0 12px; }
 .away-next .nx-h { margin-top: 8px; }
-.awaycard { width: 380px; max-height: calc(100vh - 250px); overflow-y: auto; z-index: 6; border-color: rgba(190, 160, 240, 0.45); }
+/* under the almanac while that is open (it covered the almanac's right third and its ✕) */
+#ui:has(.almanac.open) .awaycard { z-index: 4; }
+.nw-older { margin: 4px 12px 8px; }
+.nw-older > summary { cursor: pointer; color: var(--gold); font-size: 12.5px; padding: 6px 0; }
+.nw-older > summary:hover { color: var(--gold-hi); }
+.nw-older > ul.nw { margin-left: -12px; margin-right: -12px; }
+.awaycard { width: 380px; z-index: 6; border-color: rgba(190, 160, 240, 0.45); }
 .awaycard .log-row { grid-template-columns: auto 1fr; }
 .awaycard .log-day { display: inline; color: var(--muted); font-size: 11.5px; }
 /* the card that meets a player who takes up a stored world again, and the list of what is new (welcome.ts, news.ts) */
@@ -660,7 +680,7 @@ b.rel1, b.rel2 { color: var(--good); }
 @keyframes breathe { 50% { box-shadow: 0 0 70px rgba(232, 194, 122, 0.55); transform: translateY(-3px); } }
 .intro-card h1 { font-family: var(--ltw-font-display); font-size: clamp(38px, 6vw, 60px); color: var(--cream); letter-spacing: 0.02em; text-shadow: 0 0 40px rgba(232, 194, 122, 0.35); font-weight: 700; line-height: 1.15; }
 .intro-card .sub { color: var(--gold); font-style: italic; font-size: 16px; margin: 4px 0 24px; font-family: var(--ltw-font-display); }
-.intro-card p:not(.sub) { color: #cdd8e4; font-size: 14.5px; margin: 10px auto; max-width: 520px; line-height: 1.7; }
+.intro-card p:not(.sub) { color: #cdd8e4; font-size: 14.5px; margin: 10px auto; max-width: 520px; line-height: 1.7; word-break: keep-all; }
 .intro-btns { display: flex; gap: 12px; justify-content: center; margin: 28px 0 14px; flex-wrap: wrap; }
 .intro-btns .btn { padding: 12px 26px; font-size: 15px; font-family: var(--ltw-font-display); border-radius: 26px; }
 .intro-lang { font-size: 12px; color: var(--muted); }
@@ -954,9 +974,10 @@ body.ltw-picking .ltw-canvas { cursor: crosshair !important; }
 .guide li.done i { border-color: transparent; background: rgba(143, 224, 168, 0.18); color: var(--good); font-size: 12px; }
 .guide-hint { margin: 8px 0 0; padding-top: 7px; border-top: 1px solid var(--line-soft); color: #c9d6e4; font-size: 12.5px; line-height: 1.5; }
 .has-guide .toasts { bottom: 218px; }
+.has-insp.has-guide .toasts { bottom: max(218px, calc(var(--pet-h, 0px) + 30px)); }
 .intro-on .guide { display: none; }
 /* no room for it beside an open panel on a small window: it waits until the panel is closed */
-@media (max-width: 1400px) { .has-insp .guide { display: none; } .has-insp.has-guide .toasts { bottom: 26px; } }
+@media (max-width: 1400px) { .has-insp .guide { display: none; } .has-insp.has-guide .toasts { bottom: calc(var(--pet-h, 0px) + 30px); } }
 @media (max-width: 1040px) { .guide { display: none; } .has-guide .toasts { bottom: 26px; } }
 /* the two blessings at the top of one of the player's ships: what Favour is for */
 .blk-boon { background: linear-gradient(180deg, rgba(255, 226, 166, 0.08), transparent); }

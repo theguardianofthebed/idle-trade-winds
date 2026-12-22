@@ -14,6 +14,10 @@ export interface PingShip {
 
 interface Ping {
   el: HTMLDivElement;
+  tag: HTMLButtonElement;
+  /** the pennant's width on screen (0 = to be measured: the name or its mark has changed) */
+  wide: number;
+  alert: boolean;
   name: HTMLSpanElement;
   arrow: HTMLSpanElement;
   id: string | null;
@@ -37,16 +41,29 @@ export function edgePlace(nx: number, ny: number, behind: boolean, w: number, h:
   return { x: cx + px / k, y: cy + py / k, angle: Math.atan2(py, px) };
 }
 
+/**
+ * A pennant on the edge of the screen is centred on its point, and a long name would hang half out of the window
+ * ("요한 왜가리호"): where its middle must sit for all `wide` pixels of it to stay `gap` inside a window `w` wide.
+ */
+export function keepInView(x: number, wide: number, w: number, gap = 6): number {
+  const half = wide / 2 + gap;
+  if (w <= half * 2) return w / 2;
+  return Math.min(Math.max(x, half), w - half);
+}
+
 export class Pings {
   layer: HTMLDivElement;
   visible = true;
   /** screen space kept clear of edge markers (the interface sits there) */
   pad = { l: 26, t: 96, r: 26, b: 30 };
+  /** so much of the right of the window lies under a panel: no pennant, and no part of one, goes there */
+  room = 0;
   onClick: ((id: string, offscreen: boolean) => void) | null = null;
   private pings: Ping[] = [];
   private v = new THREE.Vector3();
 
-  constructor(container: HTMLElement, max = 3) {
+  /** `max`: as many pennants as the player may have ships (index.ts passes OWN_MAX) */
+  constructor(container: HTMLElement, max: number) {
     this.layer = document.createElement('div');
     this.layer.className = 'ltw-pings';
     container.appendChild(this.layer);
@@ -66,7 +83,7 @@ export class Pings {
       tag.append(arrow, name);
       el.append(ring, tag);
       this.layer.appendChild(el);
-      const p: Ping = { el, name, arrow, id: null, label: '', off: false, shown: false, lastX: -1, lastY: -1, lastA: 99 };
+      const p: Ping = { el, tag, wide: 0, alert: false, name, arrow, id: null, label: '', off: false, shown: false, lastX: -1, lastY: -1, lastA: 99 };
       tag.addEventListener('click', (e) => {
         e.stopPropagation();
         if (p.id && this.onClick) this.onClick(p.id, p.off);
@@ -85,7 +102,8 @@ export class Pings {
         continue;
       }
       p.id = s.id;
-      if (p.label !== s.name) { p.label = s.name; p.name.textContent = s.name; }
+      if (p.label !== s.name) { p.label = s.name; p.name.textContent = s.name; p.wide = 0; }
+      if (p.alert !== s.alert) { p.alert = s.alert; p.wide = 0; } // (a waiting ship's name carries a mark: labels.css)
       const v = this.v.set(s.x, s.y, s.z).project(camera);
       const behind = v.z > 1 || v.z < -1;
       let sx = (v.x * 0.5 + 0.5) * w, sy = (-v.y * 0.5 + 0.5) * h;
@@ -99,6 +117,11 @@ export class Pings {
       if (p.off !== off) { p.off = off; p.el.classList.toggle('ltw-off', off); p.lastA = 99; }
       p.el.classList.toggle('ltw-alert', s.alert);
       p.el.classList.toggle('ltw-sel', s.selected);
+      if (off) {
+        // the whole name stays in the window (measured once for each name: reading a width makes the page lay itself out)
+        if (!p.wide) p.wide = p.tag.offsetWidth || 96;
+        sx = keepInView(sx, p.wide, w - this.room);
+      }
       if (Math.abs(sx - p.lastX) > 0.25 || Math.abs(sy - p.lastY) > 0.25) {
         p.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
         p.lastX = sx; p.lastY = sy;

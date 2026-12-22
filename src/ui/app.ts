@@ -23,8 +23,9 @@ import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, helpLines, liveDecisi
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
 import { ICON } from './icons';
-import { L, bindWorld, clock, ent, esc, eventHtml, factionName, fmt, getLang, ownFounded, setLang, t, tx, type Lang } from './i18n';
-import { dangerLevel, feastWhen, findEvent, inspectorHtml, portStatusChips } from './inspector';
+import { L, bindWorld, clock, dayOf, ent, esc, eventHtml, factionName, fmt, getLang, ownFounded, setLang, t, tx, type Lang } from './i18n';
+import { dangerLevel, feastWhen, findEvent, inspectorHtml, portKind, portStatusChips } from './inspector';
+import { bannerPlace, holdAt, menuTabStop, scrollFor, type Block } from './anchor';
 import { Sound, type Sky } from './audio';
 import { parseSeed, type SlotMeta } from '../saves';
 import { syncPetitions } from './petitions';
@@ -34,6 +35,7 @@ import { versionLine } from './newer';
 /** the part of the 3D renderer the interface talks to */
 export interface RendererLike {
   setSelection(sel: Selection): void;
+  setEdgeRoom(right: number): void;
   setHover(sel: Selection): void;
   focusOn(target: Vec2 | Selection, opts?: { distance?: number; instant?: boolean }): void;
   follow(shipId: string | null): void;
@@ -108,6 +110,8 @@ export interface AppHost {
 }
 
 export const SPEEDS = [1, 3, 8, 24];
+/** how much of the right of the window the side panel takes while it is open (styles.css: .insp — its width and the gap beside it) */
+const INSP_WIDE = 398;
 /** game hours per real second at speed 1 (one day a minute) */
 export const BASE_RATE = 0.4;
 
@@ -139,6 +143,13 @@ const STRATEGY_CONTROLS = '[data-rule], [data-own="tune"], [data-own="strategy"]
 export class App {
   paused = true;
   speedIdx = 0;
+  /** the speed the game slowed itself down from when a ship began to wait for an order (null: it did not, or the player has set a speed since) */
+  private slowedFrom: number | null = null;
+  private petSize: ResizeObserver | null = null;
+  /** did the player do anything while the game stood slowed for a waiting ship? */
+  private answered = false;
+  /** the last such wait ended with no word from the player: the game does not slow itself again until they do something */
+  private leftAlone = false;
   sel: Selection = null;
   following: string | null = null;
 
@@ -319,6 +330,14 @@ export class App {
     };
     this.last = {};
     this.lastFeedId = -1;
+    // how tall the stack of petitions stands just now: the ledger and the cards above it end where it begins, and a
+    // notice said beside an open panel is lifted over it (styles.css: --pet-h)
+    this.petSize?.disconnect();
+    if (typeof ResizeObserver !== 'undefined') {
+      const pets = this.el.petitions, ui = this.el.ui;
+      this.petSize = new ResizeObserver(() => ui.style.setProperty('--pet-h', `${pets.offsetHeight}px`));
+      this.petSize.observe(pets);
+    }
   }
 
   // --- events ----------------------------------------------------------------
@@ -425,6 +444,19 @@ export class App {
       else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.begin(); }
       return;
     }
+    // the menu is a sheet over the game: while it is open the keys are its own (Tab walks its buttons, Esc shuts it).
+    // They used to reach the game behind it — Tab opened the almanac under the dimmed sheet, Space paused the sea.
+    if (this.menuOpen) {
+      if (e.key === 'Escape') this.toggleMenu();
+      // (Tab goes round the sheet's own controls and never out to the buttons of the game under it)
+      else if (e.key === 'Tab') {
+        const stops = [...this.el.menu.querySelectorAll<HTMLElement>('button, input, select, a[href]')].filter((x) => !(x as HTMLButtonElement).disabled && x.offsetParent !== null);
+        const at = stops.indexOf(document.activeElement as HTMLElement);
+        const to = menuTabStop(stops.length, at, e.shiftKey);
+        if (to !== null) { e.preventDefault(); stops[to]?.focus(); }
+      }
+      return;
+    }
     const k = e.key;
     if (k === ' ') { e.preventDefault(); this.togglePause(); }
     else if (k >= '1' && k <= '4') this.setSpeed(+k - 1);
@@ -432,8 +464,9 @@ export class App {
     else if (k === 'Escape') {
       if (this.fleetUi.picking) this.setPicking(null);
       else if (this.menuOpen) this.toggleMenu();
-      else if (this.awayCard) this.closeAway(true);
+      // (the almanac lies over the card that meets a returning player: what is on top shuts first)
       else if (this.almOpen) this.toggleAlmanac();
+      else if (this.awayCard) this.closeAway(true);
       else if (this.sel) this.select(null);
     } else if (k === 'f' || k === 'F') this.toggleFollow();
     else if (k === 'l' || k === 'L') this.toggleSetting('lanes');
@@ -568,6 +601,8 @@ export class App {
     this.renderSpeeds();
   }
   setSpeed(i: number) {
+    this.slowedFrom = null; // (a speed the player chose is theirs: nothing puts an older one back)
+    this.leftAlone = false;
     this.speedIdx = Math.max(0, Math.min(SPEEDS.length - 1, i));
     this.paused = false;
     this.renderSpeeds();
@@ -737,6 +772,9 @@ export class App {
     }
     this.sel = sel;
     this.host.renderer?.setSelection(sel);
+    // (the side panel covers the right of the window while something is chosen: a ship out of view that way is
+    //  pointed to from the panel's edge, not from under it)
+    this.host.renderer?.setEdgeRoom(sel ? INSP_WIDE : 0);
     if (this.following && (!sel || sel.kind !== 'ship' || sel.id !== this.following)) this.setFollow(null);
     this.el.ui.classList.toggle('has-insp', !!sel);
     this.el.insp.classList.toggle('open', !!sel);
@@ -799,7 +837,7 @@ export class App {
         const o = can.ok ? tradeOutlook(w, ps).find((x) => x.port === sel.id) : undefined;
         send = `<p class="tip-send">${can.ok ? t('own.tip.send', { ship: L(ps.name) }) + (o ? ` · ${o.days.toFixed(1)}${t('ui.daysShort')}` + (o.profit != null && o.qty > 0 && this.fleetUi.load ? ` · ${o.profit >= 0 ? '+' : ''}${fmt(Math.round(o.profit))}` : '') : '') : t(can.why ?? 'own.badPort')}</p>`;
       }
-      return `<b>${esc(L(p.name))}</b><small>${t('portkind.' + p.kind)} · ${esc(L(p.epithet))}</small>${send}${needs ? `<p class="tip-flags">${portStatusChips(w, sel.id)}</p>` + (needs.scarce.length ? `<p>${t('alm.col.needs')}: ${needs.scarce.slice(0, 3).map((g) => esc(L(GOOD[g].name))).join(', ')}</p>` : '') : ''}`;
+      return `<b>${esc(L(p.name))}</b><small>${portKind(w, sel.id)} · ${esc(L(p.epithet))}</small>${send}${needs ? `<p class="tip-flags">${portStatusChips(w, sel.id)}</p>` + (needs.scarce.length ? `<p>${t('alm.col.needs')}: ${needs.scarce.slice(0, 3).map((g) => esc(L(GOOD[g].name))).join(', ')}</p>` : '') : ''}`;
     }
     if (sel.kind === 'water') {
       const wd = WATER[sel.id];
@@ -843,6 +881,8 @@ export class App {
    * is the one place that changes.
    */
   private issue(cmd: Command): Outcome {
+    this.leftAlone = false; // (the player is here, and doing things)
+    this.answered = true;
     return issue(this.w, cmd);
   }
 
@@ -993,7 +1033,7 @@ export class App {
         const s = w.ships.find((x) => x.id === shipId);
         const odd = strategyOdd(w, shipId);
         // (asked first: the dials and switches set on those ships are written over)
-        if (!s || !odd.length || !window.confirm(t('own.like.all.confirm', { ship: L(s.name), strat: t('own.strat.' + s.own!.strategy), n: odd.length, names: odd.map((o) => L(o.name)).join(', ') }))) return;
+        if (!s || !odd.length || !window.confirm(t(odd.length === 1 ? 'own.like.all.confirm.one' : 'own.like.all.confirm', { ship: L(s.name), strat: t('own.strat.' + s.own!.strategy), n: odd.length, names: odd.map((o) => L(o.name)).join(', ') }))) return;
         const done = odd.filter((o) => this.issue({ do: 'like', ship: o.id, from: shipId }).ok).length;
         if (done) this.toast(t('own.like.all.toast', { ship: L(s.name), n: done }), 'good');
         break;
@@ -1180,7 +1220,8 @@ export class App {
 
   private renderRibbon() {
     const w = this.w;
-    const day = Math.floor(w.t / 24);
+    // (the day as the clock beside it reads the hour: i18n.ts, dayOf)
+    const day = dayOf(w.t + (this.host.ahead?.() ?? 0));
     const h = hourOf(w.t);
     this.txt('day', this.el.day, t('ui.day', { n: day + 1 }));
     this.txt('season', this.el.season, `${t('season.' + seasonOf(w.t))} · ${t('ui.year', { n: Math.floor(day / 96) + 1 })}`);
@@ -1222,7 +1263,7 @@ export class App {
     for (let i = w.chronicle.length - 1; i >= 0 && rows.length < 36; i--) {
       const e = w.chronicle[i];
       if (!passes(e, this.feedFilter)) continue;
-      const row = headlineRow(e, Math.floor(e.t / 24) !== Math.floor(w.t / 24));
+      const row = headlineRow(e, dayOf(e.t) !== dayOf(w.t));
       const cls = (e.id > prevMax ? ' fresh' : '') + (e.factions?.includes(OWN_FACTION) ? ' mine' : '');
       rows.push(cls ? row.replace('class="log-row', 'class="log-row' + cls) : row);
     }
@@ -1242,7 +1283,25 @@ export class App {
     if (this.bannerQueue.length > 3) this.bannerQueue.splice(0, this.bannerQueue.length - 3);
   }
 
+  /**
+   * The banner stands clear of whatever takes the middle of the window just now — the side panel, the dawn ledger,
+   * a card (anchor.ts: bannerPlace). Reckoned from what is open, not from where things are on the screen this
+   * instant: panels slide into place, and the banner would follow them about.
+   */
+  private placeBanner() {
+    const win = window.innerWidth;
+    const card = Math.max(this.el.gazette.classList.contains('open') ? 1 : 0, this.el.away.classList.contains('open') ? 2 : 0);
+    const stamp = `${win}|${this.sel ? 1 : 0}|${card}`;
+    if (this.last.bannerPlace === stamp) return;
+    this.last.bannerPlace = stamp;
+    const wide = card === 2 ? this.el.away.offsetWidth : card === 1 ? this.el.gazette.offsetWidth : 0;
+    const at = bannerPlace(win, this.el.dock.getBoundingClientRect().right, !!this.sel, wide, INSP_WIDE);
+    this.el.banner.style.left = at ? `${at.centre.toFixed(0)}px` : '';
+    this.el.banner.style.maxWidth = at ? `${at.max.toFixed(0)}px` : '';
+  }
+
   private renderBanner(dt: number) {
+    if (this.bannerEv) this.placeBanner();
     this.timers.banner -= dt;
     if (this.timers.banner > 0) return;
     const next = this.bannerQueue.shift();
@@ -1252,6 +1311,7 @@ export class App {
     }
     this.bannerEv = next;
     this.el.banner.innerHTML = `<button class="banner-card tag-${next.tag}" data-act="banner"><span class="b-ico">${ICON[next.tag === 'piracy' ? 'skull' : next.tag === 'weather' ? 'storm' : next.tag === 'faction' ? 'faction' : 'spark']}</span><span class="b-txt">${eventHtml(next).replace(/<a /g, '<span ').replace(/<\/a>/g, '</span>').replace(/data-sel="[^"]*"/g, '')}</span></button>`;
+    this.placeBanner();
     this.el.banner.classList.remove('open');
     void this.el.banner.offsetWidth;
     this.el.banner.classList.add('open');
@@ -1288,8 +1348,10 @@ export class App {
     const top = body.scrollTop;
     const html = inspectorHtml(this.w, this.sel, this.following === this.sel.id, this.fleetUi);
     if (!html) { this.select(null); return true; }
+    // a reader who has scrolled down keeps the block they are reading, whatever grows or shrinks above it (anchor.ts)
+    const hold = top > 0 && this.last.insp !== html ? holdAt(this.blocksOf(body), top) : null;
     if (this.set('insp', body, html)) {
-      body.scrollTop = top;
+      body.scrollTop = scrollFor(hold ? this.blocksOf(body) : [], hold, top);
       const again = kept ? body.querySelector<HTMLInputElement>(`[${kept.attr}]`) : null;
       if (kept && again) {
         again.value = kept.value;
@@ -1299,6 +1361,15 @@ export class App {
       if (button) body.querySelector<HTMLElement>(button)?.focus({ preventScroll: true });
     }
     return true;
+  }
+
+  /** the blocks of a panel as they stand within its scrolled content, each named by its heading (anchor.ts) */
+  private blocksOf(body: HTMLElement): Block[] {
+    const base = body.getBoundingClientRect().top - body.scrollTop;
+    return [...body.querySelectorAll<HTMLElement>('section.blk')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { key: el.querySelector('h4')?.textContent ?? '', top: r.top - base, bottom: r.bottom - base };
+    });
   }
 
   private renderAlmanac(force = false) {
@@ -1471,9 +1542,27 @@ export class App {
         this.toast(t('own.waiting.toast', { ship: L(s.name), port: L(PORT[s.portId ?? s.homePortId].name) }), '');
         if (SPEEDS[this.speedIdx] < 24) this.sound.chime('player', 2);
         // three days pass in seconds at the higher speeds: give the player time to answer
-        if (!this.paused && SPEEDS[this.speedIdx] > 3) { this.setSpeed(0); this.toast(t('own.slowed'), ''); }
+        // (…unless the last wait went unanswered: nobody is at the helm, and a game left running at ×24 would
+        //  spend its days at ×1, slowing for every landfall of a ship nobody answers)
+        if (!this.paused && SPEEDS[this.speedIdx] > 3 && !this.leftAlone) {
+          const was = this.speedIdx;
+          this.setSpeed(0);
+          this.slowedFrom = was;
+          this.answered = false;
+          this.toast(t('own.slowed'), '');
+        }
       }
       this.fleetSeen[s.id] = now;
+    }
+    // …and when no ship waits any more (the order was given, or the captain chose for himself after three days),
+    // the speed the game slowed itself from comes back: a game left running at ×24 stayed at ×1 for good.
+    if (this.slowedFrom !== null && !this.paused && !ownShips(w).some((s) => awaiting(s))) {
+      const back = this.slowedFrom;
+      const alone = !this.answered;
+      this.setSpeed(back);
+      // (no word came while the ship waited: it left by itself, and the next wait will not slow the game)
+      this.leftAlone = alone;
+      this.toast(t(alone ? 'own.sped.alone' : 'own.sped', { speed: SPEEDS[back] }), '');
     }
     this.checkFounding();
   }

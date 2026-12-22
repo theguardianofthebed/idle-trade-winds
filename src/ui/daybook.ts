@@ -190,9 +190,10 @@ export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w), 
   const tl = tallyBetween(mark.tally, back.tally);
   const now = back.purse;
   const ships = back.ships;
-  const days = Math.max(1, daysBetween(mark, back));
   const fromDay = Math.floor(mark.t / 24);
   const toDay = Math.floor(back.t / 24);
+  // (by the calendar, as the two days beside it are: "day 94 → day 110 · 15 days" read as a slip)
+  const days = Math.max(1, toDay - fromDay);
   let out = `<header><span class="gz-ico">${ICON.ship}</span><div><h3>${t('away.title')}</h3><small>${t('away.sub', { from: fromDay + 1, to: toDay + 1, n: days })}</small></div><button class="x" data-act="away-close" title="${esc(t('ui.close'))}">${ICON.close}</button></header>`;
   if (news?.items.length) out += newsJumpHtml(news.items.length + news.more);
   const delta = Math.round(now) - Math.round(mark.purse);

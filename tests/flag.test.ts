@@ -777,7 +777,7 @@ describe('the flag in the interface', () => {
       expect(factionName(OWN_FACTION)).toBe(fleetsName);
       expect(read(keeperHtml(up, ui))).toContain(dict['own.purse']);
       const mine = ownShips(up)[0];
-      expect(read(/<div class="kicker">([^]*?)<\/div>/.exec(inspectorHtml(up, { kind: 'ship', id: mine.id }, false, ui))![1])).toBe(`${dict['kind.merchant']} · ${fleetsName}`);
+      expect(read(/<div class="kicker">([^]*?)<\/div>/.exec(inspectorHtml(up, { kind: 'ship', id: mine.id }, false, ui))![1])).toBe(`${dict['own.kicker.ship']} · ${fleetsName}`); // ("my ship", not "a merchant house": 2026-12-23)
     }
   });
 

@@ -5,7 +5,7 @@ import { GOOD_IDS } from '../sim/data';
 import { LOGBOOK, loadOf, logbookOf } from '../sim/logbook';
 import type { Ship, Voyage } from '../sim/types';
 import { ICON, goodIcon } from './icons';
-import { ent, esc, fmt, goodName, t, tx } from './i18n';
+import { ent, esc, fmt, goodName, t, tx, dayOf } from './i18n';
 
 /** voyages shown while the logbook is folded */
 export const LOG_SHOWN = 3;
@@ -42,7 +42,7 @@ function voyageHtml(v: Voyage): string {
     : `<span class="lb-good none">${t('lb.cargo.none')}</span>`;
   let out = `<li class="${v.profit < 0 ? 'loss' : ''}">`;
   out += `<div class="lb-top"><span class="lg-route">${ent('port', v.from)} → ${ent('port', v.to)}</span><b class="${v.profit >= 0 ? 'pos' : 'neg'}">${signed(v.profit)}</b></div>`;
-  out += `<div class="lb-sub">${t('lb.when', { n: Math.floor(v.t / 24) + 1, days: fmt(Math.max(0.1, v.days)) })}</div>`;
+  out += `<div class="lb-sub">${t('lb.when', { n: dayOf(v.t) + 1, days: fmt(Math.max(0.1, v.days)) })}</div>`;
   out += `<div class="lb-hold">${hold}</div>`;
   let deal = dealOf(v);
   // (what was lost on the way — to pirates, mostly — shows as a hold that did not all reach the market. No totals:

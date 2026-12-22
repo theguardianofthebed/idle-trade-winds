@@ -784,7 +784,7 @@ describe('a harbour’s order: kept and told', () => {
     for (const lang of ['ko', 'en'] as const) {
       setLang(lang);
       const panel = read(inspectorHtml(w, { kind: 'port', id: 'greywater' }, false, newFleetUi()));
-      expect(panel).toContain(lang === 'ko' ? '항구의 주문' : "The harbour's order");
+      expect(panel).toContain(lang === 'ko' ? '항구의 주문' : 'The harbour’s order');
       expect(panel).toContain('800');
       expect(panel).toContain(lang === 'ko' ? '아직 28단위 모자람' : '28 crates still wanted');
       expect(panel).toContain(lang === 'ko' ? '한 단위에 20금씩' : '20 gold a crate');
@@ -792,9 +792,9 @@ describe('a harbour’s order: kept and told', () => {
       expect(panel).toContain(lang === 'ko' ? '주문: 광석' : 'Order: Ore');
       expect(panel).not.toMatch(raw);
       // a harbour without one says nothing of orders
-      expect(read(inspectorHtml(w, { kind: 'port', id: 'wren' }, false, newFleetUi()))).not.toContain(lang === 'ko' ? '항구의 주문' : "The harbour's order");
+      expect(read(inspectorHtml(w, { kind: 'port', id: 'wren' }, false, newFleetUi()))).not.toContain(lang === 'ko' ? '항구의 주문' : 'The harbour’s order');
       const alm = read(almanacHtml(w, 'trade', null, null as never));
-      expect(alm).toContain(lang === 'ko' ? '항구의 주문 1' : "Harbours' orders 1");
+      expect(alm).toContain(lang === 'ko' ? '항구의 주문 1' : 'Harbours’ orders 1');
       expect(alm).toContain('28 / 40');
       expect(alm).toContain('560');
       expect(alm).not.toMatch(raw);
@@ -854,7 +854,7 @@ describe('a harbour’s order: kept and told', () => {
       expect(why).not.toMatch(raw);
       expect(why).toContain('480');
       const log = read(logbookHtml(s, true));
-      expect(log).toContain(lang === 'ko' ? '주문의 웃돈 +480금' : "the order's reward +480 gold");
+      expect(log).toContain(lang === 'ko' ? '주문의 웃돈 +480금' : 'the order’s reward +480 gold');
       expect(log).toContain(lang === 'ko' ? '주문에 한발 늦음' : 'too late for the order');
       expect(log).not.toMatch(raw);
     }

@@ -52,11 +52,11 @@ export function changedParts(a: Setting, b: Setting): string[] {
 /** the most one voyage of a stretch made ("—": none of the captain's choosing has ended, or the figure was not kept).
  *  Voyages the player ordered are left out of both figures — so "none" is only said where the count of all the
  *  voyages bears it out (a stretch whose one loss was on an ordered voyage shows a dash, not "none lost money"). */
-const bestOf = (sp: StretchSpan) =>
-  sp.best == null ? '—' : sp.best > 0.5 ? t('sb.gold', { gold: '+' + gold(sp.best) }) : sp.tally.losing >= sp.tally.voyages && !sp.partial ? t('sb.none.gain') : '—';
+const bestOf = (sp: StretchSpan, none = 'sb.none.gain') =>
+  sp.best == null ? '—' : sp.best > 0.5 ? t('sb.gold', { gold: '+' + gold(sp.best) }) : sp.tally.losing >= sp.tally.voyages && !sp.partial ? t(none) : '—';
 /** …and the least: its worst loss, or word that no voyage lost money */
-const worstOf = (sp: StretchSpan) =>
-  sp.worst == null ? '—' : sp.worst < -0.5 ? `<span class="neg">${t('sb.gold', { gold: gold(sp.worst) })}</span>` : sp.tally.losing <= 0 && !sp.partial ? t('sb.none.loss') : '—';
+const worstOf = (sp: StretchSpan, none = 'sb.none.loss') =>
+  sp.worst == null ? '—' : sp.worst < -0.5 ? `<span class="neg">${t('sb.gold', { gold: gold(sp.worst) })}</span>` : sp.tally.losing <= 0 && !sp.partial ? t(none) : '—';
 
 /** the two stretches side by side: one row for each figure that can be laid beside its like */
 function scoreTable(before: StretchSpan, now: StretchSpan): string {
@@ -94,7 +94,7 @@ export function scoreHtml(w: World, s: Ship): string {
   if (!before) {
     const r = ratesOf(now);
     out += `<p class="bk-sub">${t('sb.score.one', { strategy: `<b>${esc(t('own.strat.' + now.strategy))}</b>`, n: dayOf(now.days), voyages: r.voyages, gold: gold(r.profitADay) })}</p>`;
-    if (now.best != null && now.worst != null) out += `<p class="bk-sub sb-ends"><span>${t('sb.row.best')}</span> ${bestOf(now)} · <span>${t('sb.row.worst')}</span> ${worstOf(now)}${now.partial ? ` <small>${t('sb.partial.short')}</small>` : ''}</p>`;
+    if (now.best != null && now.worst != null) out += `<p class="bk-sub sb-ends"><span>${t('sb.row.best')}</span> ${bestOf(now, 'sb.none')} · <span>${t('sb.row.worst')}</span> ${worstOf(now, 'sb.none')}${now.partial ? ` <small>${t('sb.partial.short')}</small>` : ''}</p>`;
     return out + `<p class="hint">${t('sb.score.alone')}</p>`;
   }
   const changed = changedParts(before, now);

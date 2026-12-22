@@ -506,7 +506,7 @@ describe('the ship’s book: the most and the least a voyage made', () => {
     noteVoyage(w4, m4, -50);
     noteVoyage(w4, m4, -20);
     setLang('en'); bindWorld(w4);
-    expect(read(scoreHtml(w4, m4))).toContain(en['sb.none.gain']);
+    expect(read(scoreHtml(w4, m4))).toMatch(new RegExp(`Best voyage\\s+${en['sb.none']}`)); // (right after its heading, the short word)
     expect(read(scoreHtml(w4, m4))).toMatch(/Worst voyage\s+−50/);
     const { w: w5, mine: m5 } = afloat(13);
     noteVoyage(w5, m5, 100);
