@@ -11,6 +11,7 @@ import type { Selection, Ship, Vec2, World } from '../sim/types';
 import { CameraRig } from './camera';
 import { U, createEnv, updateEnv, type Env } from './env';
 import { Fx } from './fx';
+import { Garlands } from './garland';
 import { buildTerrain, makeShapes, makeShoreTexture, type Shape } from './islands';
 import './labels.css';
 import { Pings, type PingShip } from './pings';
@@ -94,6 +95,7 @@ class Stage {
   beam: Beam | null = null;
   pillar: Pillar; pillarHover: Pillar;
   fx: Fx;
+  garlands: Garlands;
   info: Record<string, PortInfo> = {};
   post: Post;
 
@@ -158,8 +160,10 @@ class Stage {
     this.pillarHover = new Pillar(rgb('#d8ecff'));
     this.fx = new Fx(this.particles, q.pscale);
     this.fx.heightAt = (x, z) => this.heightAt(x, z);
+    this.garlands = new Garlands(this.worldMat);
+    this.garlands.heightAt = (x, z) => this.heightAt(x, z);
     this.scene.add(this.sky.mesh, this.sea.mesh, this.ships.group, this.ships.wake, this.decals.mesh, this.winds.group, this.weather.group);
-    this.scene.add(this.lights.points, this.ships.lanterns.points, this.ambient.build(), this.gulls.build(), this.particles.points, this.pillar.mesh, this.pillarHover.mesh);
+    this.scene.add(this.garlands.group, this.lights.points, this.garlands.glow.points, this.ships.lanterns.points, this.ambient.build(), this.gulls.build(), this.particles.points, this.pillar.mesh, this.pillarHover.mesh);
     if (beacon) {
       const b = beacon as [number, number, number];
       this.beam = new Beam(b[0], b[1], b[2]);
@@ -180,7 +184,7 @@ class Stage {
     for (const m of this.islands) m.geometry.dispose();
     this.worldMat.dispose();
     this.sky.dispose(); this.sea.dispose(); this.ships.dispose(); this.weather.dispose(); this.winds.dispose();
-    this.lights.dispose(); this.ambient.dispose(); this.gulls.dispose(); this.particles.dispose(); this.decals.dispose();
+    this.lights.dispose(); this.garlands.dispose(); this.ambient.dispose(); this.gulls.dispose(); this.particles.dispose(); this.decals.dispose();
     this.beam?.dispose(); this.pillar.dispose(); this.pillarHover.dispose();
     this.noise.dispose(); this.shore.dispose();
     this.post.dispose();
@@ -331,6 +335,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       stage.ships.reset();
       stage.winds.reset();
       stage.fx.reset();
+      stage.garlands.reset();
       stage.particles.clear();
       slowTimer = 10;
     }
@@ -384,6 +389,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     for (let i = 0; i < fxq.length; i++) stage.fx.play(fxq[i]);
     fxq.length = 0;
     stage.fx.update(animDt, world, env, decals);
+    stage.garlands.update(world);
     stage.particles.update(animDt, env.windX * env.windSpeed, env.windZ * env.windSpeed, env.time);
 
     // hover from the pointer

@@ -3,7 +3,7 @@
 //   ?hour=19 &storm=1 &rain=1 &fog=1 &quality=high &lanes=1 &danger=1 &labels=0
 //   &days=20 (pre-run the sim) &speed=0.4 (game hours per second; 0 = paused)
 //   &focus=auremar | &ship=3 (index) &dist=300 &yaw=0.5 &tilt=-0.2 &lang=ko
-//   &festival=auremar &fx=1 (fire one of every effect) &season=2 &overcast=0.7 &hud=0
+//   &festival=auremar &feast=auremar &feastin=60 (a festival cried, that many hours off) &fx=1 (fire one of every effect) &season=2 &overcast=0.7 &hud=0
 // Keys: 1-4 overlays, T +3 hours, P pause, F festival, B bless, L lightning.
 // ---------------------------------------------------------------------------
 import { PORT, PORTS, WATERS, createWorld, hourOf, stepWorld } from '../sim';
@@ -39,6 +39,7 @@ if (flag('rain')) { const c = spawnRain(); c.bornT -= 6; c.dieT += 500; }
 if (flag('fog')) { const c = spawnFog(); c.bornT -= 6; c.dieT += 500; }
 if (q.has('overcast')) world.overcast = num('overcast', 0.3);
 if (q.has('festival')) world.ports[q.get('festival')!].festivalUntil = world.t + 72;
+if (q.has('feast')) world.ports[q.get('feast')!].feastAt = world.t + num('feastin', 60);
 if (q.has('wind')) world.wind.dir = world.wind.targetDir = num('wind', 0.6);
 
 let speed = num('speed', 0.4);

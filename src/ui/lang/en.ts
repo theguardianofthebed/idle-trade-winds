@@ -1335,6 +1335,8 @@ export const en: Record<string, string> = {
   'alm.orders.feast': 'for a festival',
   'news.feast': 'Festivals to come — a reward for the feast’s table',
   'news.feast.how': 'A festival that a harbour with a full chest holds of its own is now cried some days ahead. The harbour puts up a reward for one luxury for its table, paid to the ships that bring it before the festival begins. It shows beside the harbour’s name on the map and in the {almanac} under “{trade}”, in the list “{orders}”.',
+  'news.garland': 'A town with a festival coming hangs out its lanterns',
+  'news.garland.how': 'Look closely at a harbour that has cried a festival: strings of lanterns and pennants go up from a mast in the middle of the town, one more each day. All of them are up by the eve, and they stay up while the festival lasts.',
   'news.wary': 'A careful captain loads nothing for a reward alone',
   'news.wary.how': 'A ship of yours with the ‘{bold}’ dial below 40 (‘{steady}’ is one) loads for a harbour’s order only what would pay without the reward. In time, it is paid the reward on those crates; too late, it has that much less at stake. A ship with the dial higher loads more for the reward, as before. The captain says so when he chooses his cargo that way (click the ship).',
 };

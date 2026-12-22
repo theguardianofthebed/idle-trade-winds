@@ -598,8 +598,8 @@ describe('a festival to come: kept and told', () => {
     expect(feastWhen(0)).toBe('Festival very soon');
   });
 
-  it('the game says so itself: the newest entry of what is new', () => {
-    expect(NEWS.at(-1)).toMatchObject({ n: NEWS_LATEST, id: 'feast', day: '2026-12-22' });
-    expect(NEWS_LATEST).toBe(19);
+  it('the game says so itself: an entry of what is new (the newest, the night it was made)', () => {
+    expect(NEWS.find((x) => x.id === 'feast')).toMatchObject({ n: 19, day: '2026-12-22' });
+    expect(NEWS_LATEST).toBeGreaterThanOrEqual(19);
   });
 });
