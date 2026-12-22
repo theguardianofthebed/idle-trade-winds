@@ -3,12 +3,15 @@
 //   ?hour=19 &storm=1 &rain=1 &fog=1 &quality=high &lanes=1 &danger=1 &labels=0
 //   &days=20 (pre-run the sim) &speed=0.4 (game hours per second; 0 = paused)
 //   &focus=auremar | &ship=3 (index) &dist=300 &yaw=0.5 &tilt=-0.2 &lang=ko
-//   &festival=auremar &feast=auremar &feastin=60 (a festival cried, that many hours off) &fx=1 (fire one of every effect) &season=2 &overcast=0.7 &hud=0
+//   &festival=auremar &feast=auremar &feastin=60 (a festival cried, that many hours off) &own=hauler,runner,stout (the player's ships, one of each design named; pick them with &ship=0&mine=1; &lineup=1 sets them abreast at sea — use with &speed=0) &fx=1 (fire one of every effect) &season=2 &overcast=0.7 &hud=0
 // Keys: 1-4 overlays, T +3 hours, P pause, F festival, B bless, L lightning.
 // ---------------------------------------------------------------------------
 import { PORT, PORTS, WATERS, createWorld, hourOf, stepWorld } from '../sim';
+import { OWN_FACTION } from '../sim/data';
+import { issue } from '../sim/command';
+import { launchCost } from '../sim/fleet';
 import { advance } from '../sim/sim';
-import type { FxKind, Selection, World } from '../sim/types';
+import type { DesignId, FxKind, Selection, World } from '../sim/types';
 import { spawnCell } from '../sim/weather';
 import { createRenderer, type Lang, type Quality } from './index';
 
@@ -19,6 +22,21 @@ const flag = (k: string, d = false) => (q.has(k) ? q.get(k) !== '0' && q.get(k) 
 let world: World = createWorld(num('seed', 20261203));
 const days = num('days', 0);
 if (days > 0) advance(world, 24 * days);
+for (const d of (q.get('own') ?? '').split(',').filter(Boolean)) {
+  world.factions[OWN_FACTION].treasury += launchCost(world, d as DesignId).gold;
+  issue(world, { do: 'launch', port: q.get('home') ?? 'auremar', pay: 'gold', design: d as DesignId, strategy: 'steady' });
+}
+if (q.has('ownrun')) advance(world, num('ownrun', 12));
+let lineupAt: { x: number; y: number } | null = null;
+if (flag('lineup')) {
+  // abreast on open water (&at=x,y), alone on the sea, all heading the same way: to tell the designs apart by eye
+  const [ax, ay] = (q.get('at') ?? '120,330').split(',').map(Number);
+  const at = { x: ax, y: ay };
+  world.ships = world.ships.filter((s) => s.own);
+  const mine = world.ships.filter((s) => s.alive && s.own);
+  mine.forEach((s, i) => { s.pos = { x: at.x + (i - (mine.length - 1) / 2) * num('gap', 26), y: at.y }; s.heading = num('head', 0); s.state = 'sailing'; s.portId = null; });
+  lineupAt = { x: at.x, y: at.y };
+}
 if (q.has('season')) world.t += 24 * 24 * ((num('season', 0) - Math.floor(world.t / 24 / 24)) & 3);
 
 function setHour(h: number) {
@@ -69,6 +87,7 @@ if (q.has('sel')) {
   selection = PORT[id] ? { kind: 'port', id } : { kind: 'water', id };
   renderer.setSelection(selection);
 }
+if (lineupAt) renderer.focusOn(lineupAt, { distance: num('dist', 130), instant: true });
 let shipFocus = q.has('ship') ? num('ship', 0) : -1;
 
 function fire(kind: FxKind, x: number, y: number, extra: Partial<{ shipId: string; portId: string; power: number }> = {}) {
@@ -94,7 +113,7 @@ function loop(now: number) {
   let dt = realDt * speed;
   while (dt > 1e-6) { const step = Math.min(0.1, dt); stepWorld(world, step); dt -= step; }
   if (shipFocus >= 0 && frames > 2) {
-    const s = world.ships.filter((x) => x.alive && (q.get('kind') ? x.kind === q.get('kind') : true) && (flag('sailing') ? x.state !== 'docked' : true))[shipFocus];
+    const s = world.ships.filter((x) => x.alive && (flag('mine') ? !!x.own : true) && (q.get('kind') ? x.kind === q.get('kind') : true) && (flag('sailing') ? x.state !== 'docked' : true))[shipFocus];
     if (s) {
       selection = { kind: 'ship', id: s.id };
       if (!flag('nosel')) renderer.setSelection(selection);

@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { TICK } from '../sim/chronicle';
 import { FACTION, PORT } from '../sim/data';
 import { flagHouse } from '../sim/flag';
-import type { Ship, World } from '../sim/types';
+import type { DesignId, Ship, World } from '../sim/types';
+import { isDesign } from '../sim/yard';
 import { FOG_GLSL, U, swell, type Env } from './env';
 import { BERTH_REACH, BERTH_SLOTS, berthPose, berthWeight, glideLimit, glideStep } from './berth';
 import { GlowPoints, premultiplied } from './points';
@@ -102,9 +103,148 @@ function pennant(m: Mesher, x: number, y: number, len: number, wid: number, col:
 const MAST = rgb('#6b5240');
 const WARMWIN = mul3(rgb('#ffcf7a'), 1.6);
 
-interface ShipGeo { geo: THREE.BufferGeometry; lantern: [number, number, number]; lanternCol: RGB; len: number }
+/** the yard's designs that are drawn as ships of their own (the plain trader is the ship every house sails) */
+export type Drawn = Exclude<DesignId, 'trader'>;
 
-function buildShip(kind: Ship['kind'], factionId: string, cls: number): ShipGeo {
+/**
+ * What one ship is drawn as: 'pirate', 'guardian', a merchant by the size of its hold ('merchant0'..'merchant2') —
+ * or, for one of the player's ships built to another design than the plain trader's, that design: a broad hauler
+ * is a broad ship and a runner a tall-rigged one however far their holds have been widened since (sim/yard.ts).
+ * The shape says which design it is, as the shipyard's name for it does; it says no figure.
+ */
+export function shipShape(s: Ship): string {
+  if (s.kind !== 'merchant') return s.kind;
+  const d = s.own?.design;
+  if (d && d !== 'trader' && isDesign(d)) return d;
+  return `merchant${s.capacity < 55 ? 0 : s.capacity < 84 ? 1 : 2}`;
+}
+
+const WOODS = ['#8a5c3c', '#7a5236', '#96684a'];
+const CRATES = ['#b8946a', '#9a7450'];
+
+/** the stern lantern on its post, and where its glow sits */
+function sternLantern(m: Mesher, sx: number, sdk: number): [number, number, number] {
+  m.box(sx + 0.3, sdk + 1.4, 0, 0.1, 1.0, 0.1, MAST);
+  m.fx({ glow: 1 }); m.box(sx + 0.3, sdk + 2.35, 0, 0.36, 0.46, 0.36, WARMWIN); m.fx({});
+  return [sx + 0.2, sdk + 2.6, 0];
+}
+
+/** lit windows across the stern of a cabin `cw` wide */
+function sternWindows(m: Mesher, sx: number, sdk: number, cw: number, n = 2) {
+  m.fx({ glow: 1 });
+  for (let i = 0; i < n; i++) {
+    const z = n === 1 ? 0 : lerp(-cw * 0.28, cw * 0.28, i / (n - 1));
+    m.quad([sx + 0.3, sdk + 0.35, z - 0.26], [sx + 0.3, sdk + 0.35, z + 0.26], [sx + 0.3, sdk + 0.95, z + 0.26], [sx + 0.3, sdk + 0.95, z - 0.26], WARMWIN);
+  }
+  m.fx({});
+}
+
+/**
+ * One of the player's ships that is not a plain trader. Each is known from far off by its outline:
+ *  - hauler: broad and low, bluff-bowed, pale timbers, the deck heaped with cargo under two short masts;
+ *  - runner: long and narrow with a sharp raking bow, three tall masts of narrow sails and two jibs;
+ *  - stout:  short, high-sided and dark, a castle at either end, a fighting top on a thick mast.
+ * The house's colours (stripe, sail, pennant) are worn as on any merchant: whose ship it is reads as before.
+ */
+function buildDesign(m: Mesher, design: Drawn, factionId: string): { L: number; lantern: [number, number, number] } {
+  const f = FACTION[factionId];
+  const fc = rgb(f.color), fa = rgb(f.accent), fs = rgb(f.sail);
+  const wood0 = rgb(WOODS[hashStr(factionId) % 3]);
+  const deck = rgb('#c9a878');
+  const crate = [rgb(CRATES[0]), fa, rgb(CRATES[1])];
+  if (design === 'hauler') {
+    const L = 17, B = 3.3, D = 1.35;
+    const wood = mix3(wood0, rgb('#c9a878'), 0.4);
+    const st = hull(m, { L, B, D, K: 1.3, sheer: 0.3, sternRise: 0.75, transom: 0.9, bowPow: 0.42, rake: 0.45 }, mul3(wood, 0.55), wood, fc, deck);
+    const sx = -L / 2, sdk = st[1].dk;
+    // a low cabin right across the stern
+    const cw = B * 1.65, cl = 2.7;
+    m.box(sx + cl / 2 + 0.35, sdk - 0.1, 0, cl, 1.05, cw, mix3(wood, fa, 0.35), fc);
+    sternWindows(m, sx, sdk, cw, 3);
+    // the long open deck: a row of crates along either rail and a tall heap of bales down the middle
+    for (let i = 0; i < 6; i++) {
+      const x = -4.3 + i * 1.5;
+      for (const sd of [-1, 1]) m.box(x + (sd > 0 ? 0.3 : 0), D + 0.02, sd * B * 0.52, 1.05, 0.75, 1.05, crate[(i + (sd > 0 ? 1 : 0)) % 3]);
+      if (i !== 1 && i !== 4) m.box(x + 0.15, D + 0.02, 0, 1.2, i % 2 ? 1.35 : 1.05, 1.3, crate[(i + 2) % 3]);
+    }
+    // two short masts, one broad sail on each
+    const masts: [number, number][] = [[-2.05, 9.4], [3.95, 8.6]];
+    for (const [mx, mh] of masts) {
+      m.box(mx, D, 0, 0.28, mh, 0.28, MAST);
+      squareSail(m, mx + 0.3, D + 2.3, D + mh - 0.9, B * 1.5, B * 1.25, 1.1, fs, fc);
+    }
+    const bowX = L / 2 + 0.4;
+    m.box(bowX - 0.5, st[9].dk + 0.5, 0, 2.0, 0.16, 0.16, MAST);
+    triSail(m, [bowX + 0.4, st[9].dk + 0.7, 0], [4.15, D + 7.2, 0], [4.9, D + 2.4, 0.5], 0.5, mix3(fs, fa, 0.3), null);
+    pennant(m, masts[0][0], D + masts[0][1] + 0.9, 3.6, 0.9, fc, fa);
+    m.box(masts[0][0], D + masts[0][1], 0, 0.1, 1.0, 0.1, MAST);
+    return { L, lantern: sternLantern(m, sx, sdk) };
+  }
+  if (design === 'runner') {
+    const L = 18, B = 1.95, D = 1.15;
+    const st = hull(m, { L, B, D, K: 1.6, sheer: 0.45, sternRise: 0.55, transom: 0.5, bowPow: 1.0, rake: 1.9 }, mul3(wood0, 0.5), wood0, fc, deck);
+    const sx = -L / 2, sdk = st[1].dk;
+    // a low deckhouse aft, and little else on a deck kept clear for the hands
+    m.box(sx + 2.6, sdk - 0.1, 0, 2.6, 0.8, B * 1.2, mix3(wood0, fa, 0.35), fc);
+    sternWindows(m, sx + 1.0, sdk - 0.05, B * 1.2, 1);
+    m.box(1.6, D + 0.02, 0, 0.9, 0.6, 0.9, crate[0]);
+    // three tall masts, three narrow sails on each of the forward two
+    const fore = L * 0.25, main = -0.4, miz = -L * 0.29;
+    const tall: [number, number][] = [[main, 14.6], [fore, 12.6]];
+    for (const [mx, mh] of tall) {
+      m.box(mx, D, 0, 0.24, mh, 0.24, MAST);
+      const y0 = D + 1.7, span = mh - 2.4;
+      squareSail(m, mx + 0.3, y0, y0 + span * 0.4, B * 1.7, B * 1.45, 0.9, fs, mx === main ? fc : null);
+      squareSail(m, mx + 0.3, y0 + span * 0.43, y0 + span * 0.74, B * 1.4, B * 1.1, 0.75, fs, null);
+      squareSail(m, mx + 0.3, y0 + span * 0.77, y0 + span, B * 1.05, B * 0.78, 0.6, fs, mx === main ? null : fc);
+    }
+    m.box(miz, sdk + 0.6, 0, 0.2, 9.6, 0.2, MAST);
+    triSail(m, [miz + 0.1, sdk + 1.6, 0], [miz + 0.1, sdk + 9.6, 0], [miz - 4.0, sdk + 2.2, 1.2], 0.7, fs, fc);
+    // a long bowsprit and two jibs
+    const bowX = L / 2 + 1.9;
+    m.box(bowX - 1.6, st[9].dk + 0.5, 0, 4.4, 0.16, 0.16, MAST);
+    const jib = mix3(fs, fa, 0.3);
+    triSail(m, [bowX + 0.5, st[9].dk + 0.7, 0], [fore + 0.2, D + 11.6, 0], [fore + 1.0, D + 2.2, 0.5], 0.6, jib, null);
+    triSail(m, [bowX - 1.6, st[9].dk + 0.7, 0], [fore + 0.2, D + 8.4, 0], [fore + 0.9, D + 2.0, -0.5], 0.5, jib, null);
+    pennant(m, main, D + 14.6 + 1.0, 6.0, 0.8, fc, fa);
+    m.box(main, D + 14.6, 0, 0.1, 1.1, 0.1, MAST);
+    return { L, lantern: sternLantern(m, sx, sdk) };
+  }
+  // stout
+  const L = 13.6, B = 2.9, D = 2.0;
+  const oak = mix3(wood0, rgb('#33241b'), 0.55);
+  const iron = rgb('#2c2a2e');
+  const st = hull(m, { L, B, D, K: 1.8, sheer: 0.7, sternRise: 1.5, transom: 0.82, bowPow: 0.5, rake: 0.6 }, mul3(oak, 0.55), oak, fc, rgb('#a98a62'));
+  const sx = -L / 2, sdk = st[1].dk;
+  // a tall castle aft with a walk round its top, a lower one over the bow
+  const cw = B * 1.62, cl = L * 0.27;
+  m.box(sx + cl / 2 + 0.35, sdk - 0.1, 0, cl, 1.9, cw, mix3(oak, fa, 0.3), fc);
+  for (const cx of [sx + 0.55, sx + cl + 0.15]) for (const cz of [-cw / 2 + 0.2, cw / 2 - 0.2]) m.box(cx, sdk + 1.8, cz, 0.4, 0.55, 0.4, oak);
+  sternWindows(m, sx, sdk + 0.3, cw, 2);
+  const fx0 = L * 0.3;
+  m.box(fx0, st[8].dk - 0.1, 0, L * 0.17, 1.0, B * 1.05, mix3(oak, fa, 0.3), fc);
+  // heavy timbers: a dark wale along either side
+  for (const sd of [-1, 1]) m.box(0.2, D - 0.75, sd * (B * 0.985), L * 0.5, 0.3, 0.22, iron);
+  m.box(0.6, D + 0.02, 0, 1.0, 0.7, 1.0, crate[0]);
+  m.box(1.9, D + 0.02, 0.5, 0.9, 0.7, 0.9, crate[1]);
+  // two thick masts, a fighting top on the main
+  const mainX = -0.9, mainH = 10.6;
+  m.box(mainX, D, 0, 0.38, mainH, 0.38, MAST);
+  squareSail(m, mainX + 0.35, D + 1.9, D + 6.3, B * 1.5, B * 1.3, 1.0, fs, fc);
+  m.box(mainX, D + 6.75, 0, 1.15, 0.3, 1.15, mul3(MAST, 0.85));
+  squareSail(m, mainX + 0.35, D + 7.3, D + mainH - 0.7, B * 1.0, B * 0.8, 0.7, fs, null);
+  const foreX = L * 0.24, foreH = 7.6;
+  m.box(foreX, st[8].dk + 0.8, 0, 0.3, foreH, 0.3, MAST);
+  squareSail(m, foreX + 0.35, st[8].dk + 2.2, st[8].dk + foreH, B * 1.2, B * 1.0, 0.85, fs, null);
+  m.box(L / 2 + 0.3, st[9].dk + 0.5, 0, 1.8, 0.2, 0.2, MAST);
+  pennant(m, mainX, D + mainH + 0.9, 3.8, 1.0, fc, fa);
+  m.box(mainX, D + mainH, 0, 0.1, 1.0, 0.1, MAST);
+  return { L, lantern: sternLantern(m, sx, sdk + 0.3) };
+}
+
+export interface ShipGeo { geo: THREE.BufferGeometry; lantern: [number, number, number]; lanternCol: RGB; len: number }
+
+function buildShip(kind: Ship['kind'], factionId: string, cls: number, design: Drawn | null = null): ShipGeo {
   const f = FACTION[factionId];
   const m = new Mesher();
   m.grad = 0.6;
@@ -112,7 +252,9 @@ function buildShip(kind: Ship['kind'], factionId: string, cls: number): ShipGeo 
   let lantern: [number, number, number] = [0, 3, 0];
   let lanternCol: RGB = rgb('#ffcf7a');
   let L = 14;
-  if (kind === 'merchant') {
+  if (kind === 'merchant' && design) {
+    ({ L, lantern } = buildDesign(m, design, factionId));
+  } else if (kind === 'merchant') {
     const big = cls === 2, small = cls === 0;
     L = small ? 11.5 : big ? 16.5 : 14;
     const B = small ? 2.0 : big ? 3.0 : 2.55;
@@ -207,6 +349,12 @@ function buildShip(kind: Ship['kind'], factionId: string, cls: number): ShipGeo 
     m.fx({ glow: 1 }); m.box(sx + 0.5, st[0].dk + 1.8, 0, 0.36, 0.46, 0.36, mul3(lanternCol, 1.8)); m.fx({});
   }
   return { geo: m.build(), lantern, lanternCol, len: L };
+}
+
+/** the mesh of one shape (shipShape) in one house's colours */
+export function shipGeo(kind: Ship['kind'], look: string, shape: string): ShipGeo {
+  const cls = /^merchant[0-2]$/.test(shape) ? Number(shape.slice(-1)) : 0;
+  return buildShip(kind, look, cls, shape === 'hauler' || shape === 'runner' || shape === 'stout' ? shape : null);
 }
 
 // --- wakes -------------------------------------------------------------------------
@@ -335,10 +483,10 @@ export class Ships {
 
   /** `look`: the house whose colours the ship wears (its own; for the player's, the house whose flag it flies) */
   private geoFor(s: Ship, look: string = s.factionId): ShipGeo {
-    const cls = s.kind === 'merchant' ? (s.capacity < 55 ? 0 : s.capacity < 84 ? 1 : 2) : 0;
-    const key = `${s.kind}|${look}|${cls}`;
+    const shape = shipShape(s);
+    const key = `${look}|${shape}`;
     let g = this.geos.get(key);
-    if (!g) { g = buildShip(s.kind, look, cls); this.geos.set(key, g); }
+    if (!g) { g = shipGeo(s.kind, look, shape); this.geos.set(key, g); }
     return g;
   }
 
