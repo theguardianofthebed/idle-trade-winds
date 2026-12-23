@@ -97,6 +97,8 @@ function variant(key: string, p: Record<string, string | number>, factions?: str
   }
   // …word heard this very day is not "0 days old", nor yesterday's "1 days old"
   if (key === 'why.dearThere' && (p.age === 0 || p.age === 1)) return p.age ? 'why.dearThere.one' : 'why.dearThere.today';
+  // …one day from home
+  if (key === 'why.longing' && p.days === 1) return 'why.longing.one';
   // …one hand, one road
   if ((key === 'ev.desertion' || key === 'why.shunned') && p.n === 1) return key + '.one';
   // …a ship that came in with less than she set out with (pirates had some of it, or all) did not lose by a fallen price

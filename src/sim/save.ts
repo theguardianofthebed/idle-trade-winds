@@ -189,6 +189,19 @@ function upgradeFrom18(w: World) {
   w.version = 19;
 }
 
+/** version 19 → 20: each ship of the player's counts its homecomings as its home harbour's own ship (home.ts). A
+ *  ship of an old world begins that count now; one lying in its home harbour is a caller there like any other until
+ *  it has been away and come home again. */
+function upgradeFrom19(w: World) {
+  for (const s of w.ships) {
+    if (!s.own) continue;
+    s.own.homeCalls = 0;
+    s.own.homeGain = 0;
+    s.own.homeT = w.t;
+  }
+  w.version = 20;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -209,6 +222,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 16) upgradeFrom16(w);
     if (w.version === 17) upgradeFrom17(w);
     if (w.version === 18) upgradeFrom18(w);
+    if (w.version === 19) upgradeFrom19(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     // (houses left at one another's throats by the rules before 2026-12-13 are counted as at feud: relations.ts)

@@ -6,6 +6,8 @@ import { lastDays } from '../sim/daybook';
 import { DIALS, RULE_IDS, ownShips } from '../sim/fleet';
 import { REGULAR, regularGain, regularPorts, regularRate } from '../sim/regular';
 import { ROAM, isGuest, roamCalls, roamGain, roamEdge, roamRate, welcomingPorts } from '../sim/roam';
+import { HOME, daysFromHome, homeCalls, homeDue, homeGain, homeRate, isHome } from '../sim/home';
+import { ownEdges } from '../sim/flag';
 import { openPorts } from '../sim/data';
 import { SCORE, ratesOf, scoreOf, shipLastDays, toPurse, type Rates, type StretchSpan } from '../sim/shipbook';
 import type { FleetTally, Setting, Ship, ShipTally, World } from '../sim/types';
@@ -151,13 +153,47 @@ export function roamHtml(w: World, s: Ship): string {
   const came = n > 0 ? ' ' + t(n > 1 ? 'sb.roam.gain' : 'sb.roam.gain.one', { n, gold: fmt(Math.round(roamGain(s))) }) : '';
   const line = (say: string, tip = '') => `<p class="bk-sub sb-reg sb-roam"${tip ? ` title="${esc(tip)}"` : ''}><span>${t('sb.roam')}</span> ${say}${came}</p>`;
   if (rate <= 0) return line(t('sb.roam.low', rule));
-  const here = s.state === 'docked' && s.portId && isGuest(s, s.portId) ? s.portId : null;
+  // (…unless this is its home harbour and the home harbour's price is the one it is paid: only one of the two is — sim/flag.ts)
+  const here = s.state === 'docked' && s.portId && isGuest(s, s.portId) && ownEdges(w, w.ports[s.portId], s).roam > 0 ? s.portId : null;
   if (here) return line(t('sb.roam.now', { ...rule, pct: pctOf(roamEdge(w, s, here)), port: `<b>${esc(portName(here))}</b>` }), t('sb.roam.how', rule));
   // (the harbours that would turn out for it today: those never called at first, then the longest away)
   const at = welcomingPorts(w, s, openPorts(w).map((p) => p.id).filter((p) => p !== s.portId));
   const names = at.slice(0, ROAM_NAMED).map((p) => `<b>${esc(portName(p))}</b>`).join(' · ');
   const ports = !at.length ? t('sb.roam.nowhere') : at.length > ROAM_NAMED ? t('sb.roam.more', { ports: names, n: at.length - ROAM_NAMED }) : names;
   return line(t('sb.roam.next', { ...rule, ports }), t('sb.roam.how', rule));
+}
+
+/**
+ * In the ship's book: the ship's home harbour and what it does for its own ship (sim/home.ts) — whether the ship
+ * lies there now as the harbour's own, what it will be given when it comes home and how long it has been away, and
+ * what the homecomings have come to; or, for a captain who goes his own way, which dial would change it. The
+ * figures are the rule's own (HOME, homeRate): nothing is copied. ('' when the rule is switched off.)
+ */
+export function homeHtml(w: World, s: Ship): string {
+  if (!s.own || HOME.edge <= 0) return '';
+  const rate = homeRate(s);
+  const port = `<b>${esc(portName(s.homePortId))}</b>`;
+  const rule = { port, pct: pctOf(rate), most: pctOf(HOME.edge), from: Math.round(HOME.from * 100), full: Math.round(HOME.full * 100) };
+  const n = homeCalls(s);
+  const came = n > 0 ? ' ' + t(n > 1 ? 'sb.home.gain' : 'sb.home.gain.one', { n, gold: fmt(Math.round(homeGain(s))) }) : '';
+  const line = (say: string, tip = '') => `<p class="bk-sub sb-reg sb-home"${tip ? ` title="${esc(tip)}"` : ''}><span>${t('sb.home')}</span> ${say}${came}</p>`;
+  if (rate <= 0) return line(t('sb.home.low', rule));
+  const lying = s.state === 'docked' && s.portId === s.homePortId;
+  if (lying && isHome(s, s.homePortId)) {
+    // (of a regular's price, a long-absent sail's and the home harbour's only one is paid on a quay — sim/flag.ts:
+    //  where another of them is the better, the line says so instead of promising this one on top)
+    const paid = ownEdges(w, w.ports[s.homePortId], s);
+    if (paid.home > 0) return line(t('sb.home.now', { ...rule, pct: pctOf(paid.home) }), t('sb.home.how', rule));
+    return line(t('sb.home.other', { ...rule, pct: pctOf(paid.regular + paid.roam), what: t(paid.regular > 0 ? 'sb.reg' : 'sb.roam') }), t('sb.home.how', rule));
+  }
+  // (lying at home without having come home to trade under this dial — just launched, or the dial turned up at the quay)
+  if (lying) return line(t('sb.home.fresh', rule), t('sb.home.how', rule));
+  // (on the way home now: what it was promised when it put to sea — less than the dial says if that was turned up
+  //  since, nothing if it put to sea for another harbour and was turned for home)
+  const due = homeDue(s);
+  if (due < rate) return line(t(due > 0 ? 'sb.home.capped' : 'sb.home.turned', { ...rule, due: pctOf(due) }), t('sb.home.how', rule));
+  const days = Math.round(daysFromHome(w, s));
+  return line(t(days >= 2 ? 'sb.home.next' : 'sb.home.next.near', { ...rule, days }), t('sb.home.how', rule));
 }
 
 /** in the panel of one of the player's ships: the ship's own book */
@@ -179,6 +215,7 @@ export function ownBookHtml(w: World, s: Ship): string {
   }
   out += regularsHtml(w, s);
   out += roamHtml(w, s);
+  out += homeHtml(w, s);
   out += scoreHtml(w, s);
   return out + '</section>';
 }

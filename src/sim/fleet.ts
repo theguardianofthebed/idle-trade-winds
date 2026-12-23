@@ -194,7 +194,7 @@ export function launchOwn(w: World, portId: string, pay: Pay, strategy: OwnPrese
   s.gold = OWN_FLOAT;
   s.morale = 0.78;
   s.busyUntil = w.t + 1.5;
-  s.own = { strategy, auto: true, order: null, waitT: 0, unbidden: 0, paid: 0, rules: { ...STRATEGY_RULES[strategy] }, idleT: 0, design, packed: 0, tally: emptyShipTally(), bookT: w.t, stretches: [], turned: 0, calls: [], regularGain: 0, seen: { [portId]: w.t }, roamCalls: 0, roamGain: 0, logbook: [] };
+  s.own = { strategy, auto: true, order: null, waitT: 0, unbidden: 0, paid: 0, rules: { ...STRATEGY_RULES[strategy] }, idleT: 0, design, packed: 0, tally: emptyShipTally(), bookT: w.t, stretches: [], turned: 0, calls: [], regularGain: 0, seen: { [portId]: w.t }, roamCalls: 0, roamGain: 0, homeT: w.t, homeCalls: 0, homeGain: 0, logbook: [] };
   applyStrategy(s, strategy);
   openShipBook(s, w.t); // (the ship's own book begins with the setting it is launched with)
   w.ships.push(s);

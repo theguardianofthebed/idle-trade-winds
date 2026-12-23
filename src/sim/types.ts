@@ -305,6 +305,15 @@ export interface OwnShip {
   /** how often it has been welcomed so, and what that welcome's price has come to in gold (roam.ts) */
   roamCalls: number;
   roamGain: number;
+  /** lying in its home harbour as the harbour's own ship, for the stay it came home on, and the price it is given (home.ts) */
+  athome?: { rate: number };
+  /** under way for its home harbour: what the 'honor' dial stood for when it put to sea (home.ts) */
+  homing?: { rate: number };
+  /** when it last came home to trade, or left home (hour; home.ts: the pull of home grows with the days away) */
+  homeT?: number;
+  /** how often it has come home as its harbour's own, and what the home harbour's price has come to in gold (home.ts) */
+  homeCalls: number;
+  homeGain: number;
   /** its last voyages, one by one, newest first (logbook.ts) */
   logbook: Voyage[];
   /** what is noted of the voyage under way for the line it will leave in the logbook: the reasons the captain gave
@@ -347,6 +356,8 @@ export interface Voyage {
   late?: boolean;
   /** it came in as a sail long unseen: the gold the harbour's welcome added to what it sold for (roam.ts) */
   welcome?: number;
+  /** it came home as its harbour's own ship: the gold the home harbour's price added to what it sold for (home.ts) */
+  home?: number;
 }
 
 /** a setting of a ship's strategy: the four dials and the five switches */

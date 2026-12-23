@@ -11,9 +11,10 @@ import { IDLE_HOURS, ownStandingOrders } from './fleet';
 import { buyCost, consRate, priceFor, sellValue, targetStock } from './economy';
 import { portPath, portPathWaters, seaPath, pathLength } from './nav';
 import { bountyChase, dangerSeen, nerve, nerveTold } from './nerve';
-import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, kinPrice, noteEdgeGain, noteFlagGain, plainDuesOf, regularPart, roamPart, standingOf } from './flag';
+import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, kinPrice, noteEdgeGain, noteFlagGain, ownEdges, ownParts, plainDuesOf, standingOf } from './flag';
 import { isRegular, noteCall, noteRegularGain } from './regular';
 import { noteLanding, noteLeaving, noteRoamGain, roamEdge } from './roam';
+import { daysFromHome, homePull as pullOfHome, pullTold, noteHomeAstray, noteHomeGain, noteHomeLanding, noteHomeLeaving } from './home';
 import { ORDER, bountyOn, claim, tooLate } from './orders';
 import { PATRON, notePatronGain, patronStep } from './patron';
 import { fedHome, shiftRelation, undercut } from './relations';
@@ -108,6 +109,21 @@ function shelf(dest: string, g: GoodId, believed: number): number {
 }
 
 /** how long this ship reckons a voyage will take, harbour to harbour (hours) */
+/** the reasons a captain gives for a road: six at most, in the order he came to them — but the better price he
+ *  reckoned with as a regular, a sail long unseen or his home harbour's own ship, and the pull of home (regular.ts,
+ *  roam.ts, home.ts), are never the ones left out: a dial must not act where the captain does not say so. (Until
+ *  2026-12-24 the sixth place went to whichever reason came first, and one captain in ten who had reckoned with
+ *  such a price did not name it: found in review.) */
+const SAID = 6;
+const HOME_SAID = new Set(['why.homeShip', 'why.longing', 'why.regular', 'why.longAway']);
+function sayOf(reasons: Reason[]): Reason[] {
+  if (reasons.length <= SAID) return reasons;
+  const must = reasons.filter((r) => HOME_SAID.has(r.key));
+  if (!must.length) return reasons.slice(0, SAID);
+  let room = SAID - must.length;
+  return reasons.filter((r) => HOME_SAID.has(r.key) || room-- > 0);
+}
+
 const voyageHours = (s: Ship, from: string, to: string) => (portPath(from, to).len / (s.baseSpeed * 24) + 0.45) * 24;
 
 /** greedily fill the hold with whatever earns the best margin at `dest` */
@@ -342,7 +358,9 @@ export function merchantPlan(w: World, s: Ship) {
     const haste = Math.pow(days, 1 - 0.6 * (tr.greed - 0.5));
     // a harbour where a return cargo waits is worth more than one where it does not
     const onward = key === 'opt.trade' ? prospect(w, s, d.id) * CARGO.onward : 0;
-    const raw = (profit * habit * homeTie + onward - riskCost) / haste + novelty + homePull + grudge + duty;
+    // (a captain of the player's set to hold to home feels its pull the more the longer he has been away: home.ts)
+    const longing = pullOfHome(w, s, d.id);
+    const raw = (profit * habit * homeTie + onward - riskCost) / haste + novelty + homePull + grudge + duty + longing;
     const score = raw + gauss(w) * noiseScale * (Math.abs(raw) + 12);
 
     if (key === 'opt.trade' && bundle.top) {
@@ -365,9 +383,14 @@ export function merchantPlan(w: World, s: Ship) {
     if (homeTie > 1.2) reasons.push({ key: 'why.homeTie', params: { port: d.id }, weight: 0.4 });
     if (key === 'opt.trade' && patronStep(w.ports[d.id], s.factionId) >= 1) reasons.push({ key: 'why.patron', params: { port: d.id }, weight: 0.3 });
     else if (key === 'opt.trade' && kinHarbour(w, s, d.id)) reasons.push({ key: 'why.kin', params: { port: d.id }, weight: 0.25 });
-    if (key === 'opt.trade' && isRegular(w, s, d.id, days * 24)) reasons.push({ key: 'why.regular', params: { port: d.id }, weight: 0.25 });
+    // (his home harbour makes much of its own ship, if he is one to hold to it — and then that is the one better
+    //  price of his own doing he is given there: home.ts, flag.ts ownEdges)
+    const atHome = s.own && d.id === s.homePortId ? ownEdges(w, w.ports[d.id], s, voyageHours(s, here.id, d.id)).home > 0 : false;
+    if (key === 'opt.trade' && atHome) reasons.push({ key: 'why.homeShip', params: { port: d.id }, weight: 0.25 });
+    if (pullTold(w, s, d.id)) reasons.push({ key: 'why.longing', params: { port: d.id, days: Math.round(daysFromHome(w, s)) }, weight: 0.3 });
+    if (key === 'opt.trade' && !atHome && isRegular(w, s, d.id, days * 24)) reasons.push({ key: 'why.regular', params: { port: d.id }, weight: 0.25 });
     // (…and where he has long been away from, if he is one to roam: the same hours his cargo was reckoned with — roam.ts)
-    if (key === 'opt.trade' && roamEdge(w, s, d.id, voyageHours(s, here.id, d.id)) > 0) reasons.push({ key: 'why.longAway', params: { port: d.id }, weight: 0.25 });
+    if (key === 'opt.trade' && !atHome && roamEdge(w, s, d.id, voyageHours(s, here.id, d.id)) > 0) reasons.push({ key: 'why.longAway', params: { port: d.id }, weight: 0.25 });
     // (a captain who has reckoned a bounty into his cargo says so — first of all, and with most weight, when it is
     //  a fair part of what the voyage should make)
     if (key === 'opt.trade' && bundle.bounty >= ORDER.told) {
@@ -453,7 +476,7 @@ export function merchantPlan(w: World, s: Ship) {
     key: best.key === 'opt.trade' ? 'goal.trade' : 'goal.ballast',
     params: { port: dest, from: here.id, good: top ?? '', qty: cargoUnits(s), expected: Math.round(expected) },
     // (the captain's habit of staking little or much is said last, and gives way to the reasons of this one choice)
-    reasons: [...best.reasons, ...(best.stake ? [{ key: best.stake === 'high' ? 'why.stakeHigh' : 'why.stakeLow', weight: best.stake === 'high' ? 0.25 : 0.2 }] : [])].slice(0, 6),
+    reasons: sayOf([...best.reasons, ...(best.stake ? [{ key: best.stake === 'high' ? 'why.stakeHigh' : 'why.stakeLow', weight: best.stake === 'high' ? 0.25 : 0.2 }] : [])]),
     options: shown,
   };
   // (one of the player's ships keeps what its captain said of the road for its logbook: logbook.ts)
@@ -538,6 +561,8 @@ export function depart(w: World, s: Ship, dest: string) {
   notePacked(s, cargoUnits(s));
   // (it is no harbour's guest once it has left, and what it may count on where it is bound is kept: roam.ts)
   noteLeaving(w, s, dest, from ? voyageHours(s, from, dest) : 0);
+  // (…nor its home harbour's own ship on the quay; bound for home, the dial as it stands is the most that will be worth: home.ts)
+  noteHomeLeaving(w, s, dest);
   s.state = 'sailing';
   s.portId = null;
   s.destPortId = dest;
@@ -598,8 +623,11 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
 
   // (a call: a harbour knows a ship that keeps coming back — regular.ts. A ship chased back empty to the harbour it
   //  left, or into another than it was bound for, has not come to trade.
-  //  …and one that has not been in for a long while is made much of for this stay — roam.ts.)
-  if (!m.trip || portId === m.trip.to) { noteCall(w, s, portId); noteLanding(w, s, portId); }
+  //  …and one that has not been in for a long while is made much of for this stay — roam.ts.
+  //  …and one that has come home, if its captain holds to home, is its harbour's own ship for this stay — home.ts.)
+  if (!m.trip || portId === m.trip.to) { noteCall(w, s, portId); noteLanding(w, s, portId); noteHomeLanding(w, s, portId); }
+  // (driven into another harbour, and the voyage ends here: what it was promised at home for that voyage is over)
+  else noteHomeAstray(s);
 
   // --- sell everything
   const tariff = duesOf(w, port, s);
@@ -644,13 +672,13 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   //  — and the regular's part of the better price goes into the ship's own book (regular.ts)
   const byKin = kinPrice(w, port, s);
   const better = (revenue * dearer) / (1 + dearer);
-  const mine = regularPart(w, port, s, better);
-  const far = roamPart(w, port, s, better);
-  if (patron >= 1) notePatronGain(port, s.factionId, (byKin ? 0 : better - mine - far) + (revenue / (1 + dearer)) * plainDuesOf(w, port, s));
-  if (byKin) noteFlagGain(w, s, better - mine - far);
+  const { regular: mine, roam: far, home: homes } = ownParts(w, port, s, better);
+  if (patron >= 1) notePatronGain(port, s.factionId, (byKin ? 0 : better - mine - far - homes) + (revenue / (1 + dearer)) * plainDuesOf(w, port, s));
+  if (byKin) noteFlagGain(w, s, better - mine - far - homes);
   // (the harbour's dues are taken from the whole price: the ship keeps the rest of it)
   noteRegularGain(s, mine * (1 - tariff));
   noteRoamGain(s, far * (1 - tariff));
+  noteHomeGain(s, homes * (1 - tariff));
   noteFlagGain(w, s, duesSpared(w, port, s, revenue));
   const tax = revenue * tariff;
   revenue -= tax;
@@ -744,7 +772,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
       }
     }
     // (one of the player's ships writes the voyage into its logbook: logbook.ts)
-    logVoyage(w, s, trip, portId, units, revenue, profit, units > 0 || trip.spent > 0, bounty, late, far * (1 - tariff));
+    logVoyage(w, s, trip, portId, units, revenue, profit, units > 0 || trip.spent > 0, bounty, late, far * (1 - tariff), homes * (1 - tariff));
     m.trip = undefined;
     // (a change of strategy made while this voyage was under way counts from here: shipbook.ts)
     voyageOver(w, s);

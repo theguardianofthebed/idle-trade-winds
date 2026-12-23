@@ -50,6 +50,7 @@ export const NEWS: NewsItem[] = [
   { n: 22, day: '2026-12-23', id: 'polish', say: { log: 'lb.title', wait: 'own.mode.manual' } },
   { n: 23, day: '2026-12-23', id: 'roam', say: { wander: 'trait.wander', far: 'own.dial.wander.hi', path: 'own.strat.pathfinder', book: 'sb.title' } },
   { n: 24, day: '2026-12-23', id: 'card', say: { back: 'back.title', next: 'next.title' } },
+  { n: 25, day: '2026-12-24', id: 'home', say: { honor: 'trait.honor', hi: 'own.dial.honor.hi', prov: 'own.strat.provider', book: 'sb.title', home: 'sb.home' } },
 ];
 
 /** the highest number there is: what a player who has seen everything has seen */

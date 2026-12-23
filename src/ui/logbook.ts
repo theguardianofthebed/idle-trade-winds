@@ -32,6 +32,8 @@ function marksOf(v: Voyage): string[] {
   if (v.late) out.push(`<span class="lb-mark bad">${t('lb.mark.late')}</span>`);
   // (it came in as a sail long unseen, and what that welcome added to the sale)
   if (v.welcome) out.push(`<span class="lb-mark bid">${t('lb.mark.guest', { gold: fmt(v.welcome) })}</span>`);
+  // (it came home as its harbour's own ship, and what the home harbour's price added to the sale)
+  if (v.home) out.push(`<span class="lb-mark bid">${t('lb.mark.home', { gold: fmt(v.home) })}</span>`);
   if (v.meant && v.meant !== v.to) out.push(`<span class="lb-mark">${tx('lb.mark.meant', { port: v.meant })}</span>`);
   return out;
 }

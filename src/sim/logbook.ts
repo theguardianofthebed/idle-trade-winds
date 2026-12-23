@@ -47,10 +47,11 @@ const tenth = (x: number) => Math.round(x * 10) / 10;
  * A voyage has been reckoned to the end in this harbour (merchants.ts — the one place where a voyage ends).
  * `told`: it carried or bought something — the same voyages the books count; an empty passage leaves no line.
  * `got` is what the market paid after the harbour's dues; `bounty` what a harbour's order paid on top (in `profit`);
- * `welcome` the part of `got` that was the better price of a harbour the ship had long been away from.
+ * `welcome` the part of `got` that was the better price of a harbour the ship had long been away from, `home`
+ * the part that was its home harbour's price for its own ship.
  * Whatever was noted for the voyage is cleared either way: the next one begins clean.
  */
-export function logVoyage(w: World, s: Ship, trip: NonNullable<MerchantMemory['trip']>, portId: string, sold: number, got: number, profit: number, told: boolean, bounty = 0, late = false, welcome = 0) {
+export function logVoyage(w: World, s: Ship, trip: NonNullable<MerchantMemory['trip']>, portId: string, sold: number, got: number, profit: number, told: boolean, bounty = 0, late = false, welcome = 0, home = 0) {
   const o = s.own;
   if (!o) return;
   const noted = o.setOut;
@@ -73,6 +74,8 @@ export function logVoyage(w: World, s: Ship, trip: NonNullable<MerchantMemory['t
   if (late) v.late = true;
   // (it came in as a sail long unseen: what the harbour's welcome added to the price of what it sold — roam.ts)
   if (welcome >= 0.5) v.welcome = Math.round(welcome);
+  // (it came home as its harbour's own ship: what the home harbour's price added to what it sold for — home.ts)
+  if (home >= 0.5) v.home = Math.round(home);
   (o.logbook ||= []).unshift(v);
   if (o.logbook.length > LOGBOOK.kept) o.logbook.length = LOGBOOK.kept;
 }
