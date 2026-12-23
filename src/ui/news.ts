@@ -49,6 +49,7 @@ export const NEWS: NewsItem[] = [
   { n: 21, day: '2026-12-22', id: 'shapes', say: { hauler: 'own.design.hauler', runner: 'own.design.runner', stout: 'own.design.stout' } },
   { n: 22, day: '2026-12-23', id: 'polish', say: { log: 'lb.title', wait: 'own.mode.manual' } },
   { n: 23, day: '2026-12-23', id: 'roam', say: { wander: 'trait.wander', far: 'own.dial.wander.hi', path: 'own.strat.pathfinder', book: 'sb.title' } },
+  { n: 24, day: '2026-12-23', id: 'card', say: { back: 'back.title', next: 'next.title' } },
 ];
 
 /** the highest number there is: what a player who has seen everything has seen */
@@ -69,10 +70,14 @@ export function unseenNews(seen: number | null | undefined): NewsItem[] {
 /** "12-19": the day as it is printed beside an entry (the year is the same for all of them for a long while yet) */
 const shortDay = (day: string) => day.slice(5);
 
-function itemHtml(x: NewsItem): string {
+/** `fold`: only what it is, in one line — where to see it opens at a press (on a card that has much else to say) */
+function itemHtml(x: NewsItem, fold = false): string {
   const names: Record<string, string> = {};
   for (const [hole, key] of Object.entries(x.say ?? {})) names[hole] = t(key);
-  return `<li class="nw-item"><p class="nw-what"><b>${esc(t('news.' + x.id, names))}</b><small>${esc(shortDay(x.day))}</small></p><p class="nw-how">${esc(t('news.' + x.id + '.how', names))}</p></li>`;
+  const what = `<b>${esc(t('news.' + x.id, names))}</b><small>${esc(shortDay(x.day))}</small>`;
+  const how = `<p class="nw-how">${esc(t('news.' + x.id + '.how', names))}</p>`;
+  if (fold) return `<li class="nw-item"><details class="nw-fold"><summary class="nw-what">${what}</summary>${how}</details></li>`;
+  return `<li class="nw-item"><p class="nw-what">${what}</p>${how}</li>`;
 }
 
 /** above a long card: one line that says how many things are new, and leads down to them (app.ts: 'news-jump') */
@@ -80,12 +85,20 @@ export const newsJumpHtml = (n: number) => (n > 0 ? `<p class="wb-jump"><button 
 
 /**
  * A list of entries under a small heading ('' for none). `more`: how many further entries there are that are not
- * listed — said in one line that names the place in the menu where all of them are.
+ * listed — said in one line that names the place in the menu where all of them are. `fold`: each entry is one line
+ * that opens at a press (cardNewsHtml).
  */
-export function newsListHtml(items: NewsItem[], more = 0, heading = true): string {
+export function newsListHtml(items: NewsItem[], more = 0, heading = true, fold = false): string {
   if (!items.length) return '';
   let out = heading ? `<h4 class="bk-h nw-h">${t('news.title')}</h4>` : '';
-  out += `<ul class="nw">${items.map(itemHtml).join('')}</ul>`;
+  out += `<ul class="nw">${items.map((x) => itemHtml(x, fold)).join('')}</ul>`;
   if (more > 0) out += `<p class="nw-more">${esc(t('news.more', { n: more, menu: t('ui.menu'), news: t('news.title') }))}</p>`;
   return out;
 }
+
+/**
+ * What is new, at the foot of a card that meets a returning player. One entry is told in full; several are one line
+ * each and open at a press — four of them in full were a screen of text by themselves, on a card whose first
+ * business is where the ships are and what is worth a look.
+ */
+export const cardNewsHtml = (items: NewsItem[], more = 0) => newsListHtml(items, more, true, items.length > 1);

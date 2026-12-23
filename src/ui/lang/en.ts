@@ -812,6 +812,8 @@ export const en: Record<string, string> = {
   'back.week': 'The {n} days before that (day {from} to day {to})',
   'back.week.one': 'The day before that (day {to})',
   'back.events': 'Of note in those days',
+  'back.events.more': 'Show {n} more',
+  'back.folded': 'Close the side panel to see the rest of this card.',
   'news.title': 'What is new',
   'news.sub': 'What has changed since v0.5.1 · newest first',
   'news.jump': 'New in the game: {n}',
@@ -1368,6 +1370,8 @@ export const en: Record<string, string> = {
   'news.polish.how': 'Your fourth and fifth ships now carry a name tag and an arrow at the edge of the screen. A ship’s panel keeps the place you were reading (‘{log}’, say) while the world moves, and the speed that dropped for a ship set to ‘{wait}’ comes back when no ship is waiting (after a wait nobody answered, the game does not slow again). The dawn ledger and the cards end above the petitions, and the banner of a great event steps aside for them where there is room.',
   'news.roam': 'Harbours turn out for a sail long unseen',
   'news.roam.how': 'A ship with the “{wander}” dial towards “{far}” (the “{path}” setting too) is made much of in a harbour it has not come into for a long while: for that stay it buys a little cheaper and sells a little dearer. “{book}” names the harbours that would turn out for it today.',
+  'news.card': 'The card that meets you is shorter',
+  'news.card.how': '“{next}” now stands at the top of the “{back}” card. Each ship takes one line, and when several things are new they show as titles that open at a press. In a narrow window the card folds to its head and that list while a side panel is open, and unfolds when the panel is closed.',
   'news.wary': 'A careful captain loads nothing for a reward alone',
   'news.wary.how': 'A ship of yours with the ‘{bold}’ dial below 40 (‘{steady}’ is one) loads for a harbour’s order only what would pay without the reward. In time, it is paid the reward on those crates; too late, it has that much less at stake. A ship with the dial higher loads more for the reward, as before. The captain says so when he chooses his cargo that way (click the ship).',
 };

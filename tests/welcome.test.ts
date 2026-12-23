@@ -1,4 +1,5 @@
 // The card that meets a player who takes up a stored world again, and the list of what is new in the game.
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SaveStore, type BlobStore, type KV } from '../src/saves';
 import { lastDays } from '../src/sim/daybook';
@@ -13,10 +14,10 @@ import { shipLine } from '../src/ui/fleet';
 import { bindWorld, setLang, t } from '../src/ui/i18n';
 import { en } from '../src/ui/lang/en';
 import { ko } from '../src/ui/lang/ko';
-import { NEWS, NEWS_LATEST, NEWS_ON_CARD, newsListHtml, unseenNews } from '../src/ui/news';
+import { NEWS, NEWS_LATEST, NEWS_ON_CARD, cardNewsHtml, newsListHtml, unseenNews } from '../src/ui/news';
 import { awayEvents } from '../src/ui/daybook';
 import { nextUp } from '../src/ui/nextup';
-import { BACK_SAY_MS, agoText, cardOnContinue, newsCardHtml, seenAfter, seenAtFirst, standNow, takeOver, welcomeHtml, welcomeHullHtml, welcomeNowHtml, worthWelcome, type Card } from '../src/ui/welcome';
+import { BACK_SAY_MS, EVS_OPEN, agoText, cardOnContinue, newsCardHtml, seenAfter, seenAtFirst, standNow, takeOver, welcomeHtml, welcomeHullHtml, welcomeNowHtml, worthWelcome, type Card } from '../src/ui/welcome';
 import { grantShip } from '../scripts/grant';
 
 const read = (html: string) => html.replace(/<[^>]*>/g, '');
@@ -232,6 +233,7 @@ describe('welcome back', () => {
     expect(welcomeHtml(w)).not.toContain('news-jump');
     // (the list comes after the ships' own matters, and before the foot of the card)
     expect(html.indexOf('class="nw"')).toBeGreaterThan(html.indexOf('away-next'));
+    expect(html.indexOf('class="nw"')).toBeGreaterThan(html.indexOf('bk-away'));
     expect(html.indexOf('class="nw"')).toBeLessThan(html.indexOf('gz-foot'));
     // nothing new: no heading for it either
     expect(read(welcomeHtml(w))).not.toContain(ko['news.title']);
@@ -275,7 +277,7 @@ describe('welcome back', () => {
     const from = markNow(w);
     advance(w, 24 * 3);
     const items = unseenNews(NEWS_LATEST - 2);
-    const list = newsListHtml(items, 5);
+    const list = cardNewsHtml(items, 5);
     const html = awayHtml(w, from, markNow(w), { items, more: 5 });
     expect(html).toContain(list);
     expect(html.indexOf(list)).toBeLessThan(html.indexOf('gz-foot'));
@@ -286,6 +288,88 @@ describe('welcome back', () => {
       expect(awayHtml(w, from, markNow(w), none)).not.toContain('class="nw"');
       expect(awayHtml(w, from, markNow(w), none)).not.toContain('news-jump');
     }
+  });
+});
+
+describe('a shorter card (2026-12-23, third turn)', () => {
+  // The card had grown to a screen and three quarters at 1440×900, with what the player can act on a screen and a
+  // half down. What these keep: the order of its parts, and that the long parts are folded, not dropped.
+  it('says what is worth a look before the ships, the week and the news', () => {
+    const { w } = fleet(3);
+    say(w, 'ko');
+    const html = welcomeHtml(w, { sinceMs: 1e9, news: unseenNews(0).slice(0, NEWS_ON_CARD), moreNews: 3 });
+    const at = (mark: string) => { const i = html.indexOf(mark); expect(i, mark).toBeGreaterThan(-1); return i; };
+    expect(at('class="away-next"')).toBeLessThan(at('bk-away'));
+    expect(at('bk-away')).toBeLessThan(at('nw-h'));
+    expect(at('nw-h')).toBeLessThan(at('gz-foot'));
+    // (the line about the world having stood still stays first: it says what kind of card this is)
+    expect(at('wb-still')).toBeLessThan(at('class="away-next"'));
+  });
+
+  it('several new things are one line each and open at a press; a single one is told outright', () => {
+    say(createWorld(7), 'ko');
+    const many = unseenNews(0).slice(0, NEWS_ON_CARD);
+    expect(many.length).toBeGreaterThan(1);
+    const folded = cardNewsHtml(many, 0);
+    expect((folded.match(/<details class="nw-fold">/g) ?? []).length).toBe(many.length);
+    expect(folded).not.toContain('<details class="nw-fold" open');
+    // (nothing is left out: every line of where to see it is still there, inside its fold)
+    for (const x of many) expect(read(folded)).toContain(read(newsListHtml([x], 0, false)).trim());
+    const one = cardNewsHtml(many.slice(0, 1), 0);
+    expect(one).not.toContain('<details');
+    expect(one).toBe(newsListHtml(many.slice(0, 1), 0));
+    // the menu's list is not folded line by line
+    expect(newsListHtml(many, 0, false)).not.toContain('nw-fold');
+  });
+
+  it('tells the first things of note outright and keeps the rest one press away', () => {
+    const { w } = fleet(1);
+    say(w, 'ko');
+    const evs = w.chronicle.slice(-4);
+    expect(evs.length).toBe(4);
+    const stood = { ...standNow(w), evs };
+    const html = welcomeHtml(w, { stood });
+    const from = html.indexOf('<details class="wb-more">');
+    const more = html.slice(from, html.indexOf('</details>', from));
+    const after = html.slice(html.indexOf('</details>', from));
+    for (const e of evs) expect(after).not.toContain(`data-ev="${e.id}"`);
+    expect(html).toContain('<details class="wb-more">');
+    const before = html.slice(0, html.indexOf('<details class="wb-more">'));
+    for (const e of evs.slice(0, EVS_OPEN)) expect(before).toContain(`data-ev="${e.id}"`);
+    for (const e of evs.slice(EVS_OPEN)) { expect(before).not.toContain(`data-ev="${e.id}"`); expect(more).toContain(`data-ev="${e.id}"`); }
+    expect(read(more)).toContain(`그 밖에 ${evs.length - EVS_OPEN}가지 더 보기`);
+    // no more than are told outright: no fold
+    expect(welcomeHtml(w, { stood: { ...stood, evs: evs.slice(0, EVS_OPEN) } })).not.toContain('wb-more');
+  });
+
+  it('both cards carry the line that is shown while a side panel folds them', () => {
+    const { w } = fleet(1);
+    say(w, 'ko');
+    const from = markNow(w);
+    advance(w, 24 * 3);
+    for (const html of [welcomeHtml(w), awayHtml(w, from, markNow(w))]) {
+      // (styles.css hides everything but the head, `.away-next` and this line: they must be children side by side)
+      expect(html).toMatch(/<div class="away-next">.*?<\/div><p class="wb-folded">/s);
+      expect(read(html)).toContain(ko['back.folded']);
+    }
+    // a card with nothing to act on (a player who never had a ship) is not folded, and says nothing of it
+    const bare = createWorld(7);
+    expect(welcomeHtml(bare, { news: unseenNews(NEWS_LATEST - 1) })).not.toContain('wb-folded');
+  });
+
+  it('the stylesheet folds only a card that has something to act on, and only beside a side panel in a narrow window', () => {
+    const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8');
+    const rule = css.match(/@media \(max-width: (\d+)px\) \{\s*\.has-insp \.awaycard:has\(\.away-next\) > :not\(header\):not\(\.away-next\):not\(\.wb-folded\) \{ display: none; \}/);
+    expect(rule).not.toBeNull();
+    // (the card is 380 wide and stands 412 from the right beside a panel; the chronicle ends 385 from the left)
+    expect(Number(rule![1])).toBeGreaterThanOrEqual(385 + 380 + 412);
+    expect(css).toMatch(/\.wb-folded \{ display: none;/);
+    // (and in that same state the line that says how to have the rest back is shown)
+    expect(css).toMatch(/@media \(max-width: \d+px\) \{[^@]*\.has-insp \.awaycard:has\(\.away-next\) > \.wb-folded \{ display: block; \}/);
+    // Esc then shuts the side panel, not the card (app.ts: the card's news was not in view)
+    const app = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+    expect(app.indexOf('this.awayFolded()) this.select(null)')).toBeGreaterThan(-1);
+    expect(app.indexOf('this.awayFolded()) this.select(null)')).toBeLessThan(app.indexOf('else if (this.awayCard) this.closeAway(true)'));
   });
 });
 

@@ -458,6 +458,8 @@ export class App {
       return;
     }
     const k = e.key;
+    // (a fold of the card that has the keyboard opens and shuts at Space, as a fold does: it is not the pause)
+    if (k === ' ' && (e.target as HTMLElement | null)?.closest?.('summary')) return;
     if (k === ' ') { e.preventDefault(); this.togglePause(); }
     else if (k >= '1' && k <= '4') this.setSpeed(+k - 1);
     else if (k === 'Tab') { e.preventDefault(); this.toggleAlmanac(); }
@@ -466,6 +468,9 @@ export class App {
       else if (this.menuOpen) this.toggleMenu();
       // (the almanac lies over the card that meets a returning player: what is on top shuts first)
       else if (this.almOpen) this.toggleAlmanac();
+      // (a card folded beside a side panel says "close the side panel to see the rest": Esc then shuts the panel —
+      //  the card's news was not in view, and putting the card by would count it as read)
+      else if (this.awayCard && this.sel && this.awayFolded()) this.select(null);
       else if (this.awayCard) this.closeAway(true);
       else if (this.sel) this.select(null);
     } else if (k === 'f' || k === 'F') this.toggleFollow();
@@ -935,6 +940,12 @@ export class App {
    * patronage in view, or the page of the player's ships (with the founding of a fleet begun, when the line is
    * about that). The card that meets a returning player stays up: there may be more lines on it to see to.
    */
+  /** is the card in the corner folded to its head and its list just now? (styles.css: a narrow window, a side panel open) */
+  private awayFolded(): boolean {
+    const hint = this.el.away.querySelector('.wb-folded');
+    return !!hint && getComputedStyle(hint).display !== 'none';
+  }
+
   private nudge(n: HTMLElement) {
     const { ship, port, yard, nudge: kind } = n.dataset;
     // (seeing to a line of the card in the panel it led to is not "going on to something else": see bind())

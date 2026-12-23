@@ -15,10 +15,10 @@ import { lastDays, type DaybookSpan } from '../sim/daybook';
 import { OWN_MAX, ownShips, purse } from '../sim/fleet';
 import type { ChronicleEvent, World } from '../sim/types';
 import { ICON } from './icons';
-import { BOOK_WEEK, awayEvents, awayNextHtml, markNow, nextHullHtml, tallyBody, type AwayMark } from './daybook';
+import { BOOK_WEEK, awayEvents, awayNextHtml, foldedHtml, markNow, nextHullHtml, tallyBody, type AwayMark } from './daybook';
 import { shipLine } from './fleet';
 import { dayLabel, ent, esc, eventHtml, fmt, t } from './i18n';
-import { NEWS, NEWS_IN_MENU, NEWS_LATEST, NEWS_ON_CARD, newsJumpHtml, newsListHtml, unseenNews, type NewsItem } from './news';
+import { NEWS, NEWS_IN_MENU, NEWS_LATEST, NEWS_ON_CARD, cardNewsHtml, newsJumpHtml, newsListHtml, unseenNews, type NewsItem } from './news';
 
 /** how things stood when the world was taken up again: written on the card once, whatever the sea does afterwards */
 export interface Stood {
@@ -50,6 +50,9 @@ export interface Card extends WelcomeOpts {
   back: AwayMark;
   kind?: 'welcome' | 'news';
 }
+
+/** how many of the latest things of note the card tells outright (the rest open at a press) */
+export const EVS_OPEN = 2;
 
 /** below this much real time nothing is said of how long ago the world was saved (the game was only started afresh) */
 export const BACK_SAY_MS = 10 * 60 * 1000;
@@ -133,9 +136,12 @@ export function welcomeHtml(w: World, o: WelcomeOpts = {}): string {
   // (said only when the world lay long enough for somebody to wonder what the ships did meanwhile)
   if (ago) out += `<p class="wb-still">${esc(t('back.still', { ago }))}</p>`;
   const fleet = w.player.launched > 0;
-  // (what is new stands at the foot of a long card: one line at the top says that it is there, and leads to it)
+  // (what is new stands at the foot of the card: one line at the top says that it is there, and leads to it)
   if (fleet && o.news?.length) out += newsJumpHtml(o.news.length + (o.moreNews ?? 0));
   if (fleet) {
+    // What is worth a look comes first: it is what the player can act on, and it used to lie a screen and a half
+    // down, below the ships and the week. (Of the present, and kept so by app.ts while the card is up.)
+    out += `<div class="away-next">${awayNextHtml(w)}</div>${foldedHtml()}`;
     out += `<section class="bk bk-away"><div class="wb-now">${welcomeNowHtml(w)}</div>`;
     // the last days before the world was saved, as the page of the player's ships told them then
     const span = stood.span;
@@ -145,13 +151,15 @@ export function welcomeHtml(w: World, o: WelcomeOpts = {}): string {
     }
     out += `<div class="wb-hull">${welcomeHullHtml(w)}</div>`;
     out += '</section>';
-    // (of the present, and kept so by app.ts while the card is up — as on "while you were away")
-    out += `<div class="away-next">${awayNextHtml(w)}</div>`;
     if (stood.evs.length) {
-      out += `<h4 class="bk-h">${t('back.events')}</h4><ul class="log">${stood.evs.map((e) => `<li class="log-row w${e.weight}" data-ev="${e.id}"><span class="log-day">${dayLabel(e.t)}</span><span class="log-txt">${eventHtml(e)}</span></li>`).join('')}</ul>`;
+      const row = (e: ChronicleEvent) => `<li class="log-row w${e.weight}" data-ev="${e.id}"><span class="log-day">${dayLabel(e.t)}</span><span class="log-txt">${eventHtml(e)}</span></li>`;
+      const open = stood.evs.slice(0, EVS_OPEN);
+      const rest = stood.evs.slice(EVS_OPEN);
+      out += `<h4 class="bk-h">${t('back.events')}</h4><ul class="log">${open.map(row).join('')}</ul>`;
+      if (rest.length) out += `<details class="wb-more"><summary>${esc(t('back.events.more', { n: rest.length }))}</summary><ul class="log">${rest.map(row).join('')}</ul></details>`;
     }
   }
-  out += newsListHtml(o.news ?? [], o.moreNews ?? 0);
+  out += cardNewsHtml(o.news ?? [], o.moreNews ?? 0);
   out += `<div class="gz-foot">${fleet ? `<button class="link" data-act="away-fleet">${t('away.open')} →</button>` : '<span></span>'}<button class="link quiet" data-act="away-off">${t('away.off')}</button></div>`;
   return out;
 }

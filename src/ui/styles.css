@@ -477,7 +477,28 @@ b.rel1, b.rel2 { color: var(--good); }
 .wb-jump .link { padding: 0 12px; color: #cdb7f2; }
 .wb-jump .link:hover { color: #e6d8ff; }
 .wb-ships { margin: 6px 0 8px; padding: 0; list-style: none; }
-.wb-ships li { margin-bottom: 3px; padding: 2px 0 2px 9px; }
+.wb-ships li { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 2px; padding: 1px 0 1px 9px; }
+.wb-ships li .ent { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-ships li small { flex: 0 1 auto; min-width: 30%; max-width: 62%; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+/* the later things of note, and each thing that is new: one line that opens at a press */
+.wb-more { margin: 0 12px 6px; }
+.wb-more > summary { cursor: pointer; color: var(--gold); font-size: 12px; padding: 2px 0 4px; }
+.wb-more > summary:hover { color: var(--gold-hi); }
+.wb-more > ul.log { margin-left: -12px; margin-right: -12px; }
+.nw-fold > summary { cursor: pointer; list-style: none; }
+.nw-fold > summary::-webkit-details-marker { display: none; }
+.nw-fold > summary b::before { content: '▸'; display: inline-block; width: 1em; color: #cdb7f2; font-weight: 400; transition: transform 0.2s; }
+.nw-fold[open] > summary b::before { transform: rotate(90deg); }
+.nw-fold > summary:hover b { color: #fff; }
+.nw-fold > .nw-how { margin-left: 1em; }
+/* In a narrow window a side panel stands where the card stood, and the card beside it left nothing in view of the
+   sea, the player's ships or the chronicle: while the panel is open the card keeps its head and what is worth a
+   look (the line that was pressed to get there), and says how to have the rest back. */
+.wb-folded { display: none; margin: 4px 12px 2px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+@media (max-width: 1190px) {
+  .has-insp .awaycard:has(.away-next) > :not(header):not(.away-next):not(.wb-folded) { display: none; }
+  .has-insp .awaycard:has(.away-next) > .wb-folded { display: block; }
+}
 .wb-days { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line-soft); }
 .nw-h { margin-top: 8px; padding-top: 9px; border-top: 1px solid var(--line-soft); }
 .nw { list-style: none; margin: 0; padding: 0 12px 4px; }

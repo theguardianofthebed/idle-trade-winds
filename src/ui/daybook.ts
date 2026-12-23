@@ -7,7 +7,7 @@ import { OWN_MAX, cheapestHull, ownShips, purse } from '../sim/fleet';
 import type { ChronicleEvent, FleetTally, World } from '../sim/types';
 import { ICON } from './icons';
 import { dayLabel, ent, esc, eventHtml, fmt, portName, t } from './i18n';
-import { newsJumpHtml, newsListHtml, type NewsItem } from './news';
+import { cardNewsHtml, newsJumpHtml, type NewsItem } from './news';
 import { NEXT, nextUpHtml } from './nextup';
 
 /** how many days the fleet's panel looks back over */
@@ -206,15 +206,22 @@ export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w), 
   // what might be done about it now: before the list of events, so that it is in view on the smallest window too.
   // (The rest of the card tells of the days between the two marks and stays as it was written; this part is of the
   // present, and app.ts keeps it so while the card is up.)
-  out += `<div class="away-next">${awayNextHtml(w)}</div>`;
+  out += `<div class="away-next">${awayNextHtml(w)}</div>${foldedHtml()}`;
   const evs = awayEvents(w, mark.t, back.t);
   if (evs.length) {
     out += `<h4 class="bk-h">${t('away.events')}</h4><ul class="log">${evs.map((e) => `<li class="log-row w${e.weight}" data-ev="${e.id}"><span class="log-day">${dayLabel(e.t)}</span><span class="log-txt">${eventHtml(e)}</span></li>`).join('')}</ul>`;
   }
-  if (news) out += newsListHtml(news.items, news.more);
+  if (news) out += cardNewsHtml(news.items, news.more);
   out += `<div class="gz-foot"><button class="link" data-act="away-fleet">${t('away.open')} →</button><button class="link quiet" data-act="away-off">${t('away.off')}</button></div>`;
   return out;
 }
+
+/**
+ * One line that is seen only while the card is folded: in a narrow window a side panel beside the whole card left
+ * nothing of the sea, the player's ships or the chronicle in view, so the card then keeps only its head and what is
+ * worth a look (styles.css: `.wb-folded`).
+ */
+export const foldedHtml = () => `<p class="wb-folded">${esc(t('back.folded'))}</p>`;
 
 /** on the card that meets a returning player: what is worth a look now (the most pressing few) */
 export const awayNextHtml = (w: World) => nextUpHtml(w, NEXT.onCard);
