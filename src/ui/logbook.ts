@@ -30,6 +30,8 @@ function marksOf(v: Voyage): string[] {
   // (a harbour's order: what it paid on top of the price — or that the ship sailed for it and came too late)
   if (v.bounty) out.push(`<span class="lb-mark bid">${t('lb.mark.bounty', { gold: fmt(v.bounty) })}</span>`);
   if (v.late) out.push(`<span class="lb-mark bad">${t('lb.mark.late')}</span>`);
+  // (it came in as a sail long unseen, and what that welcome added to the sale)
+  if (v.welcome) out.push(`<span class="lb-mark bid">${t('lb.mark.guest', { gold: fmt(v.welcome) })}</span>`);
   if (v.meant && v.meant !== v.to) out.push(`<span class="lb-mark">${tx('lb.mark.meant', { port: v.meant })}</span>`);
   return out;
 }

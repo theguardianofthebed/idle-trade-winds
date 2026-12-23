@@ -48,6 +48,7 @@ export const NEWS: NewsItem[] = [
   { n: 20, day: '2026-12-22', id: 'garland' },
   { n: 21, day: '2026-12-22', id: 'shapes', say: { hauler: 'own.design.hauler', runner: 'own.design.runner', stout: 'own.design.stout' } },
   { n: 22, day: '2026-12-23', id: 'polish', say: { log: 'lb.title', wait: 'own.mode.manual' } },
+  { n: 23, day: '2026-12-23', id: 'roam', say: { wander: 'trait.wander', far: 'own.dial.wander.hi', path: 'own.strat.pathfinder', book: 'sb.title' } },
 ];
 
 /** the highest number there is: what a player who has seen everything has seen */

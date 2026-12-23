@@ -11,8 +11,9 @@ import { IDLE_HOURS, ownStandingOrders } from './fleet';
 import { buyCost, consRate, priceFor, sellValue, targetStock } from './economy';
 import { portPath, portPathWaters, seaPath, pathLength } from './nav';
 import { bountyChase, dangerSeen, nerve, nerveTold } from './nerve';
-import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, kinPrice, noteEdgeGain, noteFlagGain, plainDuesOf, regularPart, standingOf } from './flag';
+import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, kinPrice, noteEdgeGain, noteFlagGain, plainDuesOf, regularPart, roamPart, standingOf } from './flag';
 import { isRegular, noteCall, noteRegularGain } from './regular';
+import { noteLanding, noteLeaving, noteRoamGain, roamEdge } from './roam';
 import { ORDER, bountyOn, claim, tooLate } from './orders';
 import { PATRON, notePatronGain, patronStep } from './patron';
 import { fedHome, shiftRelation, undercut } from './relations';
@@ -365,6 +366,8 @@ export function merchantPlan(w: World, s: Ship) {
     if (key === 'opt.trade' && patronStep(w.ports[d.id], s.factionId) >= 1) reasons.push({ key: 'why.patron', params: { port: d.id }, weight: 0.3 });
     else if (key === 'opt.trade' && kinHarbour(w, s, d.id)) reasons.push({ key: 'why.kin', params: { port: d.id }, weight: 0.25 });
     if (key === 'opt.trade' && isRegular(w, s, d.id, days * 24)) reasons.push({ key: 'why.regular', params: { port: d.id }, weight: 0.25 });
+    // (…and where he has long been away from, if he is one to roam: the same hours his cargo was reckoned with — roam.ts)
+    if (key === 'opt.trade' && roamEdge(w, s, d.id, voyageHours(s, here.id, d.id)) > 0) reasons.push({ key: 'why.longAway', params: { port: d.id }, weight: 0.25 });
     // (a captain who has reckoned a bounty into his cargo says so — first of all, and with most weight, when it is
     //  a fair part of what the voyage should make)
     if (key === 'opt.trade' && bundle.bounty >= ORDER.told) {
@@ -533,6 +536,8 @@ export function depart(w: World, s: Ship, dest: string) {
   const from = s.portId;
   if (s.own) s.own.waitT = s.own.idleT = 0;
   notePacked(s, cargoUnits(s));
+  // (it is no harbour's guest once it has left, and what it may count on where it is bound is kept: roam.ts)
+  noteLeaving(w, s, dest, from ? voyageHours(s, from, dest) : 0);
   s.state = 'sailing';
   s.portId = null;
   s.destPortId = dest;
@@ -592,8 +597,9 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   }
 
   // (a call: a harbour knows a ship that keeps coming back — regular.ts. A ship chased back empty to the harbour it
-  //  left, or into another than it was bound for, has not come to trade.)
-  if (!m.trip || portId === m.trip.to) noteCall(w, s, portId);
+  //  left, or into another than it was bound for, has not come to trade.
+  //  …and one that has not been in for a long while is made much of for this stay — roam.ts.)
+  if (!m.trip || portId === m.trip.to) { noteCall(w, s, portId); noteLanding(w, s, portId); }
 
   // --- sell everything
   const tariff = duesOf(w, port, s);
@@ -639,10 +645,12 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
   const byKin = kinPrice(w, port, s);
   const better = (revenue * dearer) / (1 + dearer);
   const mine = regularPart(w, port, s, better);
-  if (patron >= 1) notePatronGain(port, s.factionId, (byKin ? 0 : better - mine) + (revenue / (1 + dearer)) * plainDuesOf(w, port, s));
-  if (byKin) noteFlagGain(w, s, better - mine);
+  const far = roamPart(w, port, s, better);
+  if (patron >= 1) notePatronGain(port, s.factionId, (byKin ? 0 : better - mine - far) + (revenue / (1 + dearer)) * plainDuesOf(w, port, s));
+  if (byKin) noteFlagGain(w, s, better - mine - far);
   // (the harbour's dues are taken from the whole price: the ship keeps the rest of it)
   noteRegularGain(s, mine * (1 - tariff));
+  noteRoamGain(s, far * (1 - tariff));
   noteFlagGain(w, s, duesSpared(w, port, s, revenue));
   const tax = revenue * tariff;
   revenue -= tax;
@@ -736,7 +744,7 @@ export function merchantArrive(w: World, s: Ship, portId: string) {
       }
     }
     // (one of the player's ships writes the voyage into its logbook: logbook.ts)
-    logVoyage(w, s, trip, portId, units, revenue, profit, units > 0 || trip.spent > 0, bounty, late);
+    logVoyage(w, s, trip, portId, units, revenue, profit, units > 0 || trip.spent > 0, bounty, late, far * (1 - tariff));
     m.trip = undefined;
     // (a change of strategy made while this voyage was under way counts from here: shipbook.ts)
     voyageOver(w, s);

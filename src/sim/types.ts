@@ -295,6 +295,16 @@ export interface OwnShip {
   calls: { p: string; t: number }[];
   /** what the regular's price has come to for this ship, in gold (regular.ts) */
   regularGain: number;
+  /** when it last came into each harbour to trade (hour; roam.ts: a harbour makes much of a sail long unseen) */
+  seen: Record<string, number>;
+  /** the harbour it lies in as a sail long unseen, for the stay it came in on, and the price it is given (roam.ts) */
+  guest?: { p: string; rate: number };
+  /** under way: the harbour it put to sea for, what the dial stood for then, and whether its captain could count
+   *  on a welcome there (roam.ts) */
+  bound?: { p: string; rate: number; due: boolean };
+  /** how often it has been welcomed so, and what that welcome's price has come to in gold (roam.ts) */
+  roamCalls: number;
+  roamGain: number;
   /** its last voyages, one by one, newest first (logbook.ts) */
   logbook: Voyage[];
   /** what is noted of the voyage under way for the line it will leave in the logbook: the reasons the captain gave
@@ -335,6 +345,8 @@ export interface Voyage {
   bounty?: number;
   /** it sailed for such a bounty and came in after others had filled the order (or after its day) */
   late?: boolean;
+  /** it came in as a sail long unseen: the gold the harbour's welcome added to what it sold for (roam.ts) */
+  welcome?: number;
 }
 
 /** a setting of a ship's strategy: the four dials and the five switches */

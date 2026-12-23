@@ -459,7 +459,9 @@ describe('the daybook: telling', () => {
   }, 30000);
 
   it('“while you were away” tells the days between two marks: the purse then and now, the voyages, what befell the ships', () => {
-    const { w, ships } = fleet(3, 7);
+    // (a sea where none of the three is lost of itself in these days: the story below has exactly one ship lost.
+    //  Sea 7 served until 2026-12-23, when the pathfinder's roads changed there — roam.ts)
+    const { w, ships } = fleet(3, 11);
     days(w, 4);
     const from = markNow(w);
     days(w, 20);

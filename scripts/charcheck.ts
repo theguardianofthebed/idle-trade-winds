@@ -28,6 +28,7 @@ import { logbookOf } from '../src/sim/logbook';
 import { shipTallyBetween, toPurse } from '../src/sim/shipbook';
 import { advance } from '../src/sim/sim';
 import { REGULAR } from '../src/sim/regular';
+import { ROAM, roamCalls, roamGain } from '../src/sim/roam';
 import { FEAST } from '../src/sim/feast';
 import { ORDER } from '../src/sim/orders';
 import { createWorld } from '../src/sim/world';
@@ -48,6 +49,12 @@ if (process.env.REGULAR) {
   Object.assign(REGULAR, tried);
 }
 // (to try the sea without harbours' orders: ORDER='{"atOnce":0}' — or other figures for them: orders.ts)
+// (…and for the welcome of a harbour long unvisited: ROAM='{"edge":0}' is the sea without it, '{"edge":0.02,"days":20}' …)
+if (process.env.ROAM) {
+  const tried = JSON.parse(process.env.ROAM) as Record<string, number>;
+  for (const k of Object.keys(tried)) if (!(k in ROAM)) throw new Error(`ROAM has no figure '${k}' (it has: ${Object.keys(ROAM).join(', ')})`);
+  Object.assign(ROAM, tried);
+}
 if (process.env.ORDER) {
   const tried = JSON.parse(process.env.ORDER) as Record<string, number>;
   for (const k of Object.keys(tried)) if (!(k in ORDER)) throw new Error(`ORDER has no figure '${k}' (it has: ${Object.keys(ORDER).join(', ')})`);
@@ -96,6 +103,20 @@ const SETS: Record<string, [string, Tune][]> = {
     ...[0.1, 0.5, 1].map((v): [string, Tune] => [`greed ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'greed', v); }]),
     ['steady, greed 10', (w, s) => { setStrategy(w, s.id, 'steady'); setDial(w, s.id, 'greed', 0.1); }],
   ],
+  // the welcome of a harbour long unvisited (src/sim/roam.ts) beside the ready-made settings: does the high end of
+  // the 'wander' dial make what its low end makes, and is 'steady' turned to roam a safe road to what 'daring' makes?
+  roam: [
+    ['steady', preset('steady')], ['daring', preset('daring')], ['pathfinder', preset('pathfinder')],
+    ...[0, 0.5, 1].map((v): [string, Tune] => [`wander ${v * 100}`, (w, s) => { mid(w, s); setDial(w, s.id, 'wander', v); }]),
+    ['steady, wander 100', (w, s) => { setStrategy(w, s.id, 'steady'); setDial(w, s.id, 'wander', 1); }],
+    ['steady,g10,w100', (w, s) => { setStrategy(w, s.id, 'steady'); setDial(w, s.id, 'greed', 0.1); setDial(w, s.id, 'wander', 1); }],
+  ],
+  roamlow: [
+    ['pathfinder', preset('pathfinder')],
+    ['wander 100', (w, s) => { mid(w, s); setDial(w, s.id, 'wander', 1); }],
+    ['steady, wander 100', (w, s) => { setStrategy(w, s.id, 'steady'); setDial(w, s.id, 'wander', 1); }],
+    ['steady,g10,w100', (w, s) => { setStrategy(w, s.id, 'steady'); setDial(w, s.id, 'greed', 0.1); setDial(w, s.id, 'wander', 1); }],
+  ],
   nearlow: [
     ['provider', preset('provider')],
     ['greed 10', (w, s) => { mid(w, s); setDial(w, s.id, 'greed', 0.1); }],
@@ -129,6 +150,10 @@ interface ShipLife {
   robbed: number;
   storms: number;
   bail: number;
+  /** welcomes as a sail long unseen (roam.ts) and what they came to, over the ship's whole life */
+  roamN: number;
+  roamGold: number;
+  lifeDays: number;
   lost: boolean;
   /** how a lost ship ended (sunk in a storm or a raid, or its crew gone ashore in debt) */
   fate?: string;
@@ -180,10 +205,10 @@ function life(seed: number, days: number, tune: Tune): ShipLife[] {
     });
   }
   return mine.map((s, i): ShipLife => {
-    if (!from[i].alive) return { days: 0, voyages: [], paid: 0, bounty: 0, late: [], stake: 0, profitADay: 0, purseADay: 0, raids: 0, robbed: 0, storms: 0, bail: 0, lost: true, fate: w.graveyard.find((g) => g.id === s.id)?.fate ?? '?', gold: 0, label: labels[i] || undefined, seed, early: true };
+    if (!from[i].alive) return { days: 0, voyages: [], paid: 0, bounty: 0, late: [], stake: 0, profitADay: 0, purseADay: 0, raids: 0, robbed: 0, storms: 0, bail: 0, roamN: 0, roamGold: 0, lifeDays: 0, lost: true, fate: w.graveyard.find((g) => g.id === s.id)?.fate ?? '?', gold: 0, label: labels[i] || undefined, seed, early: true };
     const d = Math.max(1, (endT[i] - from[i].t) / 24);
     const t = shipTallyBetween(from[i].tally, s.own!.tally);
-    return { days: d, voyages: voyages[i], paid: paid[i], bounty: bounty[i], late: late[i], stake: mean(stakes[i]), profitADay: t.profit / d, purseADay: toPurse(t) / d, raids: t.raids, robbed: t.robbed, storms: t.storms, bail: t.bail, lost: !s.alive, fate: s.alive ? undefined : w.graveyard.find((g) => g.id === s.id)?.fate ?? '?', gold: s.alive ? s.gold : 0, label: labels[i] || undefined, seed };
+    return { days: d, voyages: voyages[i], paid: paid[i], bounty: bounty[i], late: late[i], stake: mean(stakes[i]), profitADay: t.profit / d, purseADay: toPurse(t) / d, raids: t.raids, robbed: t.robbed, storms: t.storms, bail: t.bail, roamN: roamCalls(s), roamGold: roamGain(s), lifeDays: Math.max(1, (endT[i] - s.bornT) / 24), lost: !s.alive, fate: s.alive ? undefined : w.graveyard.find((g) => g.id === s.id)?.fate ?? '?', gold: s.alive ? s.gold : 0, label: labels[i] || undefined, seed };
   });
 }
 
@@ -223,7 +248,7 @@ function report(name: string, everyone: ShipLife[]) {
   const lateAll = lives.flatMap((l) => l.late);
   const paidN = lives.reduce((a, l) => a + l.paid, 0);
   console.log(
-    `${''.padEnd(16)} orders: paid/100d ${((100 * paidN) / days).toFixed(2)}  bounty/day ${(lives.reduce((a, l) => a + l.bounty, 0) / days).toFixed(1)}  late/100d ${((100 * lateAll.length) / days).toFixed(2)} (${lateAll.length} voyages: each ${n0(mean(lateAll), 4)}, losing ${lateAll.filter((v) => v < 0).length}, worst ${n0(Math.min(0, ...lateAll), 5)})`,
+    `${''.padEnd(16)} orders: paid/100d ${((100 * paidN) / days).toFixed(2)}  bounty/day ${(lives.reduce((a, l) => a + l.bounty, 0) / days).toFixed(1)}  late/100d ${((100 * lateAll.length) / days).toFixed(2)} (${lateAll.length} voyages: each ${n0(mean(lateAll), 4)}, losing ${lateAll.filter((v) => v < 0).length}, worst ${n0(Math.min(0, ...lateAll), 5)})  | long-away welcomes/100d ${((100 * lives.reduce((a, l) => a + l.roamN, 0)) / Math.max(1, lives.reduce((a, l) => a + l.lifeDays, 0))).toFixed(1)}  welcome gold/day ${(lives.reduce((a, l) => a + l.roamGold, 0) / Math.max(1, lives.reduce((a, l) => a + l.lifeDays, 0))).toFixed(1)}`,
   );
 }
 

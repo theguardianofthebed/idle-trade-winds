@@ -5,6 +5,8 @@
 import { lastDays } from '../sim/daybook';
 import { DIALS, RULE_IDS, ownShips } from '../sim/fleet';
 import { REGULAR, regularGain, regularPorts, regularRate } from '../sim/regular';
+import { ROAM, isGuest, roamCalls, roamGain, roamEdge, roamRate, welcomingPorts } from '../sim/roam';
+import { openPorts } from '../sim/data';
 import { SCORE, ratesOf, scoreOf, shipLastDays, toPurse, type Rates, type StretchSpan } from '../sim/shipbook';
 import type { FleetTally, Setting, Ship, ShipTally, World } from '../sim/types';
 import { befellParts, BOOK_WEEK } from './daybook';
@@ -132,6 +134,32 @@ export function regularsHtml(w: World, s: Ship): string {
   return line(t('sb.reg.at', { ...rule, ports: at.map((p) => `<b>${esc(portName(p))}</b>`).join(' · ') }), t('sb.reg.how', rule));
 }
 
+/** how many harbours the line names before it says "and n more" */
+const ROAM_NAMED = 4;
+
+/**
+ * In the ship's book: the welcome of harbours the ship has long been away from (sim/roam.ts) — where it is being
+ * made much of now, or which harbours would turn out for it were it to come in today, and what the welcomes have
+ * come to; or, for a captain who keeps to the roads he knows, which dial would change it. The figures are the
+ * rule's own (ROAM, roamRate): nothing is copied. ('' when the rule is switched off.)
+ */
+export function roamHtml(w: World, s: Ship): string {
+  if (!s.own || ROAM.edge <= 0) return '';
+  const rate = roamRate(s);
+  const rule = { days: ROAM.days, pct: pctOf(rate), most: pctOf(ROAM.edge), from: Math.round(ROAM.from * 100), full: Math.round(ROAM.full * 100) };
+  const n = roamCalls(s);
+  const came = n > 0 ? ' ' + t(n > 1 ? 'sb.roam.gain' : 'sb.roam.gain.one', { n, gold: fmt(Math.round(roamGain(s))) }) : '';
+  const line = (say: string, tip = '') => `<p class="bk-sub sb-reg sb-roam"${tip ? ` title="${esc(tip)}"` : ''}><span>${t('sb.roam')}</span> ${say}${came}</p>`;
+  if (rate <= 0) return line(t('sb.roam.low', rule));
+  const here = s.state === 'docked' && s.portId && isGuest(s, s.portId) ? s.portId : null;
+  if (here) return line(t('sb.roam.now', { ...rule, pct: pctOf(roamEdge(w, s, here)), port: `<b>${esc(portName(here))}</b>` }), t('sb.roam.how', rule));
+  // (the harbours that would turn out for it today: those never called at first, then the longest away)
+  const at = welcomingPorts(w, s, openPorts(w).map((p) => p.id).filter((p) => p !== s.portId));
+  const names = at.slice(0, ROAM_NAMED).map((p) => `<b>${esc(portName(p))}</b>`).join(' · ');
+  const ports = !at.length ? t('sb.roam.nowhere') : at.length > ROAM_NAMED ? t('sb.roam.more', { ports: names, n: at.length - ROAM_NAMED }) : names;
+  return line(t('sb.roam.next', { ...rule, ports }), t('sb.roam.how', rule));
+}
+
 /** in the panel of one of the player's ships: the ship's own book */
 export function ownBookHtml(w: World, s: Ship): string {
   const o = s.own;
@@ -150,6 +178,7 @@ export function ownBookHtml(w: World, s: Ship): string {
     out += `<p class="bk-sub sb-week"><span>${t(week.days > 1 ? 'sb.week' : 'sb.week.one', { n: week.days })}</span> ${voyagesLine(week.tally)} · ${t('sb.week.purse', { gold: signed(toPurse(week.tally)) })}</p>`;
   }
   out += regularsHtml(w, s);
+  out += roamHtml(w, s);
   out += scoreHtml(w, s);
   return out + '</section>';
 }

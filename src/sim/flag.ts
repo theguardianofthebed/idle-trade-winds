@@ -34,6 +34,7 @@ import { FACTION, HOUSES, OWN_FACTION, PORT, PORTS } from './data';
 import { plainDues } from './economy';
 import { notePatronGain, patronEdge, patronStep } from './patron';
 import { noteRegularGain, regularEdge } from './regular';
+import { noteRoamGain, roamEdge } from './roam';
 import { clamp } from './rng';
 import type { FactionDef, PortState, Ship, World } from './types';
 
@@ -132,11 +133,12 @@ function houseEdge(w: World, port: PortState, s: Ship): number {
 }
 
 /** the share cheaper this ship buys in a harbour, and dearer it sells: its patron's price there or kin's, whichever
- *  is better — and on top of that a regular's price, if the harbour knows the ship as one (regular.ts: that one is
+ *  is better — and on top of that a regular's price, if the harbour knows the ship as one, or the welcome of a harbour it has long
+ *  been away from (regular.ts, roam.ts: those are
  *  the ship's own doing, and takes nothing from what the gifts or the flag are worth). `inHours`: as it would be
  *  were the ship to come in after a voyage of so many hours (a captain weighing the road). */
 export function edgeOf(w: World, port: PortState, s: Ship, inHours?: number): number {
-  return houseEdge(w, port, s) + regularEdge(w, s, port.id, inHours);
+  return houseEdge(w, port, s) + regularEdge(w, s, port.id, inHours) + roamEdge(w, s, port.id, inHours);
 }
 
 /** is the better price this ship gets here kin's (the flag's doing), not a patron's? */
@@ -147,7 +149,13 @@ export function kinPrice(w: World, port: PortState, s: Ship): boolean {
 /** of the gold a better price came to on a call, the part that was the regular's price (the rest was a patron's or kin's) */
 export function regularPart(w: World, port: PortState, s: Ship, gold: number): number {
   const r = regularEdge(w, s, port.id);
-  return r > 0 ? (gold * r) / (r + houseEdge(w, port, s)) : 0;
+  return r > 0 ? (gold * r) / (r + houseEdge(w, port, s) + roamEdge(w, s, port.id)) : 0;
+}
+
+/** …and the part that was the welcome of a harbour the ship had long been away from (roam.ts) */
+export function roamPart(w: World, port: PortState, s: Ship, gold: number): number {
+  const r = roamEdge(w, s, port.id);
+  return r > 0 ? (gold * r) / (r + houseEdge(w, port, s) + regularEdge(w, s, port.id)) : 0;
 }
 
 /** what that better price came to on a call: the regular's part is written in the ship's own book, the rest in the
@@ -155,8 +163,10 @@ export function regularPart(w: World, port: PortState, s: Ship, gold: number): n
 export function noteEdgeGain(w: World, port: PortState, s: Ship, gold: number) {
   if (gold <= 0) return;
   const mine = regularPart(w, port, s, gold);
+  const far = roamPart(w, port, s, gold);
   noteRegularGain(s, mine);
-  gold -= mine;
+  noteRoamGain(s, far);
+  gold -= mine + far;
   if (gold <= 0) return;
   if (kinPrice(w, port, s)) w.player.flag.gain += gold;
   else notePatronGain(port, s.factionId, gold);

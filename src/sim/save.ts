@@ -174,6 +174,21 @@ function upgradeFrom17(w: World) {
   w.version = 18;
 }
 
+/** version 18 → 19: each ship of the player's remembers when it last came into each harbour (roam.ts). A ship of an
+ *  old world remembers only the calls of its last days (regular.ts kept those): everywhere else it is taken for a
+ *  sail long unseen the next time it comes in — once. */
+function upgradeFrom18(w: World) {
+  for (const s of w.ships) {
+    if (!s.own) continue;
+    s.own.seen = {};
+    for (const c of s.own.calls ?? []) s.own.seen[c.p] = Math.max(s.own.seen[c.p] ?? 0, c.t);
+    if (s.portId) s.own.seen[s.portId] = Math.max(s.own.seen[s.portId] ?? 0, w.t);
+    s.own.roamCalls = 0;
+    s.own.roamGain = 0;
+  }
+  w.version = 19;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -193,6 +208,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 15) upgradeFrom15(w);
     if (w.version === 16) upgradeFrom16(w);
     if (w.version === 17) upgradeFrom17(w);
+    if (w.version === 18) upgradeFrom18(w);
     if (w.version !== SAVE_VERSION) return null;
     w.fx = [];
     // (houses left at one another's throats by the rules before 2026-12-13 are counted as at feud: relations.ts)
