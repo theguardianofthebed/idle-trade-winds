@@ -4,7 +4,9 @@
 import { OWN_FACTION } from '../sim/data';
 import { dailyTallies, lastDays, purseIn, tallyBetween, tallyEmpty } from '../sim/daybook';
 import { OWN_MAX, cheapestHull, ownShips, purse } from '../sim/fleet';
-import type { ChronicleEvent, FleetTally, World } from '../sim/types';
+import { LOGBOOK, logbookOf } from '../sim/logbook';
+import { emptyShipTally, shipTallyBetween } from '../sim/shipbook';
+import type { ChronicleEvent, FleetTally, ShipTally, World } from '../sim/types';
 import { ICON } from './icons';
 import { dayLabel, ent, esc, eventHtml, fmt, portName, t } from './i18n';
 import { cardNewsHtml, newsJumpHtml, type NewsItem } from './news';
@@ -16,8 +18,17 @@ export const BOOK_WEEK = 7;
 /** gold as it is printed (a purse in the red with a true minus sign) */
 const gold = (x: number) => (Math.round(x) < 0 ? '−' : '') + fmt(Math.abs(Math.round(x)));
 const signed = (x: number) => (Math.round(x) >= 0 ? '+' : '−') + fmt(Math.abs(Math.round(x)));
-/** a ship's own log remembers a dozen voyages: over a span longer than this many days "the best voyage" cannot be told truly */
+/** a ship's ledger remembers a dozen voyages: over a span longer than this many days "the best voyage" is told from
+ *  the ships' logbooks instead (two dozen voyages each), and only if every one of them still holds the whole span */
 export const BEST_DAYS = 7;
+
+/** what the whole sea has counted so far (stats.totals): the part of it that tells a returning player how the days went */
+export interface SeaCount {
+  trades: number;
+  raids: number;
+  sunk: number;
+  captures: number;
+}
 
 /** where the count was taken: what the interface keeps of the moment the player was last seen */
 export interface AwayMark {
@@ -26,22 +37,44 @@ export interface AwayMark {
   purse: number;
   ships: number;
   tally: FleetTally;
+  /** each ship's own count then (the ships afloat at that moment). Not on a mark made by hand in a test. */
+  byShip?: Record<string, ShipTally>;
+  /** the sea's own count then */
+  sea?: SeaCount;
 }
-export const markNow = (w: World): AwayMark => ({ t: w.t, purse: purse(w), ships: ownShips(w).length, tally: { ...w.player.book.total } });
+export function markNow(w: World): AwayMark {
+  const byShip: Record<string, ShipTally> = {};
+  for (const s of ownShips(w)) byShip[s.id] = { ...(s.own?.tally ?? emptyShipTally()) };
+  const tot = w.stats.totals;
+  return { t: w.t, purse: purse(w), ships: ownShips(w).length, tally: { ...w.player.book.total }, byShip, sea: { trades: tot.trades, raids: tot.raids, sunk: tot.sunk, captures: tot.captures } };
+}
 
-/** the best voyage any of the ships still afloat ended on these days (their own logs remember a dozen voyages each,
- *  so nothing is said of a span too long for them to cover) */
+/** the best voyage any of the ships still afloat ended on these days. Over a few days their ledgers hold it; over a
+ *  longer span (the days sailed at once for the time the game was shut) their logbooks do — unless one of them has
+ *  already let go of voyages of that span, and then nothing is said rather than something that may be untrue. */
 function bestVoyage(w: World, fromDay: number, toDay: number): string {
-  if (toDay - fromDay + 1 > BEST_DAYS) return '';
   let best: { ship: string; from: string; to: string; profit: number } | null = null;
-  for (const s of ownShips(w)) {
-    for (const l of s.merchant?.ledger ?? []) {
-      if (l.day < fromDay || l.day > toDay || l.profit <= 0) continue;
-      if (!best || l.profit > best.profit) best = { ship: s.id, from: l.from, to: l.to, profit: l.profit };
+  const take = (ship: string, from: string, to: string, profit: number) => {
+    if (profit > 0 && (!best || profit > best.profit)) best = { ship, from, to, profit };
+  };
+  if (toDay - fromDay + 1 <= BEST_DAYS) {
+    for (const s of ownShips(w)) {
+      for (const l of s.merchant?.ledger ?? []) if (l.day >= fromDay && l.day <= toDay) take(s.id, l.from, l.to, l.profit);
+    }
+  } else {
+    for (const s of ownShips(w)) {
+      const log = logbookOf(s);
+      // (newest first. A full logbook whose oldest line is no older than the span has dropped voyages of it)
+      if (log.length >= LOGBOOK.kept && Math.floor(log[log.length - 1].t / 24) >= fromDay) return '';
+      for (const v of log) {
+        const day = Math.floor(v.t / 24);
+        if (day >= fromDay && day <= toDay) take(s.id, v.from, v.to, v.profit);
+      }
     }
   }
-  if (!best) return '';
-  return t('book.best', { ship: '§', from: esc(portName(best.from)), to: esc(portName(best.to)), gold: gold(best.profit) }).replace('§', ent('ship', best.ship));
+  const b = best as { ship: string; from: string; to: string; profit: number } | null;
+  if (!b) return '';
+  return t('book.best', { ship: '§', from: esc(portName(b.from)), to: esc(portName(b.to)), gold: gold(b.profit) }).replace('§', ent('ship', b.ship));
 }
 
 /** the voyages of a count, in a line */
@@ -134,12 +167,126 @@ export function fleetWeekHtml(w: World): string {
 /** the events of the player's ships since then that are worth telling first: the heaviest; among equals what befell a ship
  *  before how a cargo sold, and luck at sea last; then the latest. Told in the order they happened. */
 export function awayEvents(w: World, sinceT: number, untilT = Infinity, limit = 4): ChronicleEvent[] {
+  return rankedOwn(w, sinceT, untilT).slice(0, limit).sort((a, b) => a.t - b.t);
+}
+function rankedOwn(w: World, sinceT: number, untilT: number): ChronicleEvent[] {
   const rank = (e: ChronicleEvent) => e.weight * 4 + (e.type.startsWith('ev.find.') ? 0 : e.tag === 'trade' ? 1 : 2);
   return w.chronicle
     .filter((e) => e.t > sinceT && e.t <= untilT && e.weight >= 2 && e.type !== 'ev.petition' && !!e.factions?.includes(OWN_FACTION))
-    .sort((a, b) => rank(b) - rank(a) || b.t - a.t)
-    .slice(0, limit)
-    .sort((a, b) => a.t - b.t);
+    .sort((a, b) => rank(b) - rank(a) || b.t - a.t);
+}
+
+/** how the card tells of what befell the ships: after a few days, four things outright; after `days` or more — when the
+ *  card also tells ship by ship and of the sea — two outright and up to `more` further ones that open at a press */
+export const AWAY_LONG = { days: 8, open: 4, openLong: 2, more: 8 };
+/** the same events for the card: those told outright, and (after a long absence) further ones that open at a press */
+export function awayEventsFolded(w: World, sinceT: number, untilT: number): { open: ChronicleEvent[]; rest: ChronicleEvent[] } {
+  const long = Math.floor(untilT / 24) - Math.floor(sinceT / 24) >= AWAY_LONG.days;
+  const open = long ? AWAY_LONG.openLong : AWAY_LONG.open;
+  const all = rankedOwn(w, sinceT, untilT).slice(0, open + (long ? AWAY_LONG.more : 0));
+  const byTime = (a: ChronicleEvent, b: ChronicleEvent) => a.t - b.t;
+  return { open: all.slice(0, open).sort(byTime), rest: all.slice(open).sort(byTime) };
+}
+
+const evRow = (e: ChronicleEvent) => `<li class="log-row w${e.weight}" data-ev="${e.id}"><span class="log-day">${dayLabel(e.t)}</span><span class="log-txt">${eventHtml(e)}</span></li>`;
+const moreRows = (rest: ChronicleEvent[]) => (rest.length ? `<details class="wb-more"><summary>${esc(t('back.events.more', { n: rest.length }))}</summary><ul class="log">${rest.map(evRow).join('')}</ul></details>` : '');
+
+/**
+ * Ship by ship: what each of the player's ships did between two marks — its voyages and what they made, and what
+ * befell it. The fleet's lines above say what all of them did together; a player with several ships comes back
+ * wanting to know which of them it was. ('' with fewer than two ships to tell of, and for marks that hold no ships'
+ * counts.) Written from the two marks alone: it stays as it was however the sea moves on while the card is up.
+ */
+export function awayShipsHtml(w: World, mark: AwayMark, back: AwayMark): string {
+  if (!mark.byShip || !back.byShip) return '';
+  const now = Object.keys(back.byShip);
+  const gone = Object.keys(mark.byShip).filter((id) => !back.byShip![id]);
+  if (now.length + gone.length < 2) return '';
+  const rows: string[] = [];
+  for (const id of now) {
+    const before = mark.byShip[id];
+    const tl = before ? shipTallyBetween(before, back.byShip[id]) : back.byShip[id];
+    const voyages = tl.voyages > 0
+      ? t((tl.profit < 0 ? 'sb.row.week.loss' : 'sb.row.week') + (tl.voyages === 1 ? '.one' : ''), { n: tl.voyages, gold: gold(Math.abs(tl.profit)) })
+      : t('book.voyages.none');
+    const befell: string[] = [];
+    if (!before) befell.push(t('away.ship.new'));
+    if (tl.raids > 0) befell.push(t('book.raids', { n: tl.raids }) + (tl.robbed >= 0.5 ? ` (${t('book.raids.robbed', { gold: gold(tl.robbed) })})` : ''));
+    if (tl.storms > 0) befell.push(t('book.storms', { n: tl.storms }));
+    if (tl.crew > 0) befell.push(t('book.crew', { n: tl.crew }));
+    if (tl.spared > 0) befell.push(t('book.spared', { n: tl.spared }));
+    rows.push(`<li class="k-merchant${tl.profit < -0.5 ? ' drain' : ''}">${ent('ship', id)}<small>${voyages}</small>${befell.length ? `<small class="aw-befell">${befell.join(' · ')}</small>` : ''}</li>`);
+  }
+  for (const id of gone) {
+    // (paid off by the player's own hand, or lost: the graveyard knows which)
+    const fate = w.graveyard.find((g) => g.id === id)?.fate;
+    rows.push(`<li class="k-merchant aw-gone">${ent('ship', id)}<small>${t(fate === 'retired' ? 'away.ship.retired' : 'away.ship.lost')}</small></li>`);
+  }
+  return `<h4 class="bk-h">${t('away.byShip')}</h4><ul class="here wb-ships aw-ships">${rows.join('')}</ul>`;
+}
+
+/**
+ * What of the sea's own story is worth telling one who was away: not the trades and the skirmishes of every day,
+ * but the things that leave the sea a different place — a new harbour, a town grown or fallen, houses falling out or
+ * making up, a lean year, pirates taken, a ship gone down. The higher the figure, the sooner it is told.
+ */
+const SEA_STORY: Record<string, number> = {
+  'ev.settled': 9, 'ev.rankUp': 9, 'ev.eclipsed': 9, 'ev.rankDown': 8, 'ev.feud': 8, 'ev.alliance': 8, 'ev.unrest': 8,
+  'ev.understanding': 7, 'ev.lean': 7, 'ev.craft': 6, 'ev.reconcile': 6, 'ev.allianceEnd': 6,
+  'ev.festival': 5, 'ev.captured': 5, 'ev.sunk': 5, 'ev.bane': 5, 'ev.understandingEnd': 5,
+  'ev.mutiny': 4, 'ev.bankrupt': 4, 'ev.charter': 4, 'ev.crownGrant': 4, 'ev.leanEnd': 4, 'ev.unrestEnd': 4,
+  'ev.newPirates': 3, 'ev.newCutter': 3, 'ev.settleTalk': 3, 'ev.portWorks': 3, 'ev.blight': 3, 'ev.bounty': 3, 'ev.disband': 3,
+};
+/** the kind an event counts as here ('ev.sunk.raid' and 'ev.sunk.storm' are one kind) */
+const storyKind = (type: string) => (type.startsWith('ev.sunk.') ? 'ev.sunk' : type);
+/** how many the card tells outright, how many more it keeps folded, and how many of one kind among each */
+export const SEA_TOLD = { open: 3, more: 5 };
+
+/**
+ * The sea's story between two hours, for one who was away: `open` to be told outright, `rest` to open at a press.
+ * Nothing of the player's own ships (those are told above), no petitions. No two of the same kind are told outright
+ * (five mutinies are not the story of a fortnight), and at most two of a kind in all. Each list in the order things
+ * happened. Reads the chronicle and nothing else.
+ */
+export function seaEvents(w: World, sinceT: number, untilT = Infinity): { open: ChronicleEvent[]; rest: ChronicleEvent[] } {
+  const ranked = w.chronicle
+    .filter((e) => e.t > sinceT && e.t <= untilT && SEA_STORY[storyKind(e.type)] != null && !e.factions?.includes(OWN_FACTION))
+    .sort((a, b) => SEA_STORY[storyKind(b.type)] - SEA_STORY[storyKind(a.type)] || b.weight - a.weight || b.t - a.t);
+  const open: ChronicleEvent[] = [];
+  const rest: ChronicleEvent[] = [];
+  const had: Record<string, number> = {};
+  for (const e of ranked) {
+    const k = storyKind(e.type);
+    const n = had[k] ?? 0;
+    if (n === 0 && open.length < SEA_TOLD.open) open.push(e);
+    else if (n < 2 && rest.length < SEA_TOLD.more) rest.push(e);
+    else continue;
+    had[k] = n + 1;
+  }
+  const byTime = (a: ChronicleEvent, b: ChronicleEvent) => a.t - b.t;
+  return { open: open.sort(byTime), rest: rest.sort(byTime) };
+}
+
+/** the sea's count between two marks, in a line ('' if the marks hold none, or nothing was counted) */
+export function seaCountLine(mark: AwayMark, back: AwayMark): string {
+  if (!mark.sea || !back.sea) return '';
+  const d = (k: keyof SeaCount) => Math.max(0, Math.round(back.sea![k] - mark.sea![k]));
+  const parts: string[] = [];
+  if (d('trades') > 0) parts.push(t('away.sea.trades', { n: fmt(d('trades')) }));
+  if (d('raids') > 0) parts.push(t('away.sea.raids', { n: fmt(d('raids')) }));
+  if (d('sunk') > 0) parts.push(t('away.sea.sunk', { n: fmt(d('sunk')) }));
+  if (d('captures') > 0) parts.push(t('away.sea.captures', { n: fmt(d('captures')) }));
+  return parts.length ? `<p class="bk-sub aw-sea"><span>${t('away.sea.all')}</span> ${parts.join(' · ')}</p>` : '';
+}
+
+/** "Meanwhile on the sea": the sea's count and its story between two marks ('' if there is nothing of either) */
+export function awaySeaHtml(w: World, mark: AwayMark, back: AwayMark): string {
+  const count = seaCountLine(mark, back);
+  const { open, rest } = seaEvents(w, mark.t, back.t);
+  if (!count && !open.length) return '';
+  let out = `<h4 class="bk-h">${t('away.sea')}</h4>${count}`;
+  if (open.length) out += `<ul class="log">${open.map(evRow).join('')}</ul>${moreRows(rest)}`;
+  return out;
 }
 
 /**
@@ -207,10 +354,11 @@ export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w), 
   // (The rest of the card tells of the days between the two marks and stays as it was written; this part is of the
   // present, and app.ts keeps it so while the card is up.)
   out += `<div class="away-next">${awayNextHtml(w)}</div>${foldedHtml()}`;
-  const evs = awayEvents(w, mark.t, back.t);
-  if (evs.length) {
-    out += `<h4 class="bk-h">${t('away.events')}</h4><ul class="log">${evs.map((e) => `<li class="log-row w${e.weight}" data-ev="${e.id}"><span class="log-day">${dayLabel(e.t)}</span><span class="log-txt">${eventHtml(e)}</span></li>`).join('')}</ul>`;
-  }
+  // (new sections stand below "worth a look now", and what is long is folded: the card must not grow past the window)
+  out += awayShipsHtml(w, mark, back);
+  const evs = awayEventsFolded(w, mark.t, back.t);
+  if (evs.open.length) out += `<h4 class="bk-h">${t('away.events')}</h4><ul class="log">${evs.open.map(evRow).join('')}</ul>${moreRows(evs.rest)}`;
+  out += awaySeaHtml(w, mark, back);
   if (news) out += cardNewsHtml(news.items, news.more);
   out += `<div class="gz-foot"><button class="link" data-act="away-fleet">${t('away.open')} →</button><button class="link quiet" data-act="away-off">${t('away.off')}</button></div>`;
   return out;

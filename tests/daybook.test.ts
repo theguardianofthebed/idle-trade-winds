@@ -579,7 +579,7 @@ describe('the daybook: telling', () => {
     expect(bars).toEqual([['Day 11: +0', 3, true], ['Day 12: +100', 33, false], ['Day 13: +300', 100, false], ['Day 14: +200', 67, false]]);
   });
 
-  it('“the best voyage” is one of the days told of, and is left unsaid over a span the ships’ logs cannot cover', () => {
+  it('“the best voyage” is one of the days told of, over a few days and over more', () => {
     const { w } = fleet(3, 7);
     say(w, 'en');
     let tried = 0;
@@ -597,8 +597,10 @@ describe('the daybook: telling', () => {
     const from = markNow(w);
     days(w, BEST_DAYS - 2);
     expect(read(awayHtml(w, from))).toContain('Best voyage');
+    // (over a longer span the ledgers no longer hold it all, and the logbooks tell it — until they too have let go of
+    //  voyages of the span: tests/away-story.test.ts)
     days(w, 4);
-    expect(read(awayHtml(w, from))).not.toContain('Best voyage');
+    expect(read(awayHtml(w, from))).toContain('Best voyage');
   }, 30000);
 
   it('of the events while away, the player’s own and the weighty ones are told: what befell a ship before how a cargo sold, luck last, in the order they happened', () => {

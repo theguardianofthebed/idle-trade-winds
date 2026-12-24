@@ -159,7 +159,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   // (one of the player's ships counts its hours of waiting from the clock, as the order line above does)
   out += blk(t('insp.now'), decisionHtml(s.own ? liveDecision(w, s) : s.decision), 'blk-now');
   // (one of the player's ships: its own book — what it has earned and met with, and how its strategy has served: shipbook.ts)
-  if (s.own && s.alive) out += blk(t('sb.title'), ownBookHtml(w, s), 'blk-book');
+  if (s.own && s.alive) out += blk(t('sb.title'), ownBookHtml(w, s, !!ui.edges), 'blk-book');
   // (…and its logbook: the voyages one by one — logbook.ts)
   if (s.own && s.alive) out += blk(t('lb.title'), logbookHtml(s, ui.log), 'blk-log');
   // (other ships: the old deeds, the two blessings among them, until the owner says whether they stay)

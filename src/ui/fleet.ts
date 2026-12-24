@@ -55,6 +55,8 @@ export interface FleetUi extends FlagUi {
   log: boolean;
   /** "what I have done" on the fleet page is unfolded: the newest dozen lines, not only the last */
   journal: boolean;
+  /** in a ship's book the lines that do not apply to it (regular · long-absent sail · home harbour) are told in full */
+  edges?: boolean;
   /** the ship whose captain's portrait is being chosen, and which page of faces is shown */
   faces: string | null;
   facePage: number;

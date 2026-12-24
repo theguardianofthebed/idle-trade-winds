@@ -121,7 +121,7 @@ const pctOf = (x: number) => String(+(x * 100).toFixed(2));
  * dial), and by coming back. The figures are the rule's own (REGULAR, regularRate): nothing is copied.
  * ('' when the rule is switched off.)
  */
-export function regularsHtml(w: World, s: Ship): string {
+export function regularsHtml(w: World, s: Ship, full = true): string {
   if (!s.own || REGULAR.edge <= 0) return '';
   const rate = regularRate(s);
   const rule = { days: REGULAR.days, calls: REGULAR.calls, pct: pctOf(rate), most: pctOf(REGULAR.edge), from: Math.round(REGULAR.from * 100), full: Math.round(REGULAR.full * 100) };
@@ -129,7 +129,7 @@ export function regularsHtml(w: World, s: Ship): string {
   const came = gain > 0 ? ' ' + t('sb.reg.gain', { gold: fmt(gain) }) : '';
   const line = (say: string, tip = '') => `<p class="bk-sub sb-reg"${tip ? ` title="${esc(tip)}"` : ''}><span>${t('sb.reg')}</span> ${say}${came}</p>`;
   // (a captain set to far roads is no harbour's regular, wherever he calls: said, with the dial that would change it)
-  if (rate <= 0) return line(t('sb.reg.far', rule));
+  if (rate <= 0) return line(t(full ? 'sb.reg.far' : 'sb.reg.far.short', rule));
   const at = regularPorts(w, s);
   // (a ship that has been a regular and is one nowhere today is told so, with what it came to — not "not yet")
   if (!at.length) return line(t(gain > 0 ? 'sb.reg.lapsed' : 'sb.reg.none', rule));
@@ -145,14 +145,14 @@ const ROAM_NAMED = 4;
  * come to; or, for a captain who keeps to the roads he knows, which dial would change it. The figures are the
  * rule's own (ROAM, roamRate): nothing is copied. ('' when the rule is switched off.)
  */
-export function roamHtml(w: World, s: Ship): string {
+export function roamHtml(w: World, s: Ship, full = true): string {
   if (!s.own || ROAM.edge <= 0) return '';
   const rate = roamRate(s);
   const rule = { days: ROAM.days, pct: pctOf(rate), most: pctOf(ROAM.edge), from: Math.round(ROAM.from * 100), full: Math.round(ROAM.full * 100) };
   const n = roamCalls(s);
   const came = n > 0 ? ' ' + t(n > 1 ? 'sb.roam.gain' : 'sb.roam.gain.one', { n, gold: fmt(Math.round(roamGain(s))) }) : '';
   const line = (say: string, tip = '') => `<p class="bk-sub sb-reg sb-roam"${tip ? ` title="${esc(tip)}"` : ''}><span>${t('sb.roam')}</span> ${say}${came}</p>`;
-  if (rate <= 0) return line(t('sb.roam.low', rule));
+  if (rate <= 0) return line(t(full ? 'sb.roam.low' : 'sb.roam.low.short', rule));
   // (…unless this is its home harbour and the home harbour's price is the one it is paid: only one of the two is — sim/flag.ts)
   const here = s.state === 'docked' && s.portId && isGuest(s, s.portId) && ownEdges(w, w.ports[s.portId], s).roam > 0 ? s.portId : null;
   if (here) return line(t('sb.roam.now', { ...rule, pct: pctOf(roamEdge(w, s, here)), port: `<b>${esc(portName(here))}</b>` }), t('sb.roam.how', rule));
@@ -169,7 +169,7 @@ export function roamHtml(w: World, s: Ship): string {
  * what the homecomings have come to; or, for a captain who goes his own way, which dial would change it. The
  * figures are the rule's own (HOME, homeRate): nothing is copied. ('' when the rule is switched off.)
  */
-export function homeHtml(w: World, s: Ship): string {
+export function homeHtml(w: World, s: Ship, full = true): string {
   if (!s.own || HOME.edge <= 0) return '';
   const rate = homeRate(s);
   const port = `<b>${esc(portName(s.homePortId))}</b>`;
@@ -177,7 +177,7 @@ export function homeHtml(w: World, s: Ship): string {
   const n = homeCalls(s);
   const came = n > 0 ? ' ' + t(n > 1 ? 'sb.home.gain' : 'sb.home.gain.one', { n, gold: fmt(Math.round(homeGain(s))) }) : '';
   const line = (say: string, tip = '') => `<p class="bk-sub sb-reg sb-home"${tip ? ` title="${esc(tip)}"` : ''}><span>${t('sb.home')}</span> ${say}${came}</p>`;
-  if (rate <= 0) return line(t('sb.home.low', rule));
+  if (rate <= 0) return line(t(full ? 'sb.home.low' : 'sb.home.low.short', rule));
   const lying = s.state === 'docked' && s.portId === s.homePortId;
   if (lying && isHome(s, s.homePortId)) {
     // (of a regular's price, a long-absent sail's and the home harbour's only one is paid on a quay — sim/flag.ts:
@@ -196,8 +196,19 @@ export function homeHtml(w: World, s: Ship): string {
   return line(t(days >= 2 ? 'sb.home.next' : 'sb.home.next.near', { ...rule, days }), t('sb.home.how', rule));
 }
 
-/** in the panel of one of the player's ships: the ship's own book */
-export function ownBookHtml(w: World, s: Ship): string {
+/**
+ * How many of the three lines of "what this ship earns by its own ways" (a regular's price, a long-absent sail's
+ * welcome, the home harbour's) do not apply to this ship as its dials stand: each of those says at length which dial
+ * would change it, and three such sermons were half the book of a ship they had nothing to do with. They are told in
+ * a few words until the player asks for the whole (`ownBookHtml`'s `open`).
+ */
+export function idleEdges(s: Ship): number {
+  if (!s.own) return 0;
+  return (REGULAR.edge > 0 && regularRate(s) <= 0 ? 1 : 0) + (ROAM.edge > 0 && roamRate(s) <= 0 ? 1 : 0) + (HOME.edge > 0 && homeRate(s) <= 0 ? 1 : 0);
+}
+
+/** in the panel of one of the player's ships: the ship's own book (`open`: the lines that do not apply are told in full) */
+export function ownBookHtml(w: World, s: Ship, open = false): string {
   const o = s.own;
   if (!o?.tally) return '';
   const tl = o.tally;
@@ -213,9 +224,10 @@ export function ownBookHtml(w: World, s: Ship): string {
   if (week && week.days > 0) {
     out += `<p class="bk-sub sb-week"><span>${t(week.days > 1 ? 'sb.week' : 'sb.week.one', { n: week.days })}</span> ${voyagesLine(week.tally)} · ${t('sb.week.purse', { gold: signed(toPurse(week.tally)) })}</p>`;
   }
-  out += regularsHtml(w, s);
-  out += roamHtml(w, s);
-  out += homeHtml(w, s);
+  out += regularsHtml(w, s, open);
+  out += roamHtml(w, s, open);
+  out += homeHtml(w, s, open);
+  if (idleEdges(s) > 0) out += `<button class="link tune-toggle sb-edges" data-own="edges" aria-expanded="${open}">${t(open ? 'sb.edges.less' : 'sb.edges.more')}<span class="caret">${open ? ICON.up : ICON.down}</span></button>`;
   out += scoreHtml(w, s);
   return out + '</section>';
 }

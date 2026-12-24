@@ -144,7 +144,7 @@ const sameSel = (a: Selection, b: Selection) => (!a && !b) || (!!a && !!b && a.k
  *  Enter presses, and the focus is kept when the panel is rebuilt): the strategy, reached with Tab from its dials,
  *  the fold of "what I have done" on the fleet's page, and the two boxes of Favour at the top. (The boxes cannot yet be REACHED with Tab from the sea — Tab opens the
  *  Almanac — so for now this serves screen readers and the like; see STATUS "알려진 문제".) */
-const STRATEGY_CONTROLS = '[data-rule], [data-own="tune"], [data-own="journal"], [data-own="strategy"], .boon[data-deed]';
+const STRATEGY_CONTROLS = '[data-rule], [data-own="tune"], [data-own="journal"], [data-own="edges"], [data-own="strategy"], .boon[data-deed]';
 
 export class App {
   paused = true;
@@ -1106,6 +1106,7 @@ export class App {
       case 'tune': ui.tune = !ui.tune; break;
       case 'logbook': ui.log = !ui.log; break;
       case 'journal': ui.journal = !ui.journal; break;
+      case 'edges': ui.edges = !ui.edges; break;
       case 'like': {
         const from = w.ships.find((x) => x.id === n.dataset.from);
         const to = w.ships.find((x) => x.id === shipId);
@@ -1421,7 +1422,7 @@ export class App {
     let button: string | undefined;
     if (inPanel && active!.matches(STRATEGY_CONTROLS) && (this.ruleByKey || active!.matches(':focus-visible'))) {
       const d = active!.dataset;
-      button = d.rule ? `[data-rule="${d.rule}"]` : d.strat ? `[data-own="strategy"][data-strat="${d.strat}"]` : d.deed ? `.boon[data-deed="${d.deed}"]` : d.own === 'journal' ? '[data-own="journal"]' : '[data-own="tune"]';
+      button = d.rule ? `[data-rule="${d.rule}"]` : d.strat ? `[data-own="strategy"][data-strat="${d.strat}"]` : d.deed ? `.boon[data-deed="${d.deed}"]` : d.own === 'journal' ? '[data-own="journal"]' : d.own === 'edges' ? '[data-own="edges"]' : '[data-own="tune"]';
     }
     this.ruleByKey = false;
     const kept = field ? { attr: ['data-own-name', 'data-own-captain', 'data-own-fleet'].find((a) => field.hasAttribute(a))!, value: field.value, typing, a: field.selectionStart, b: field.selectionEnd } : null;

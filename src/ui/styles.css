@@ -1071,3 +1071,14 @@ body.ltw-picking .ltw-canvas { cursor: crosshair !important; }
 /* an order cried for the table of a festival to come (almanac: the orders that stand) */
 .feast-mark { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; font-size: 11px; color: #ffe2a6; white-space: nowrap; }
 .feast-mark svg { width: 13px; height: 13px; }
+/* "while you were away": ship by ship, and the sea's own story (daybook.ts — awayShipsHtml, awaySeaHtml) */
+.aw-ships { margin: 2px 12px 8px; }
+.aw-ships li { flex-wrap: wrap; row-gap: 0; }
+.aw-ships li small { font-variant-numeric: tabular-nums; }
+.aw-ships li small.aw-befell { flex: 1 0 100%; max-width: 100%; min-width: 0; text-align: left; white-space: normal; color: #93a3b5; font-size: 11px; }
+.aw-ships li.drain small:not(.aw-befell) { color: #f0a08c; }
+.aw-ships li.aw-gone { border-color: var(--muted); }
+.aw-ships li.aw-gone small { color: #f0a08c; }
+.aw-sea { margin: 0 12px 4px; }
+/* in a ship's book: the fold of the lines that do not apply to it (shipbook.ts — idleEdges) */
+.sb-edges { padding: 4px 0 2px; }
