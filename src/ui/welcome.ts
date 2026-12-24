@@ -11,6 +11,7 @@
 // (the purse, where each ship is, the next ship, what is worth a look — kept true by app.ts while the card is up).
 // When a card is shown, what closing it means and what takes its place are decided here, in functions that know
 // nothing of the page, so that they can be tested (app.ts only carries them out).
+import { CATCHUP, daysOwed } from '../catchup';
 import { lastDays, type DaybookSpan } from '../sim/daybook';
 import { OWN_MAX, ownShips, purse } from '../sim/fleet';
 import type { ChronicleEvent, World } from '../sim/types';
@@ -39,6 +40,8 @@ export interface WelcomeOpts {
   moreNews?: number;
   /** how things stood when the card was put up (not given: as they stand now) */
   stood?: Stood;
+  /** days of the sea the time the game was shut is worth, offered to be sailed now (0 or not given: no offer) */
+  owed?: number;
 }
 
 /**
@@ -78,13 +81,37 @@ export const seenAtFirst = (s: { seenIntro: boolean; newsSeen?: number }): numbe
  * to look back on, a player who switched the summaries off is not met, and one who never had a ship is met only
  * with what is new. `savedAt` / `now`: when the world was last saved and what time it is (ms since 1970).
  */
-export function cardOnContinue(w: World, o: { stored: boolean; summaries: boolean; newsSeen?: number | null; savedAt?: number | null; now: number }): Card | null {
+export function cardOnContinue(w: World, o: { stored: boolean; summaries: boolean; newsSeen?: number | null; savedAt?: number | null; now: number; canCatchUp?: boolean }): Card | null {
   if (!o.stored || !o.summaries) return null;
   const fresh = unseenNews(o.newsSeen);
   const news = fresh.slice(0, NEWS_ON_CARD);
   if (!worthWelcome(w, news)) return null;
   const mark = markNow(w);
-  return { from: mark, back: mark, kind: 'welcome', sinceMs: o.savedAt ? o.now - o.savedAt : null, news, moreNews: fresh.length - news.length, stood: standNow(w) };
+  const sinceMs = o.savedAt ? o.now - o.savedAt : null;
+  return { from: mark, back: mark, kind: 'welcome', sinceMs, news, moreNews: fresh.length - news.length, stood: standNow(w), owed: o.canCatchUp ? owedDays(w, sinceMs) : 0 };
+}
+
+/**
+ * The days of the sea a returning player is offered to have sailed now, for the time the game was shut
+ * (src/catchup.ts). Only one who has a ship afloat is asked: a sea that merely grows older is no gift.
+ */
+export const owedDays = (w: World, sinceMs: number | null | undefined): number => (ownShips(w).length > 0 ? daysOwed(sinceMs) : 0);
+
+/** the offer on the card: what it is, what it costs, the one button */
+export function catchOfferHtml(days: number): string {
+  if (!(days > 0)) return '';
+  return `<section class="wb-catch"><h4 class="bk-h">${t('catch.title')}</h4><p>${esc(t(days > 1 ? 'catch.offer' : 'catch.offer.one', { n: days }))}</p><p class="wb-catch-note">${esc(t('catch.note', { h: CATCHUP.hoursPerDay, most: CATCHUP.most }))}</p><button class="btn wb-catch-go" data-act="catch-go">${esc(t(days > 1 ? 'catch.go' : 'catch.go.one', { n: days }))}</button></section>`;
+}
+
+/** in place of the card while those days are sailed: how far along, and a way to break off. (app.ts writes the card
+ *  once and then only counts on, with `catchingParts`: the button must stay under the finger.) */
+export function catchingParts(done: number, asked: number, day: number): { text: string; pct: number; day: string } {
+  const pct = asked > 0 ? Math.max(0, Math.min(100, Math.round((done / asked) * 100))) : 100;
+  return { text: t('catch.run', { done, n: asked }), pct, day: t('back.sub', { n: day }) };
+}
+export function catchingHtml(done: number, asked: number, day: number): string {
+  const p = catchingParts(done, asked, day);
+  return `<header><span class="gz-ico">${ICON.ship}</span><div><h3>${t('catch.run.title')}</h3><small class="wb-run-day">${esc(p.day)}</small></div></header><section class="wb-catching"><p class="wb-run-txt">${esc(p.text)}</p><div class="wb-bar"><i style="width:${p.pct}%"></i></div><div class="gz-foot"><span></span><button class="link quiet" data-act="catch-stop" title="${esc(t('catch.stop.hint'))}">${t('catch.stop')}</button></div></section>`;
 }
 
 /**
@@ -135,6 +162,7 @@ export function welcomeHtml(w: World, o: WelcomeOpts = {}): string {
   let out = `<header><span class="gz-ico">${ICON.ship}</span><div><h3>${t('back.title')}</h3><small>${esc(t('back.sub', { n: stood.day }))}</small></div>${closeBtn()}</header>`;
   // (said only when the world lay long enough for somebody to wonder what the ships did meanwhile)
   if (ago) out += `<p class="wb-still">${esc(t('back.still', { ago }))}</p>`;
+  out += catchOfferHtml(o.owed ?? 0);
   const fleet = w.player.launched > 0;
   // (what is new stands at the foot of the card: one line at the top says that it is there, and leads to it)
   if (fleet && o.news?.length) out += newsJumpHtml(o.news.length + (o.moreNews ?? 0));

@@ -18,7 +18,7 @@ import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { foundingOpen } from './flag';
 import { awayHtml, awayNextHtml, markNow, wasAway, type AwayMark } from './daybook';
 import { NEWS_LATEST } from './news';
-import { cardOnContinue, newsCardHtml, seenAfter, seenAtFirst, takeOver, welcomeHtml, welcomeHullHtml, welcomeNowHtml, type Card } from './welcome';
+import { cardOnContinue, catchingHtml, catchingParts, newsCardHtml, seenAfter, seenAtFirst, takeOver, welcomeHtml, welcomeHullHtml, welcomeNowHtml, type Card } from './welcome';
 import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, helpLines, liveDecision, newFleetUi, retireAsk, type FleetUi } from './fleet';
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
@@ -90,6 +90,12 @@ export interface AppHost {
   saveSettings(): void;
   /** the quick save */
   saveWorld(): void;
+  /** sailing at once the days the game was shut (src/catchup.ts): begin, break off, and how far it has come (null: none under way) */
+  catchUp?: {
+    start(days: number): void;
+    stop(): void;
+    state(): { done: number; asked: number } | null;
+  };
   /** the save slots (see src/saves.ts) */
   saves: {
     active(): number;
@@ -203,6 +209,9 @@ export class App {
   private awayWorking = false;
   /** when the card was put up (ms of real time) */
   private awayShownAt = 0;
+  /** the days the game was shut are being sailed (src/catchup.ts): how the ships stood when it began, and what the
+   *  card that offered it listed as new */
+  private catching: { from: AwayMark; news?: Card['news']; moreNews?: number; shown: number } | null = null;
 
   constructor(root: HTMLElement, host: AppHost) {
     this.root = root;
@@ -470,6 +479,8 @@ export class App {
       else if (this.almOpen) this.toggleAlmanac();
       // (a card folded beside a side panel says "close the side panel to see the rest": Esc then shuts the panel —
       //  the card's news was not in view, and putting the card by would count it as read)
+      // (while days are sailed at once: a side panel that is open shuts first; only then does Esc break them off)
+      else if (this.catching) { if (this.sel) this.select(null); else this.endCatchUp(true); }
       else if (this.awayCard && this.sel && this.awayFolded()) this.select(null);
       else if (this.awayCard) this.closeAway(true);
       else if (this.sel) this.select(null);
@@ -531,6 +542,8 @@ export class App {
       case 'gazette-close': this.timers.gazette = 0; this.el.gazette.classList.remove('open'); break;
       case 'gazette-off': this.setNotify('gazette', false); this.toast(t('gazette.off.done'), ''); break;
       case 'away-close': this.closeAway(true); break;
+      case 'catch-go': this.beginCatchUp(); break;
+      case 'catch-stop': this.endCatchUp(true); break;
       case 'news': this.showNews(); break;
       case 'news-jump': this.el.away.querySelector('.nw-h')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); break;
       case 'away-off': this.setNotify('away', false); this.toast(t('away.off.done'), ''); break;
@@ -574,12 +587,67 @@ export class App {
    */
   private welcome() {
     const s = this.host.settings;
-    const card = cardOnContinue(this.w, { stored: this.host.loadedDay != null, summaries: s.away, newsSeen: s.newsSeen, savedAt: this.host.savedAt, now: Date.now() });
+    const card = cardOnContinue(this.w, { stored: this.host.loadedDay != null, summaries: s.away, newsSeen: s.newsSeen, savedAt: this.host.savedAt, now: Date.now(), canCatchUp: !!this.host.catchUp });
     if (card) this.openCard(card);
+  }
+  /**
+   * "Let the sea run": the days the game was shut are sailed now, at once (src/catchup.ts). The card gives way to a
+   * line that counts the days; when they are done (or broken off) "while you were away" tells of them.
+   */
+  private beginCatchUp() {
+    const c = this.awayCard;
+    const days = c?.kind === 'welcome' ? c.owed ?? 0 : 0;
+    if (!c || days <= 0 || !this.host.catchUp || this.catching) return;
+    this.catching = { from: markNow(this.w), news: c.news, moreNews: c.moreNews, shown: -1 };
+    this.el.gazette.classList.remove('open');
+    this.host.catchUp.start(days);
+    this.renderCatching();
+  }
+  /** the days are sailed, or the player broke them off (`byHand`): tell of them, and keep them */
+  private endCatchUp(byHand = false) {
+    const c = this.catching;
+    if (!c) return;
+    if (byHand) this.host.catchUp?.stop();
+    this.catching = null;
+    const back = markNow(this.w);
+    this.lastDay = Math.floor(this.w.t / 24);
+    // (the player was here all the while: they are not met a second time for the same days)
+    this.seen = back;
+    this.seenAt = this.markAt = performance.now();
+    this.unseen = false;
+    for (const s of ownShips(this.w)) this.fleetSeen[s.id] = awaiting(s) ? 'wait' : 'ok';
+    // (broken off before one morning came: there are no days to tell of — "day 28 → day 28 · 1 day" would be a slip)
+    if (Math.floor(back.t / 24) > Math.floor(c.from.t / 24)) this.openCard({ from: c.from, back, news: c.news, moreNews: c.moreNews });
+    else { this.awayCard = null; this.renderAway(); }
+    this.bannerQueue.length = 0;
+    void this.host.saves.save();
+  }
+  private renderCatching() {
+    const st = this.host.catchUp?.state();
+    const c = this.catching;
+    if (!c) return;
+    if (!st) { this.endCatchUp(); return; }
+    if (st.done === c.shown) return;
+    c.shown = st.done;
+    // (written once and then only counted on: a button made anew each day would slip from under the finger pressing it)
+    const day = Math.floor(this.w.t / 24) + 1;
+    const txt = this.el.away.querySelector<HTMLElement>('.wb-run-txt');
+    if (!txt) {
+      this.el.away.innerHTML = catchingHtml(st.done, st.asked, day);
+      this.el.away.scrollTop = 0;
+    } else {
+      const now = catchingParts(st.done, st.asked, day);
+      txt.textContent = now.text;
+      const bar = this.el.away.querySelector<HTMLElement>('.wb-bar > i');
+      if (bar) bar.style.width = now.pct + '%';
+      const sub = this.el.away.querySelector<HTMLElement>('.wb-run-day');
+      if (sub) sub.textContent = now.day;
+    }
+    this.el.away.classList.add('open');
   }
   /** from the menu: everything that is new, on the card (asked for, and all of it there: it has been seen) */
   private showNews() {
-    if (this.introOpen) return;
+    if (this.introOpen || this.catching) return;
     if (this.menuOpen) this.toggleMenu();
     const mark = markNow(this.w);
     this.openCard({ from: mark, back: mark, kind: 'news' });
@@ -602,10 +670,13 @@ export class App {
     this.renderAway();
   }
   togglePause() {
+    // (the days being sailed at once heed neither the pause nor the speed: neither is changed behind the player's back)
+    if (this.catching) return;
     this.paused = !this.paused;
     this.renderSpeeds();
   }
   setSpeed(i: number) {
+    if (this.catching) return;
     this.slowedFrom = null; // (a speed the player chose is theirs: nothing puts an older one back)
     this.leftAlone = false;
     this.speedIdx = Math.max(0, Math.min(SPEEDS.length - 1, i));
@@ -1286,6 +1357,8 @@ export class App {
       const e = w.chronicle[i];
       if (e.id <= this.lastEvId) break;
       // the great events, and anything of note that happens to the player's own ships
+      // (days sailed at once are neither cried nor rung: the card tells of them when they are done)
+      if (this.catching) continue;
       if (e.weight >= 3 || (e.weight >= 2 && e.tag !== 'player' && e.factions?.includes(OWN_FACTION) && e.type !== 'ev.tradeBig')) this.bannerQueue.unshift(e);
       // with the cards switched off a petition arrives silently: the lantern is notice enough
       const quiet = e.type === 'ev.petition' && !this.host.settings.petCards;
@@ -1400,6 +1473,8 @@ export class App {
   }
 
   private renderPetitions() {
+    // (petitions that come while days are sailed at once go by unanswered, as the card says)
+    if (this.catching) return;
     // a card must not vanish or shift under a finger that is already pressing
     if (this.pointerDown) return;
     if (!this.w.petitions.length) this.petsPeek = false;
@@ -1433,6 +1508,8 @@ export class App {
   }
 
   private dawn() {
+    // (mornings nobody was at the window for are not cried one by one: the card tells of them when they are done)
+    if (this.catching) return;
     // (the card that tells a returning player of the days they missed is not pushed aside by one more morning —
     //  until they have gone on to something else: then it has been read, and the mornings come again)
     if (this.awayCard && this.awayMovedOn) this.closeAway();
@@ -1456,6 +1533,8 @@ export class App {
     this.unseen = false;
     // (the pointer says "here" many times a second: the mark need not be taken afresh more often than once a second)
     if (this.seen && now - this.markAt <= 1000) return;
+    // (while the days the game was shut are sailed the player is at the window: they are told when the days are done)
+    if (this.catching) return;
     const w = this.w;
     const back = markNow(w);
     if (this.seen && !this.introOpen && this.host.settings.away && wasAway(w, this.seen, back, idle, unseen)) {
@@ -1472,6 +1551,7 @@ export class App {
     this.markAt = now;
   }
   private renderAway() {
+    if (this.catching) return;
     if (!this.awayCard) { this.el.away.classList.remove('open'); return; }
     this.timers.gazette = 0;
     this.el.gazette.classList.remove('open');
@@ -1487,7 +1567,7 @@ export class App {
   }
   /** the card's lines of "worth a look now" are of the present: kept true while the card is up (a thing seen to goes from the list) */
   private renderAwayNext() {
-    if (!this.awayCard) return;
+    if (!this.awayCard || this.catching) return;
     const el = this.el.away.querySelector<HTMLElement>('.away-next');
     if (el) this.set('awayNext', el, awayNextHtml(this.w));
     // (so are the purse, where each ship is and how near the next one is, on the card that met a returning player)
@@ -1500,6 +1580,7 @@ export class App {
   /** `byHand`: the player put the card by (its cross, Esc, a button at its foot) — only then does what it listed as
    *  new count as seen (welcome.ts) */
   private closeAway(byHand = false) {
+    if (this.catching) return;
     this.sawNews(seenAfter(this.awayCard, byHand, this.host.settings.newsSeen));
     this.awayCard = null;
     this.awayMovedOn = false;
@@ -1548,6 +1629,8 @@ export class App {
       const id = this.fleetUi[k];
       if (id && !w.ships.some((s) => s.id === id && s.alive)) this.fleetUi[k] = null;
     }
+    // (days sailed at once are not slowed for, nor is each landfall of theirs cried)
+    if (this.catching) return;
     for (const s of ownShips(w)) {
       const now = awaiting(s) ? 'wait' : 'ok';
       if (now === 'wait' && this.fleetSeen[s.id] === 'ok' && !this.introOpen) {
@@ -1651,6 +1734,7 @@ export class App {
     this.renderFeed();
     this.renderBanner(dt);
     this.cinema(dt);
+    if (this.catching) this.renderCatching();
     const day = Math.floor(w.t / 24);
     if (day !== this.lastDay) {
       this.lastDay = day;

@@ -489,6 +489,15 @@ b.rel1, b.rel2 { color: var(--good); }
 .wb-ships li .ent { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-ships li small { flex: 0 1 auto; min-width: 30%; max-width: 62%; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
 /* the later things of note, and each thing that is new: one line that opens at a press */
+.wb-catch { margin: 0 12px 10px; padding: 9px 11px 11px; border-radius: 10px; border: 1px solid rgba(232, 194, 122, 0.35); background: rgba(232, 194, 122, 0.07); }
+.wb-catch .bk-h { margin: 0 0 5px; padding: 0; }
+.wb-catch p { margin: 0 0 7px; font-size: 12.5px; line-height: 1.5; }
+.wb-catch p.wb-catch-note { color: #b4c2d2; font-size: 11.5px; line-height: 1.45; }
+.wb-catch-go { width: 100%; padding: 7px 12px; font-size: 13px; border-color: rgba(232, 194, 122, 0.55); }
+.wb-catching { padding: 2px 12px 4px; }
+.wb-catching p { margin: 0 0 8px; font-size: 13px; }
+.wb-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; margin-bottom: 8px; }
+.wb-bar > i { display: block; height: 100%; background: linear-gradient(90deg, #c99b4c, #f0cf8c); transition: width 0.25s linear; }
 .wb-more { margin: 0 12px 6px; }
 .wb-more > summary { cursor: pointer; color: var(--gold); font-size: 12px; padding: 2px 0 4px; }
 .wb-more > summary:hover { color: var(--gold-hi); }

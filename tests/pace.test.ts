@@ -150,7 +150,14 @@ describe('the pace of the window', () => {
     for (const c of calls) expect(c).toBe('stepWorld(world, TICK)');
     // nobody else in the window's file moves the world, under this name or another
     expect(main).not.toMatch(/\badvance\s*\(|\breplay\s*\(|[=:(]\s*stepWorld\b/);
-    expect(main).toMatch(/const steps = stepsDue\(pace, realDt \* scale\);\s*if \(steps > 0\) \{\s*try \{\s*for \(let i = 0; i < steps; i\+\+\) stepWorld\(world, TICK\);/);
+    // (the days sailed at once for the time the game was shut — src/catchup.ts — take the window's place for a
+    //  while, and they too go by TICK and nothing else)
+    expect(main).toMatch(/const steps = catching \? 0 : stepsDue\(pace, realDt \* scale\);\s*if \(steps > 0\) \{\s*try \{\s*for \(let i = 0; i < steps; i\+\+\) stepWorld\(world, TICK\);/);
+    expect(main.match(/\bsail\s*\(/g)?.length).toBe(1);
+    const catchup = readFileSync(new URL('../src/catchup.ts', import.meta.url), 'utf8');
+    const steps = catchup.match(/stepWorld\s*\([^)]*\)/g) ?? [];
+    expect(steps).toEqual(['stepWorld(w, TICK)']);
+    expect(catchup).not.toMatch(/\badvance\s*\(|\breplay\s*\(|\bissue\s*\(|Date\.now|Math\.random/);
   });
 
   it('the clock in the ribbon reads whole hours as whole hours', () => {

@@ -52,6 +52,7 @@ export const NEWS: NewsItem[] = [
   { n: 24, day: '2026-12-23', id: 'card', say: { back: 'back.title', next: 'next.title' } },
   { n: 25, day: '2026-12-24', id: 'home', say: { honor: 'trait.honor', hi: 'own.dial.honor.hi', prov: 'own.strat.provider', book: 'sb.title', home: 'sb.home' } },
   { n: 26, day: '2026-12-24', id: 'journal', say: { dock: 'own.dock.title', done: 'jr.title' } },
+  { n: 27, day: '2026-12-24', id: 'catchup', say: { back: 'back.title', sea: 'catch.title' } },
 ];
 
 /** the highest number there is: what a player who has seen everything has seen */

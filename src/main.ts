@@ -8,6 +8,7 @@ import './ui/styles.css';
 import { SaveStore, browserBlobs, browserKV } from './saves';
 import { TICK, createWorld, serialize, stepWorld } from './sim';
 import { ahead, newPace, stepsDue } from './pace';
+import { CATCHUP, daysAsked, daysDone, newRun, sail, type Run } from './catchup';
 import type { Selection, World } from './sim';
 import { App, type AppHost, type RendererLike, type Settings } from './ui/app';
 import { setLang } from './ui/i18n';
@@ -189,6 +190,9 @@ async function boot() {
   if (!renderer) stage.classList.add('fallback');
 
   const pace = newPace();
+  /** days of the sea being sailed at once, for the time the game was shut (src/catchup.ts) */
+  let catchRun: Run | null = null;
+  let catchFrames = 0;
   const host: AppHost = {
     world,
     ahead: () => ahead(pace),
@@ -198,6 +202,15 @@ async function boot() {
     savedAt,
     saveSettings,
     saveWorld,
+    catchUp: {
+      start: (days) => {
+        catchRun = newRun(days);
+      },
+      stop: () => {
+        catchRun = null;
+      },
+      state: () => (catchRun ? { done: daysDone(catchRun), asked: daysAsked(catchRun) } : null),
+    },
     saves: {
       active: () => store.active,
       list: () => store.list(),
@@ -238,7 +251,15 @@ async function boot() {
     last = now;
     const scale = app!.timeScale();
     // the sea goes at one step, whatever the frame rate and the speed (src/pace.ts)
-    const steps = stepsDue(pace, realDt * scale);
+    // (while the days the game was shut are being sailed, the window's own pace waits: src/catchup.ts)
+    const catching = catchRun;
+    if (catching) {
+      catchFrames++;
+      sail(world, catching, CATCHUP.frameMs, () => performance.now());
+      pace.owed = 0;
+      if (catching.left <= 0 && catchRun === catching) catchRun = null;
+    }
+    const steps = catching ? 0 : stepsDue(pace, realDt * scale);
     if (steps > 0) {
       try {
         for (let i = 0; i < steps; i++) stepWorld(world, TICK);
@@ -248,7 +269,7 @@ async function boot() {
       }
     }
     // a minimised window keeps living (the sea goes on) but nothing is drawn
-    if (renderer && !document.hidden) {
+    if (renderer && !document.hidden && !(catching && catching.left > 0 && catchFrames % CATCHUP.drawEvery !== 0)) {
       try {
         renderer.frame(world, realDt, scale, ahead(pace));
       } catch (err) {
@@ -256,7 +277,7 @@ async function boot() {
       }
     }
     try {
-      app!.hear(world.fx);
+      if (!catching) app!.hear(world.fx);
     } catch {
       /* sound must never stop the game */
     }
