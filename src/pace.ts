@@ -4,7 +4,8 @@
 // brings are gathered here and paid out in whole steps of TICK — the same step every measuring tool, every test and
 // (one day) a server takes. A world played in the window is then, to the letter, the world `advance` makes of the same
 // seed and the same commands at the same hours: it can be replayed (sim/command.ts), caught up while the game was shut,
-// or run somewhere else. What is left over (less than one step) is told to the renderer, which draws the ships and the
+// or run somewhere else. (To the letter on the same engine, that is: another engine's Math.pow, exp, sin ... end in
+// other last digits, and those grow into another telling of the same sea — measured with scripts/windowcheck.ts.) What is left over (less than one step) is told to the renderer, which draws the ships and the
 // sun that far along, so the picture moves between steps though the world does not.
 //
 // No clock is read here and no dice thrown; the caller says how many hours have passed.

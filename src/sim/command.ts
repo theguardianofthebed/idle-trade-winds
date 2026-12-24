@@ -12,9 +12,12 @@
 //    fleet.ts `own`). The one exception is Favour, which is spent on the world by design: a deed may bless
 //    another house's ship, curse a pirate or turn the wind over a water (player.ts);
 //  - the same world given the same commands at the same hours, stepped by the same step, becomes the same world
-//    (`replay`). The window's own loop steps by the frame, not by a fixed step (main.ts), so a list written down
-//    there is not yet one that can be played again to the letter: a server, or a game catching up on the hours it
-//    was shut, steps by TICK and can.
+//    (`replay`). The window steps by TICK too (pace.ts), so what is done there can be played again to the letter.
+//
+// Every command the world takes is written into the player's journal (`w.player.journal`, kept in the save) with
+// the hour it was given at: a copy of the world from some earlier hour and the lines written since make, by `replay`,
+// the world as it is now — journal and all (tests/journal.test.ts). That is the ground a game catching up on the
+// hours it was shut, or a server, will stand on. A refused command is not written: it changed nothing.
 //
 // A new thing the player can do: write its function where it belongs (fleet.ts, flag.ts, player.ts), add a
 // command for it here, and add the function's name to the list in tests/command.test.ts that keeps the screen from
@@ -27,7 +30,7 @@ import {
 } from './fleet';
 import { canFound, canJoin, foundFleet, joinHouse, nameFleet } from './flag';
 import { stepWorld, TICK } from './sim';
-import type { DesignId, OwnDial, OwnPreset, OwnRules, World } from './types';
+import type { DesignId, Journal, JournalLine, OwnDial, OwnPreset, OwnRules, World } from './types';
 
 export type Command =
   // Favour
@@ -108,6 +111,24 @@ const SHAPE: { [K in CommandKind]: (c: Record<string, unknown>) => boolean } = {
 
 export const COMMAND_KINDS = Object.keys(SHAPE) as CommandKind[];
 
+/** what each kind of command is made of. Anything else handed in with it is dropped at the gate: it is neither
+ *  carried out nor written down (a journal that kept whatever came along could be made to hold anything). */
+const FIELDS: { [K in CommandKind]: string[] } = {
+  deed: ['deed', 'target'], petition: ['id', 'choice'], launch: ['port', 'pay', 'design', 'strategy'], retire: ['ship'],
+  strategy: ['ship', 'strategy'], dial: ['ship', 'dial', 'value'], rule: ['ship', 'rule', 'on'], like: ['ship', 'from'],
+  auto: ['ship', 'on'], sail: ['ship', 'port', 'load'], hold: ['ship'], cancel: ['ship'],
+  nameShip: ['ship', 'name'], nameCaptain: ['ship', 'name'], face: ['ship', 'face'],
+  sponsor: ['port'], pledge: ['port', 'on'], join: ['house'], found: ['name'], nameFleet: ['name'],
+};
+
+/** a well-formed command with nothing in it but what its kind is made of */
+function bare(c: Command): Command {
+  const from = c as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = { do: c.do };
+  for (const k of FIELDS[c.do]) if (from[k] !== undefined) out[k] = from[k];
+  return out as unknown as Command;
+}
+
 /** is this a well-formed command? (Says nothing of whether the world will take it.) */
 export function isCommand(cmd: unknown): cmd is Command {
   if (!cmd || typeof cmd !== 'object' || Array.isArray(cmd)) return false;
@@ -168,7 +189,79 @@ export function issue(w: World, cmd: unknown): Outcome {
     return { ok: false, why: BAD };
   }
   if (!isCommand(plain)) return { ok: false, why: BAD };
-  return carry(w, plain);
+  const taken = bare(plain);
+  const out = carry(w, taken);
+  if (out.ok) note(w, taken, out);
+  return out;
+}
+
+export const JOURNAL = {
+  /** the most lines the journal keeps (the oldest are let go; `n` still counts them) */
+  keep: 400,
+};
+
+/**
+ * Write a command the world took into the player's journal (a refused one is never written: it changed nothing).
+ * A dial turned again in the same hour — a slider dragged sends a command at every notch — takes the place of the
+ * line before it: nothing happened in between, so the last word is all there is to tell, and one long drag does
+ * not push a month of other doings out of the journal.
+ */
+function note(w: World, cmd: Command, out: Outcome): void {
+  const j = w.player.journal;
+  const last = j.lines[j.lines.length - 1];
+  if (last && last.t === w.t && cmd.do === 'dial' && last.cmd.do === 'dial' && last.cmd.ship === cmd.ship && last.cmd.dial === cmd.dial) {
+    last.cmd = cmd;
+    last.i = j.n++;
+    return;
+  }
+  const line: JournalLine = { t: w.t, cmd, i: j.n++ };
+  if (out.ship !== undefined) line.ship = out.ship;
+  j.lines.push(line);
+  if (j.lines.length > JOURNAL.keep) {
+    const gone = j.lines.splice(0, j.lines.length - JOURNAL.keep);
+    j.lost = gone[gone.length - 1].i + 1;
+  }
+}
+
+/**
+ * The lines written since the journal stood at `n` commands (what `w.player.journal.n` read at that moment), or
+ * null when some of them have already been let go — then what was done since cannot be told in full.
+ */
+export function journalSince(w: World, n: number): JournalLine[] | null {
+  const j = w.player.journal;
+  if (!Number.isInteger(n) || n < j.lost || n > j.n) return null;
+  return j.lines.filter((l) => l.i >= n);
+}
+
+/**
+ * A journal as read from a save, made sound: a save can be written by anybody, and what reads the journal (the
+ * gate, the screen) must not meet a thing that is no journal. Lines that are no command at an hour are dropped;
+ * if anything had to be dropped or mended, the journal says its beginning is lost (so nothing is replayed from it).
+ */
+export function soundJournal(j: unknown): Journal {
+  const empty = (): Journal => ({ n: 0, lost: 0, lines: [] });
+  if (!j || typeof j !== 'object') return empty();
+  const from = j as Partial<Journal>;
+  if (!Array.isArray(from.lines)) return empty();
+  const whole = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+  const lines: JournalLine[] = [];
+  let mended = !whole(from.n) || !whole(from.lost) || from.lines.length > JOURNAL.keep;
+  let at = -1;
+  for (const l of from.lines.slice(-JOURNAL.keep) as Partial<JournalLine>[]) {
+    const ok = !!l && typeof l === 'object' && typeof l.t === 'number' && Number.isFinite(l.t) && whole(l.i) && l.i > at && isCommand(l.cmd) && (l.ship === undefined || id(l.ship));
+    if (!ok) { mended = true; continue; }
+    at = l.i!;
+    const line: JournalLine = { t: l.t!, cmd: bare(l.cmd!), i: l.i! };
+    if (l.ship !== undefined) line.ship = l.ship;
+    lines.push(line);
+  }
+  let n = whole(from.n) ? from.n : 0;
+  if (n <= at) { n = at + 1; mended = true; }
+  let lost = whole(from.lost) ? Math.min(from.lost, n) : 0;
+  if (lines.length && lost > lines[0].i) { lost = lines[0].i; mended = true; }
+  // (what was mended cannot vouch for what came before now)
+  if (mended) lost = n;
+  return { n, lost, lines };
 }
 
 /** a command and the hour of the world it was given at */

@@ -16,6 +16,7 @@ import { L, ent, esc, fmt, goodName, portName, t } from './i18n';
 import { orderAt } from '../sim/orders';
 import { firstFlagHtml, flagHtml, type FlagUi } from './flag';
 import { fleetWeekHtml } from './daybook';
+import { journalHtml } from './journal';
 import { NEXT, nextBadgeHtml, nextUpHtml } from './nextup';
 import { fleetShipsHint, shipWeekLine } from './shipbook';
 import { portraitSvg } from './portrait';
@@ -52,6 +53,8 @@ export interface FleetUi extends FlagUi {
   tune: boolean;
   /** the ship's logbook is unfolded: all the voyages it remembers, not only the newest few */
   log: boolean;
+  /** "what I have done" on the fleet page is unfolded: the newest dozen lines, not only the last */
+  journal: boolean;
   /** the ship whose captain's portrait is being chosen, and which page of faces is shown */
   faces: string | null;
   facePage: number;
@@ -67,7 +70,7 @@ export interface FleetUi extends FlagUi {
 }
 
 /** a fresh state for the fleet's part of the interface */
-export const newFleetUi = (): FleetUi => ({ destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, log: false, faces: null, facePage: 0, yard: false, flags: false, founding: false, destOrder: null });
+export const newFleetUi = (): FleetUi => ({ destOpen: false, load: true, picking: null, renaming: null, naming: null, tune: true, log: false, journal: false, faces: null, facePage: 0, yard: false, flags: false, founding: false, destOrder: null });
 
 /**
  * A hull as the player is allowed to see it: three bars and a line of words, never the figures.
@@ -529,7 +532,7 @@ export function portFleetHtml(w: World, portId: string, ui: FleetUi): string {
 }
 
 /** the fleet page shown at the top of the player's own house */
-export function keeperHtml(w: World, ui: FlagUi = { flags: false, founding: false }): string {
+export function keeperHtml(w: World, ui: FlagUi & { journal?: boolean } = { flags: false, founding: false }): string {
   const mine = ownShips(w);
   const cost = launchCost(w);
   const p = purse(w);
@@ -541,6 +544,8 @@ export function keeperHtml(w: World, ui: FlagUi = { flags: false, founding: fals
   out += nextUpHtml(w);
   out += `<p class="hint">${t('own.about')}</p>`;
   out += fleetWeekHtml(w);
+  // what the player has done, after what the ships have done (journal.ts)
+  out += journalHtml(w, !!ui.journal);
   out += flagHtml(w, ui);
   if (mine.length < OWN_MAX) {
     const next = cheapestHull(w);

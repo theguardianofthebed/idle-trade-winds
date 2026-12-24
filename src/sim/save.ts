@@ -2,6 +2,7 @@
 import { BOON } from './boon';
 import { newDaybook } from './daybook';
 import { SAVE_VERSION, makePortState } from './world';
+import { soundJournal } from './command';
 import { FACTION, FACTIONS, FRONTIER_PORTS, OWN_FACTION, PORT } from './data';
 import { STRATEGY_RULES } from './fleet';
 import { isDesign } from './yard';
@@ -202,6 +203,13 @@ function upgradeFrom19(w: World) {
   w.version = 20;
 }
 
+/** version 20 → 21: the player's commands are written down as the world takes them (command.ts `journal`). What was
+ *  done to an old world before now was never written: its journal begins empty, on the day it is opened. */
+function upgradeFrom20(w: World) {
+  w.player.journal = { n: 0, lost: 0, lines: [] };
+  w.version = 21;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -223,7 +231,10 @@ export function deserialize(json: string): World | null {
     if (w.version === 17) upgradeFrom17(w);
     if (w.version === 18) upgradeFrom18(w);
     if (w.version === 19) upgradeFrom19(w);
+    if (w.version === 20) upgradeFrom20(w);
     if (w.version !== SAVE_VERSION) return null;
+    // (a save can be written by anybody: a journal that is not one is put right before anything reads it)
+    w.player.journal = soundJournal(w.player.journal);
     w.fx = [];
     // (houses left at one another's throats by the rules before 2026-12-13 are counted as at feud: relations.ts)
     standingFeuds(w);

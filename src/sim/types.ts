@@ -3,6 +3,7 @@
 // Everything in `World` is plain JSON so the whole world can be saved/loaded.
 // Static definitions (goods, ports, islands, factions, waters) live in ./data.
 // ---------------------------------------------------------------------------
+import type { Command } from './command';
 
 export interface Vec2 {
   x: number;
@@ -770,6 +771,30 @@ export interface Player {
   flag: Flag;
   /** what the player's ships have done, day by day (see daybook.ts) */
   book: Daybook;
+  /** what the player has done to the world: every command that was taken, in order (see command.ts) */
+  journal: Journal;
+}
+
+/** one command of the player's that the world took, and the hour it was given at */
+export interface JournalLine {
+  t: number;
+  cmd: Command;
+  /** the ship a `launch` made */
+  ship?: string;
+  /** which command of all the player ever gave this is (counted from nothing). A dial turned again within the
+   *  same hour takes the place of the line before it, and the number moves on with it. */
+  i: number;
+}
+
+/**
+ * The player's journal (command.ts): the commands the world took, oldest first. Only the last so many lines are
+ * kept; `n` counts all the commands there ever were.
+ */
+export interface Journal {
+  n: number;
+  /** how many of the first commands are no longer told by any line kept (0 while every line is still here) */
+  lost: number;
+  lines: JournalLine[];
 }
 
 /**

@@ -8,7 +8,7 @@ import { RANK_CAP, RANK_OF_KIND } from './growth';
 import { clamp, gauss, irange, pick, rand, range } from './rng';
 import type { Captain, DaySummary, GoodId, LText, PortState, Ship, ShipKind, Traits, World } from './types';
 
-export const SAVE_VERSION = 20;
+export const SAVE_VERSION = 21;
 
 export function emptyDay(day: number): DaySummary {
   return { day, trades: 0, tradeValue: 0, raids: 0, raidLoot: 0, sunk: 0, storms: 0, headlines: [], avgPrice: {}, merchantWorth: 0, pirateWorth: 0, pop: 0 };
@@ -204,7 +204,7 @@ export function createWorld(seed = 20261203): World {
       priceHistory: goodRecord(() => []),
       totals: { trades: 0, tradeValue: 0, raids: 0, sunk: 0, captures: 0 },
     },
-    player: { favor: 40, favorMax: 100, spent: 0, deeds: 0, launched: 0, flag: { house: null, founded: false, since: 0, dues: 0, gain: 0 }, book: newDaybook() },
+    player: { favor: 40, favorMax: 100, spent: 0, deeds: 0, launched: 0, flag: { house: null, founded: false, since: 0, dues: 0, gain: 0 }, book: newDaybook(), journal: { n: 0, lost: 0, lines: [] } },
     fx: [],
   };
   for (const p of PORTS) w.ports[p.id] = makePort(w, p.id);
