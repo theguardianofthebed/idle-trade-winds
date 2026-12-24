@@ -594,13 +594,20 @@ describe('the daybook: telling', () => {
       expect(/Best voyage:.*\+([\d,]+)/.exec(text)?.[1]).toBe(Math.max(...profits).toLocaleString('en-US'));
     }
     expect(tried).toBe(3);
-    const from = markNow(w);
-    days(w, BEST_DAYS - 2);
-    expect(read(awayHtml(w, from))).toContain('Best voyage');
+    // (a ship lost on the days told of leaves it unsaid — the best of those that are left may not have been the best:
+    //  tests/away-story.test.ts. So a sea where none of the three is lost of itself in these days.)
+    const calm = fleet(3, 11).w;
+    say(calm, 'en');
+    days(calm, 4);
+    const from = markNow(calm);
+    days(calm, BEST_DAYS - 2);
+    expect(tallyBetween(from.tally, markNow(calm).tally).lost).toBe(0);
+    expect(read(awayHtml(calm, from))).toContain('Best voyage');
     // (over a longer span the ledgers no longer hold it all, and the logbooks tell it — until they too have let go of
-    //  voyages of the span: tests/away-story.test.ts)
-    days(w, 4);
-    expect(read(awayHtml(w, from))).toContain('Best voyage');
+    //  voyages of the span)
+    days(calm, 4);
+    expect(tallyBetween(from.tally, markNow(calm).tally).lost).toBe(0);
+    expect(read(awayHtml(calm, from))).toContain('Best voyage');
   }, 30000);
 
   it('of the events while away, the player’s own and the weighty ones are told: what befell a ship before how a cargo sold, luck last, in the order they happened', () => {

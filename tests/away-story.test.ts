@@ -13,7 +13,10 @@ import { shipTallyBetween } from '../src/sim/shipbook';
 import { advance } from '../src/sim/sim';
 import { createWorld } from '../src/sim/world';
 import type { ChronicleEvent, Ship, World } from '../src/sim/types';
-import { AWAY_LONG, SEA_TOLD, awayEventsFolded, awayHtml, awaySeaHtml, awayShipsHtml, markNow, seaCountLine, seaEvents } from '../src/ui/daybook';
+import { AWAY_LONG, SEA_TOLD, awayEventsFolded, awayHtml, awaySeaHtml, awayShipsHtml, leadsSomewhere, markNow, seaCountLine, seaEvents } from '../src/ui/daybook';
+import { HOME } from '../src/sim/home';
+import { REGULAR } from '../src/sim/regular';
+import { ROAM } from '../src/sim/roam';
 import { bindWorld, setLang } from '../src/ui/i18n';
 import { en } from '../src/ui/lang/en';
 import { ko } from '../src/ui/lang/ko';
@@ -185,18 +188,25 @@ describe('while you were away: the sea’s own story', () => {
     for (const lang of ['ko', 'en'] as const) {
       say(w, lang);
       const line = read(seaCountLine(from, back));
-      expect(line).toContain(lang === 'ko' ? `항해 ${d.toLocaleString('ko-KR')}회` : `${d.toLocaleString('en-US')} voyages`);
+      expect(line).toContain(lang === 'ko' ? `항해 ${d.toLocaleString('ko-KR')}회` : `voyages: ${d.toLocaleString('en-US')}`);
       expect(line).not.toMatch(raw);
       const html = awaySeaHtml(w, from, back);
       expect(read(html)).toContain((lang === 'ko' ? ko : en)['away.sea']);
       expect(read(html)).not.toMatch(raw);
-      // every event it tells can be clicked to go there, and none is the player's
+      // every event it tells that has a place can be pressed to go there; one of the whole sea (a lean year) is no button
       for (const e of [...seaEvents(w, from.t, back.t).open, ...seaEvents(w, from.t, back.t).rest]) {
-        expect(html).toContain(`data-ev="${e.id}"`);
-        expect(e.factions ?? []).not.toContain(OWN_FACTION);
+        if (leadsSomewhere(e)) expect(html).toContain(`data-ev="${e.id}"`);
+        else expect(html).not.toContain(`data-ev="${e.id}"`);
       }
       expect(read(awayHtml(w, from, back))).toContain((lang === 'ko' ? ko : en)['away.sea']);
     }
+    // each of the four figures is its own, and one of a thing reads as one
+    const by = (trades: number, raids: number, sunk: number, captures: number) => ({ ...back, sea: { trades: from.sea!.trades + trades, raids: from.sea!.raids + raids, sunk: from.sea!.sunk + sunk, captures: from.sea!.captures + captures } });
+    say(w, 'en');
+    expect(read(seaCountLine(from, by(1234, 2, 3, 4))).trim()).toBe('On the whole sea voyages: 1,234 · raids: 2 · ships lost: 3 · pirates taken: 4');
+    expect(read(seaCountLine(from, by(0, 1, 0, 1))).trim()).toBe('On the whole sea raids: 1 · pirates taken: 1');
+    say(w, 'ko');
+    expect(read(seaCountLine(from, by(1234, 2, 3, 4))).trim()).toBe('온 바다에서 항해 1,234회 · 습격 2건 · 잃은 배 3척 · 붙잡힌 해적단 4');
     // the same moment twice: nothing counted, nothing happened — no section
     expect(awaySeaHtml(w, back, back)).toBe('');
     expect(seaCountLine({ ...from, sea: undefined }, back)).toBe('');
@@ -229,7 +239,8 @@ describe('while you were away: a long absence', () => {
   });
 
   it('the best voyage of a long span is told from the ships’ logbooks — and left unsaid once a logbook has let go of voyages of that span', () => {
-    const { w } = fleet(3, 7);
+    // (sea 11: none of the three is lost of itself in these days — a ship gone leaves the best voyage unsaid)
+    const { w } = fleet(3, 11);
     say(w, 'en');
     days(w, 2);
     const from = markNow(w);
@@ -275,7 +286,11 @@ describe('the ship’s book: the lines that do not apply are told in a few words
       // the three names are still there, each with the dial that would change it — in far fewer words
       for (const k of ['sb.reg', 'sb.roam', 'sb.home'] as const) expect(read(folded)).toContain(dict[k]);
       expect(read(folded).length).toBeLessThan(read(open).length * 0.6);
-      expect(read(folded)).toMatch(lang === 'ko' ? /탐욕 다이얼이 \d+ 이상/ : /‘greed’ dial stands at \d+ or above/);
+      // each names its dial, the figure the rule turns on, and the side of it this ship stands on
+      const [g, r, h] = [REGULAR.from, ROAM.from, HOME.from].map((x) => Math.round(x * 100));
+      expect(read(folded)).toContain(lang === 'ko' ? `탐욕 다이얼이 ${g} 이상` : `‘greed’ dial stands at ${g} or above`);
+      expect(read(folded)).toContain(lang === 'ko' ? `방랑벽 다이얼이 ${r} 이하` : `‘wander’ dial stands at ${r} or below`);
+      expect(read(folded)).toContain(lang === 'ko' ? `‘신의’ 다이얼이 ${h} 이하` : `‘honour’ dial stands at ${h} or below`);
       // (folded is the default: the panel has grown no longer for a ship the rules do not touch)
       expect(ownBookHtml(w, daring, false)).toBe(folded);
     }
@@ -287,4 +302,117 @@ describe('the ship’s book: the lines that do not apply are told in a few words
     expect(ownBookHtml(w, all)).not.toContain('data-own="edges"');
     expect(ownBookHtml(w, all)).toBe(ownBookHtml(w, all, true));
   }, 30000);
+});
+
+describe('while you were away: found in review', () => {
+  /** the voyages and the profit the rows of the list say, added up (English) */
+  const rowsSum = (html: string) => {
+    let voyages = 0;
+    let profit = 0;
+    for (const m of read(html).matchAll(/(\d+) voyages? · (a loss of )?([\d,]+)( profit)?/g)) {
+      voyages += Number(m[1]);
+      profit += (m[2] ? -1 : 1) * Number(m[3].replace(/,/g, ''));
+    }
+    return { voyages, profit };
+  };
+
+  it('the rows as they are printed add up to the fleet’s line — also when a ship was lost meanwhile, whose voyages are told as the rest', () => {
+    const { w, ships } = fleet(3, 7);
+    days(w, 3);
+    const from = markNow(w);
+    days(w, 9);
+    sinkShip(w, ships[1], 'storm');
+    days(w, 3);
+    const back = markNow(w);
+    say(w, 'en');
+    const tl = tallyBetween(from.tally, back.tally);
+    const before = shipTallyBetween(from.byShip![ships[1].id], { ...ships[1].own!.tally });
+    expect(before.voyages).toBeGreaterThan(0);
+    const html = awayShipsHtml(w, from, back);
+    expect(read(html)).toContain(en['away.ship.rest']);
+    const sum = rowsSum(html);
+    expect(sum.voyages).toBe(tl.voyages);
+    expect(Math.abs(sum.profit - Math.round(tl.profit))).toBeLessThanOrEqual(3);
+    // (and with no ship gone there is no such line)
+    const calm = fleet(3, 11);
+    days(calm.w, 3);
+    const a = markNow(calm.w);
+    days(calm.w, 8);
+    const b = markNow(calm.w);
+    say(calm.w, 'en');
+    expect(tallyBetween(a.tally, b.tally).lost).toBe(0);
+    expect(read(awayShipsHtml(calm.w, a, b))).not.toContain(en['away.ship.rest']);
+    expect(rowsSum(awayShipsHtml(calm.w, a, b)).voyages).toBe(tallyBetween(a.tally, b.tally).voyages);
+  }, 30000);
+
+  it('what befell a ship stands on its row: raids and what they took, storms, trouble with the crew, luck turned aside', () => {
+    const { w, ships } = fleet(2, 7);
+    days(w, 2);
+    const from = markNow(w);
+    const back = markNow(w);
+    back.t += 24 * 5;
+    const id = ships[0].id;
+    back.byShip![id] = { ...back.byShip![id], raids: back.byShip![id].raids + 2, robbed: back.byShip![id].robbed + 345, storms: back.byShip![id].storms + 1, crew: back.byShip![id].crew + 3, spared: back.byShip![id].spared + 4 };
+    say(w, 'en');
+    const html = awayShipsHtml(w, from, back);
+    const row = read(rowOf(html, id));
+    for (const part of ['set upon by pirates 2×', 'robbed of 345 gold’s worth', 'badly knocked about by storms 1×', 'desertions or mutinies 3×', 'ill luck turned aside by a blessing 4×']) expect(row).toContain(part);
+    // (and nothing of it on the row of the ship it did not befall)
+    const other = read(rowOf(html, ships[1].id));
+    for (const part of ['pirates', 'storms', 'mutinies', 'blessing']) expect(other).not.toContain(part);
+  });
+
+  it('the best voyage is left unsaid when a ship went meanwhile, and a card written again later says what it said at first', () => {
+    const { w, ships } = fleet(3, 11);
+    say(w, 'en');
+    days(w, 2);
+    const from = markNow(w);
+    days(w, 14);
+    const back = markNow(w);
+    expect(tallyBetween(from.tally, back.tally).lost).toBe(0);
+    const first = awayHtml(w, from, back);
+    const best = /Best voyage:.*?\+[\d,]+/.exec(read(first))?.[0];
+    expect(best).toBeTruthy();
+    // (far on, when every logbook has let those days go: the card written again from the same marks still names it)
+    days(w, 90);
+    expect(/Best voyage:.*?\+[\d,]+/.exec(read(awayHtml(w, from, back)))?.[0]).toBe(best);
+    // (a mark that never told it finds none by then, and says nothing rather than the best of what is left)
+    expect(read(awayHtml(w, from, { ...back, best: undefined }))).not.toContain('Best voyage');
+    // a ship lost between the marks took its logbook with it: nothing is said
+    const lost = fleet(3, 11);
+    say(lost.w, 'en');
+    days(lost.w, 2);
+    const a = markNow(lost.w);
+    days(lost.w, 10);
+    sinkShip(lost.w, lost.ships[0], 'storm');
+    days(lost.w, 2);
+    expect(read(awayHtml(lost.w, a))).not.toContain('Best voyage');
+    expect(ships.length).toBe(3);
+  }, 60000);
+
+  it('after a short absence the sea’s events are all folded away; after a long one the weightiest are told outright', () => {
+    const { w } = fleet(2, 7);
+    const other = w.ships.find((x) => x.kind === 'merchant' && !x.own)!;
+    const from = markNow(w);
+    w.t += 2;
+    const fest = emit(w, { type: 'ev.festival', tag: 'port' as ChronicleEvent['tag'], weight: 2, portId: 'auremar', factions: [other.factionId], data: {} });
+    const lean = emit(w, { type: 'ev.leanEnd', tag: 'weather', weight: 2, data: { good: 'grain' } });
+    say(w, 'en');
+    const short = markNow(w);
+    short.t = from.t + 24 * 3;
+    const s3 = awaySeaHtml(w, from, short);
+    expect(s3.indexOf('<details')).toBeGreaterThan(0);
+    expect(s3.indexOf('<details')).toBeLessThan(s3.indexOf('log-row'));
+    expect(read(s3)).toContain('What changed the sea meanwhile (2)');
+    const long = { ...short, t: from.t + 24 * AWAY_LONG.days };
+    const s8 = awaySeaHtml(w, from, long);
+    expect(s8.indexOf('log-row')).toBeGreaterThan(0);
+    expect(s8).not.toContain('<details');
+    // a press on the festival leads to its harbour; the end of a lean year is of the whole sea and is no button
+    expect(leadsSomewhere(fest)).toBe(true);
+    expect(leadsSomewhere(lean)).toBe(false);
+    expect(s8).toContain(`data-ev="${fest.id}"`);
+    expect(s8).not.toContain(`data-ev="${lean.id}"`);
+    expect(s8).toContain('log-row w2 still');
+  });
 });

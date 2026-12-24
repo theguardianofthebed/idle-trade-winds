@@ -41,6 +41,10 @@ export interface AwayMark {
   byShip?: Record<string, ShipTally>;
   /** the sea's own count then */
   sea?: SeaCount;
+  /** on the later of a card's two marks: the best voyage of the days between them, as found when the card was first
+   *  written (null: none that can be told) — a card written again later must not look for it in logbooks that have
+   *  since let those days go */
+  best?: BestVoyage | null;
 }
 export function markNow(w: World): AwayMark {
   const byShip: Record<string, ShipTally> = {};
@@ -49,11 +53,19 @@ export function markNow(w: World): AwayMark {
   return { t: w.t, purse: purse(w), ships: ownShips(w).length, tally: { ...w.player.book.total }, byShip, sea: { trades: tot.trades, raids: tot.raids, sunk: tot.sunk, captures: tot.captures } };
 }
 
-/** the best voyage any of the ships still afloat ended on these days. Over a few days their ledgers hold it; over a
- *  longer span (the days sailed at once for the time the game was shut) their logbooks do — unless one of them has
- *  already let go of voyages of that span, and then nothing is said rather than something that may be untrue. */
-function bestVoyage(w: World, fromDay: number, toDay: number): string {
-  let best: { ship: string; from: string; to: string; profit: number } | null = null;
+/** a voyage worth naming: whose, from where to where, and what it made */
+export interface BestVoyage { ship: string; from: string; to: string; profit: number }
+
+/**
+ * The best voyage any of the player's ships ended on these days, or null when it cannot be told truly. Over a few
+ * days the ships' ledgers hold it; over a longer span (the days sailed at once for the time the game was shut) their
+ * logbooks do — unless one of them has already let go of voyages of that span. And a ship that is gone took its
+ * ledger and its logbook with it: `gone` (a ship was lost or paid off in those days) leaves it unsaid, for the best
+ * of those that are left may not have been the best (found in review).
+ */
+export function bestVoyage(w: World, fromDay: number, toDay: number, gone = false): BestVoyage | null {
+  if (gone) return null;
+  let best: BestVoyage | null = null;
   const take = (ship: string, from: string, to: string, profit: number) => {
     if (profit > 0 && (!best || profit > best.profit)) best = { ship, from, to, profit };
   };
@@ -65,17 +77,16 @@ function bestVoyage(w: World, fromDay: number, toDay: number): string {
     for (const s of ownShips(w)) {
       const log = logbookOf(s);
       // (newest first. A full logbook whose oldest line is no older than the span has dropped voyages of it)
-      if (log.length >= LOGBOOK.kept && Math.floor(log[log.length - 1].t / 24) >= fromDay) return '';
+      if (log.length >= LOGBOOK.kept && Math.floor(log[log.length - 1].t / 24) >= fromDay) return null;
       for (const v of log) {
         const day = Math.floor(v.t / 24);
         if (day >= fromDay && day <= toDay) take(s.id, v.from, v.to, v.profit);
       }
     }
   }
-  const b = best as { ship: string; from: string; to: string; profit: number } | null;
-  if (!b) return '';
-  return t('book.best', { ship: '§', from: esc(portName(b.from)), to: esc(portName(b.to)), gold: gold(b.profit) }).replace('§', ent('ship', b.ship));
+  return best;
 }
+const bestLine = (b: BestVoyage | null) => (b ? t('book.best', { ship: '§', from: esc(portName(b.from)), to: esc(portName(b.to)), gold: gold(b.profit) }).replace('§', ent('ship', b.ship)) : '');
 
 /** the voyages of a count, in a line */
 function voyagesLine(tl: FleetTally): string {
@@ -117,7 +128,7 @@ export function befellParts(tl: FleetTally): string[] {
 }
 
 /** the body every telling shares: what reached the purse, the voyages, what left the purse, what befell the ships */
-export function tallyBody(w: World, tl: FleetTally, purseNow: number | null, fromDay: number, toDay: number): string {
+export function tallyBody(w: World, tl: FleetTally, purseNow: number | null, fromDay: number, toDay: number, best?: BestVoyage | null): string {
   const came = purseIn(tl);
   const head = came >= 0.5 ? t('book.purse.in', { gold: gold(came) }) : t('book.purse.none');
   // (`purseNow` null: the purse is told elsewhere on the card)
@@ -126,8 +137,10 @@ export function tallyBody(w: World, tl: FleetTally, purseNow: number | null, fro
   out += outLine(tl);
   const befell = befellParts(tl);
   out += `<p class="bk-sub"><span>${t('book.befell')}</span> ${befell.length ? befell.join(' · ') : t('book.quiet')}</p>`;
-  const best = bestVoyage(w, fromDay, toDay);
-  if (best) out += `<p class="bk-sub">${best}</p>`;
+  // (`best` given: what a card found when it was first written — it is not looked for again in logbooks that have moved on.
+  //  A ship lost or paid off on those days — what it brought back is in `back` — leaves it unsaid.)
+  const told = bestLine(best !== undefined ? best : bestVoyage(w, fromDay, toDay, tl.lost > 0 || tl.back >= 0.5));
+  if (told) out += `<p class="bk-sub">${told}</p>`;
   return out;
 }
 
@@ -177,7 +190,7 @@ function rankedOwn(w: World, sinceT: number, untilT: number): ChronicleEvent[] {
 }
 
 /** how the card tells of what befell the ships: after a few days, four things outright; after `days` or more — when the
- *  card also tells ship by ship and of the sea — two outright and up to `more` further ones that open at a press */
+ *  card also tells the sea's story outright — two outright and up to `more` further ones that open at a press */
 export const AWAY_LONG = { days: 8, open: 4, openLong: 2, more: 8 };
 /** the same events for the card: those told outright, and (after a long absence) further ones that open at a press */
 export function awayEventsFolded(w: World, sinceT: number, untilT: number): { open: ChronicleEvent[]; rest: ChronicleEvent[] } {
@@ -188,7 +201,9 @@ export function awayEventsFolded(w: World, sinceT: number, untilT: number): { op
   return { open: all.slice(0, open).sort(byTime), rest: all.slice(open).sort(byTime) };
 }
 
-const evRow = (e: ChronicleEvent) => `<li class="log-row w${e.weight}" data-ev="${e.id}"><span class="log-day">${dayLabel(e.t)}</span><span class="log-txt">${eventHtml(e)}</span></li>`;
+/** does a press on this event lead anywhere? (a lean year is of the whole sea: there is no place to show — app.ts, focusEvent) */
+export const leadsSomewhere = (e: ChronicleEvent) => !!(e.pos || e.portId || e.waterId || e.ships?.length || e.factions?.length);
+const evRow = (e: ChronicleEvent) => `<li class="log-row w${e.weight}${leadsSomewhere(e) ? `" data-ev="${e.id}` : ' still'}"><span class="log-day">${dayLabel(e.t)}</span><span class="log-txt">${eventHtml(e)}</span></li>`;
 const moreRows = (rest: ChronicleEvent[]) => (rest.length ? `<details class="wb-more"><summary>${esc(t('back.events.more', { n: rest.length }))}</summary><ul class="log">${rest.map(evRow).join('')}</ul></details>` : '');
 
 /**
@@ -203,12 +218,16 @@ export function awayShipsHtml(w: World, mark: AwayMark, back: AwayMark): string 
   const gone = Object.keys(mark.byShip).filter((id) => !back.byShip![id]);
   if (now.length + gone.length < 2) return '';
   const rows: string[] = [];
+  const all = tallyBetween(mark.tally, back.tally);
+  let voyagesLeft = all.voyages;
+  let profitLeft = all.profit;
+  const week = (n: number, profit: number) => t((profit < 0 ? 'sb.row.week.loss' : 'sb.row.week') + (n === 1 ? '.one' : ''), { n, gold: gold(Math.abs(profit)) });
   for (const id of now) {
     const before = mark.byShip[id];
     const tl = before ? shipTallyBetween(before, back.byShip[id]) : back.byShip[id];
-    const voyages = tl.voyages > 0
-      ? t((tl.profit < 0 ? 'sb.row.week.loss' : 'sb.row.week') + (tl.voyages === 1 ? '.one' : ''), { n: tl.voyages, gold: gold(Math.abs(tl.profit)) })
-      : t('book.voyages.none');
+    voyagesLeft -= tl.voyages;
+    profitLeft -= tl.profit;
+    const voyages = tl.voyages > 0 ? week(tl.voyages, tl.profit) : t('book.voyages.none');
     const befell: string[] = [];
     if (!before) befell.push(t('away.ship.new'));
     if (tl.raids > 0) befell.push(t('book.raids', { n: tl.raids }) + (tl.robbed >= 0.5 ? ` (${t('book.raids.robbed', { gold: gold(tl.robbed) })})` : ''));
@@ -222,6 +241,9 @@ export function awayShipsHtml(w: World, mark: AwayMark, back: AwayMark): string 
     const fate = w.graveyard.find((g) => g.id === id)?.fate;
     rows.push(`<li class="k-merchant aw-gone">${ent('ship', id)}<small>${t(fate === 'retired' ? 'away.ship.retired' : 'away.ship.lost')}</small></li>`);
   }
+  // What the ships that are gone did before they went (theirs, and those of a ship launched and lost between the
+  // marks, which has no row): the rest of the fleet's count — so that the rows still add up to the line above them.
+  if (voyagesLeft > 0) rows.push(`<li class="k-merchant aw-gone aw-rest"><span>${t('away.ship.rest')}</span><small>${week(voyagesLeft, profitLeft)}</small></li>`);
   return `<h4 class="bk-h">${t('away.byShip')}</h4><ul class="here wb-ships aw-ships">${rows.join('')}</ul>`;
 }
 
@@ -279,14 +301,20 @@ export function seaCountLine(mark: AwayMark, back: AwayMark): string {
   return parts.length ? `<p class="bk-sub aw-sea"><span>${t('away.sea.all')}</span> ${parts.join(' · ')}</p>` : '';
 }
 
-/** "Meanwhile on the sea": the sea's count and its story between two marks ('' if there is nothing of either) */
+/**
+ * "Meanwhile on the sea": the sea's count and its story between two marks ('' if there is nothing of either). After a
+ * long absence (AWAY_LONG.days) the weightiest are told outright; after a short one the card keeps to the count and
+ * folds all of them away — a card for two days must not be as long as one for twenty.
+ */
 export function awaySeaHtml(w: World, mark: AwayMark, back: AwayMark): string {
   const count = seaCountLine(mark, back);
   const { open, rest } = seaEvents(w, mark.t, back.t);
   if (!count && !open.length) return '';
   let out = `<h4 class="bk-h">${t('away.sea')}</h4>${count}`;
-  if (open.length) out += `<ul class="log">${open.map(evRow).join('')}</ul>${moreRows(rest)}`;
-  return out;
+  if (!open.length) return out;
+  if (Math.floor(back.t / 24) - Math.floor(mark.t / 24) >= AWAY_LONG.days) return out + `<ul class="log">${open.map(evRow).join('')}</ul>${moreRows(rest)}`;
+  const all = [...open, ...rest].sort((a, b) => a.t - b.t);
+  return out + `<details class="wb-more"><summary>${esc(t('away.sea.fold', { n: all.length }))}</summary><ul class="log">${all.map(evRow).join('')}</ul></details>`;
 }
 
 /**
@@ -347,7 +375,8 @@ export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w), 
   out += `<section class="bk bk-away"><p class="bk-purse"><span>${t('away.purse')}</span> ${gold(mark.purse)} → <b>${gold(now)}</b>${delta ? ` <small class="${delta < 0 ? 'neg' : 'pos'}">${signed(delta)}</small>` : ''}</p>`;
   if (ships !== mark.ships) out += `<p class="bk-purse"><span>${t('away.ships')}</span> ${mark.ships} → <b>${ships}</b></p>`;
   // (the day the player left is not among the days told of: a voyage that ended that morning was seen)
-  out += tallyBody(w, tl, null, fromDay + 1, toDay);
+  if (back.best === undefined) back.best = bestVoyage(w, fromDay + 1, toDay, tl.lost > 0 || tl.back >= 0.5 || !!(mark.byShip && back.byShip && Object.keys(mark.byShip).some((id) => !back.byShip![id])));
+  out += tallyBody(w, tl, null, fromDay + 1, toDay, back.best);
   out += nextHullHtml(w, now, ships);
   out += '</section>';
   // what might be done about it now: before the list of events, so that it is in view on the smallest window too.

@@ -1082,3 +1082,6 @@ body.ltw-picking .ltw-canvas { cursor: crosshair !important; }
 .aw-sea { margin: 0 12px 4px; }
 /* in a ship's book: the fold of the lines that do not apply to it (shipbook.ts — idleEdges) */
 .sb-edges { padding: 4px 0 2px; }
+/* a row that leads nowhere at a press (an event of the whole sea: a lean year) */
+.log-row.still { cursor: default; pointer-events: none; }
+.aw-ships li.aw-rest > span { color: var(--muted); font-size: 12px; }
