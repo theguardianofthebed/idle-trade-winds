@@ -253,7 +253,7 @@ export function awayShipsHtml(w: World, mark: AwayMark, back: AwayMark): string 
  * making up, a lean year, pirates taken, a ship gone down. The higher the figure, the sooner it is told.
  */
 const SEA_STORY: Record<string, number> = {
-  'ev.settled': 9, 'ev.rankUp': 9, 'ev.eclipsed': 9, 'ev.rankDown': 8, 'ev.feud': 8, 'ev.alliance': 8, 'ev.unrest': 8,
+  'ev.settled': 9, 'ev.fire': 9, 'ev.rankUp': 9, 'ev.eclipsed': 9, 'ev.rankDown': 8, 'ev.feud': 8, 'ev.alliance': 8, 'ev.unrest': 8,
   'ev.understanding': 7, 'ev.lean': 7, 'ev.craft': 6, 'ev.reconcile': 6, 'ev.allianceEnd': 6,
   'ev.festival': 5, 'ev.captured': 5, 'ev.sunk': 5, 'ev.bane': 5, 'ev.understandingEnd': 5,
   'ev.mutiny': 4, 'ev.bankrupt': 4, 'ev.charter': 4, 'ev.crownGrant': 4, 'ev.leanEnd': 4, 'ev.unrestEnd': 4,

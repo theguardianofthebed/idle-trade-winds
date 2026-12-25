@@ -6,6 +6,7 @@
 //     one another and did one another a good turn, and the feuds, peaces and alliances told in the chronicle.
 // Run it after touching HUNGER (economy.ts), the unrest rules (incidents.ts) or relations between houses.
 // Add `rel` after the seeds for the mean pull of each kind of act on the houses' regard (per 100 days).
+import './tune';
 import { GOOD, GOOD_IDS, HOUSES, PORT, openPorts } from '../src/sim/data';
 import { consRate } from '../src/sim/economy';
 import { REGARD } from '../src/sim/relations';

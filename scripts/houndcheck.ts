@@ -12,6 +12,7 @@
 //   HEED=steady  … or sets her to "safety first" altogether
 //   WHEN=thin   the line names a ship only once the purse cannot cover the ships in the red (as the list does: a warning)
 //   EVERY=24     … and looks in only every so many hours (default 1: always there)
+import './tune';
 import { inTheRed, ownShips, purse, setRule, setStrategy } from '../src/sim/fleet';
 import { advance } from '../src/sim/sim';
 import { createWorld } from '../src/sim/world';

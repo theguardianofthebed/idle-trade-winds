@@ -1,4 +1,5 @@
 // Headless run for balancing:  npm run sim -- [days] [seed]
+import './tune';
 import { GOOD, GOOD_IDS, MARKET_PORTS, WATERS } from '../src/sim/data';
 import { FEAST } from '../src/sim/feast';
 import { advance } from '../src/sim/sim';

@@ -12,6 +12,7 @@ import { ICON, goodIcon, iconFor } from './icons';
 import { L, clock, dayLabel, dayOf, ent, esc, eventHtml, factionName, fmt, goodChip, t, tx } from './i18n';
 import { dangerLevel, findEvent, orderEnds, portStatusChips, rankLabel, standLevel } from './inspector';
 import { feastCried } from '../sim/feast';
+import { rebuilding } from '../sim/calamity';
 import { leftOf } from '../sim/orders';
 import { liveDecision, shownFactions } from './fleet';
 import { ownKicker } from './flag';
@@ -147,6 +148,7 @@ export function seaBrief(w: World): string {
     const here = w.incidents.filter((i) => i.portId === p.id);
     const what: string[] = [];
     if (here.some((i) => i.kind === 'unrest')) what.push(t('port.status.unrest'));
+    if (rebuilding(w, p)) what.push(t('port.status.fire'));
     for (const i of here) {
       if (i.kind === 'shortage') what.push(t('port.status.shortage', { good: L(GOOD[i.good!].name) }));
       else if (i.kind === 'blight' && i.group === undefined) what.push(t('port.status.blight', { good: L(GOOD[i.good!].name) }));

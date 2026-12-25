@@ -3,6 +3,7 @@
 // Runs the same world several times — once untouched, then with three of the player's ships set
 // to the ready-made temperaments, and with the dials and switches pushed to their extremes —
 // and prints how the ships did and how the rest of the sea compares.
+import './tune';
 import { MARKET_PORTS } from '../src/sim/data';
 import { DIALS, RULE_IDS, ownShips, purse, setAuto, setDial, setRule } from '../src/sim/fleet';
 import { grantShip } from './grant';

@@ -11,6 +11,7 @@
 // 'feast'. FEAST='{"share":0}' = festivals cried ahead but asking for nothing (the orders for bare shelves alone);
 // FEAST='{"ahead":0}' = festivals unannounced, as before 2026-12-22. (The sea 'without' has no orders of either
 // kind, but its festivals are cried ahead all the same, unless FEAST says otherwise.)
+import './tune';
 import { GOOD, GOOD_IDS, MARKET_PORTS, openPorts } from '../src/sim/data';
 import { consRate } from '../src/sim/economy';
 import { FEAST } from '../src/sim/feast';

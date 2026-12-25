@@ -18,6 +18,7 @@
 // Run it whenever BOON (src/sim/boon.ts) is changed. One world is noisy (a ship lost is a fortune lost): read the mean.
 //   TCOST=30 TDAYS=3 BCOST=15 BDAYS=6 SPARE=0.7   try other figures without editing boon.ts
 //   HABITS=blessing    only the habits whose name holds one of these words (the fleet given nothing is always run)
+import './tune';
 import { BOON, FAVOR_DAILY, blessed, informed } from '../src/sim/boon';
 import { MARKET_PORTS } from '../src/sim/data';
 import { ownShips, purse } from '../src/sim/fleet';

@@ -1,9 +1,11 @@
 // ---------------------------------------------------------------------------
 // One-shot effects driven by world.fx, plus the lingering festival lanterns.
 // ---------------------------------------------------------------------------
+import { CALAMITY, fireOf } from '../sim/calamity';
 import { PORT, PORTS } from '../sim/data';
 import type { FxEvent, World } from '../sim/types';
 import type { Env } from './env';
+import { mastSpot, turnOf } from './garland';
 import { DECAL_GLOW, DECAL_RING, DECAL_RIPPLE, type Decals } from './life';
 import type { Particles } from './points';
 import { TAU, mix3, rgb, type RGB } from './util';
@@ -15,12 +17,26 @@ const SPRAY = rgb('#e8f6ff');
 const VIOLET = rgb('#8a5cff');
 const DARK_V = rgb('#2a1840');
 const SMOKE = rgb('#4a4650');
+const SOOT = rgb('#2b272d');
 const FIRE = rgb('#ff9a3a');
 const BLUE = rgb('#9cc4ff');
 const FEST: RGB[] = [rgb('#ffb04a'), rgb('#ff6a8a'), rgb('#7fe3e0'), rgb('#ffe27a'), rgb('#c79aff'), rgb('#ff8a4a')];
 
 interface Ripple { x: number; z: number; y: number; r0: number; r1: number; life: number; max: number; col: RGB; type: number; width: number; k: number }
 interface Timer { t: number; fn: () => void }
+
+/**
+ * How much of its smoke a burnt town still has, 1 (the day of the fire) to 0 (when the town is no longer spoken of as
+ * rebuilding: CALAMITY.days after). 0 for a town that has not burnt. Thins slowly at first.
+ */
+export function smoulder(now: number, fireT: number | undefined): number {
+  if (fireT === undefined || now < fireT) return 0;
+  const u = (now - fireT) / (24 * CALAMITY.days);
+  return u >= 1 ? 0 : 1 - u * u;
+}
+
+/** the seats of fire a burnt town smokes from */
+const HEARTHS = 3;
 
 export class Fx {
   private ripples: Ripple[] = [];
@@ -133,6 +149,25 @@ export class Fx {
         }
         break;
       }
+      case 'fire': {
+        // a town takes fire: a glow over the roofs, sparks thrown up, and the first of the smoke (the weeks of smoke
+        // that follow are `smoulder`, below). Over the middle of the town, not the point the harbour is named at
+        // (that is its back row: garland.ts)
+        const def = e.portId ? PORT[e.portId] : undefined;
+        const mid = def ? mastSpot(def.town, def.dock, this.heightAt) : { x, z };
+        const y0 = this.heightAt(mid.x, mid.z) + 4;
+        p.emit({ x: mid.x, y: y0 + 8, z: mid.z, life: 2.6, size: 70, color: FIRE, k: 0.9, fadeIn: 0.3 });
+        for (let b = 0; b < 12; b++) {
+          this.later(b * 0.3 + R() * 0.2, () => {
+            for (let i = 0; i < this.n(9); i++) {
+              const a = R() * TAU, rr = Math.sqrt(R()) * 16;
+              p.emit({ x: mid.x + Math.cos(a) * rr, y: y0 + R() * 3, z: mid.z + Math.sin(a) * rr, vx: (R() - 0.5) * 2, vy: 5 + R() * 7, vz: (R() - 0.5) * 2, life: 1.6 + R() * 1.8, size: 0.9 + R() * 0.9, color: mix3(FIRE, GOLD_W, R() * 0.5), k: 2.4, drag: 0.5, twinkle: 0.7, wind: 2 });
+            }
+            if (def) for (let c = 0; c < HEARTHS; c++) this.smoke(def, c, 1);
+          });
+        }
+        break;
+      }
       case 'festival': {
         const y0 = this.heightAt(x, z);
         for (let b = 0; b < 7; b++) {
@@ -171,6 +206,19 @@ export class Fx {
         break;
       }
     }
+  }
+
+  /**
+   * One puff of dark smoke from one of a burnt town's seats of fire (`thick` 0..1: how much is left of it). The seats
+   * are the town's own — from its name, like the turn of its festival strings — so that the smoke stands in columns
+   * over the same roofs from one look to the next.
+   */
+  private smoke(def: { id: string; town: { x: number; y: number }; dock: { x: number; y: number } }, seat: number, thick: number) {
+    const R = this.rnd;
+    const mid = mastSpot(def.town, def.dock, this.heightAt);
+    const a = turnOf(def.id) + (seat * TAU) / HEARTHS, rr = seat === 0 ? 0 : 11;
+    const px = mid.x + Math.cos(a) * rr + (R() - 0.5) * 3, pz = mid.z + Math.sin(a) * rr + (R() - 0.5) * 3;
+    this.p.emit({ x: px, y: this.heightAt(px, pz) + 5 + R() * 2, z: pz, vx: (R() - 0.5) * 0.6, vy: 4.2 + R() * 2, vz: (R() - 0.5) * 0.6, life: 9 + R() * 5, size: 6 + R() * 4, grow: 3.2, color: mix3(SMOKE, SOOT, thick * 0.7), alpha: 0.4 + 0.3 * thick, additive: 0, lit: 1, drag: 0.07, wind: 2.4, fadeIn: 0.12 });
   }
 
   private firework(x: number, y: number, z: number, col: RGB) {
@@ -219,6 +267,24 @@ export class Fx {
         const y = this.heightAt(x, z) + 3;
         this.p.emit({ x, y, z, vx: (R() - 0.5) * 0.6, vy: 1.6 + R() * 1.2, vz: (R() - 0.5) * 0.6, life: 9 + R() * 6, size: 1.9 + R() * 0.9, color: FEST[Math.floor(R() * 3) * 3 % FEST.length], k: 1.6 + env.night * 1.2, wind: 2.2, twinkle: 0.18, fadeIn: 0.1 });
         if (R() < 0.012 * (0.3 + env.night)) this.firework(port.town.x + (R() - 0.5) * 40, y + 40 + R() * 20, port.town.y + (R() - 0.5) * 40, FEST[Math.floor(R() * FEST.length)]);
+      }
+      // smoke over a town a great fire has burnt: thick columns for the first days, thinning to nothing as it
+      // builds again (reads the world and throws no die of the world's: calamity.ts says when a town burnt)
+      for (const port of PORTS) {
+        const st = world.ports[port.id];
+        const left = st ? smoulder(world.t, fireOf(st)?.t) : 0;
+        if (left <= 0) continue;
+        const R = this.rnd;
+        // (the columns go out one by one: three while the ruins are fresh, one at the last)
+        const seats = Math.max(1, Math.ceil(HEARTHS * left));
+        for (let c = 0; c < seats; c++) if (R() < 0.35 + 0.65 * left) this.smoke(port, c, left);
+        // embers still glow in the ruins for the first few nights
+        if (left > 0.97 && R() < 0.5) {
+          const mid = mastSpot(port.town, port.dock, this.heightAt);
+          const a = R() * TAU, rr = Math.sqrt(R()) * 14;
+          const x = mid.x + Math.cos(a) * rr, z = mid.z + Math.sin(a) * rr;
+          this.p.emit({ x, y: this.heightAt(x, z) + 2, z, vx: (R() - 0.5) * 0.8, vy: 1.5 + R() * 2.5, vz: (R() - 0.5) * 0.8, life: 2 + R() * 2, size: 0.8 + R() * 0.6, color: FIRE, k: 1.6 + env.night, drag: 0.4, twinkle: 0.8, wind: 1.5 });
+        }
       }
     }
   }

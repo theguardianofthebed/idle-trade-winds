@@ -3,6 +3,7 @@
 // For each design: three ships of it (homes: Auremar, Tidewick, Corran; strategy 'steady', then 'daring'),
 // the same world otherwise. Prints trips, what the ships earned and kept, attacks, storm damage and losses.
 // A design passes when it is best at something and worst at something, and none earns far more than the rest.
+import './tune';
 import { HULL_PRICE, purse, setRule } from '../src/sim/fleet';
 import { grantShip } from './grant';
 import { advance } from '../src/sim/sim';

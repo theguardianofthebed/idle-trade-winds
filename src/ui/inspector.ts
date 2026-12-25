@@ -1,7 +1,8 @@
 // The agent inspector: who they are, what they are doing, and why.
 import { FACTION, GOOD, GOODS, GOOD_IDS, PORT, WATER, WATERS, waterAt } from '../sim/data';
 import { CONS_BASE, consRate, larderRoom, makes, portNeeds, prodRate, tariffFor, thinnestStaple } from '../sim/economy';
-import { RANK_MAX, rankOutlook, riseDays, seatFor } from '../sim/growth';
+import { RANK_MAX, SEATS, rankOutlook, riseDays, seatFor } from '../sim/growth';
+import { fireOf, mending, rebuilding } from '../sim/calamity';
 import { allied } from '../sim/relations';
 import { settleOutlook } from '../sim/settle';
 import { FEAST, feastIn } from '../sim/feast';
@@ -13,7 +14,7 @@ import { cargoUnits, netWorth } from '../sim/world';
 import type { ChronicleEvent, Decision, GoodId, PortOrder, PortState, Selection, Ship, Traits, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
-import { L, dayLabel, ent, esc, eventHtml, factionName, fmt, goodChip, ownFounded, t, tx } from './i18n';
+import { L, dayLabel, dayOf, ent, esc, eventHtml, factionName, fmt, goodChip, ownFounded, t, tx } from './i18n';
 import { crestSvg, portEmblem, portraitSvg } from './portrait';
 import { fleetDues, flagHouse, knownAs } from '../sim/flag';
 import { flagKicker, ownKicker } from './flag';
@@ -252,6 +253,7 @@ export function portStatusChips(w: World, portId: string): string {
   if (port.festivalUntil > w.t) chips.push(`<span class="flag good">${ICON.lantern}${t('port.status.festival')}</span>`);
   const feast = feastIn(w, port);
   if (feast !== null) chips.push(`<span class="flag good">${ICON.lantern}${feastWhen(feast)}</span>`);
+  if (rebuilding(w, port)) chips.push(`<span class="flag bad">${t('port.status.fire')}</span>`);
   for (const inc of w.incidents) {
     if (inc.portId !== portId) continue;
     if (inc.kind === 'blight') chips.push(`<span class="flag bad">${t('port.status.blight', { good: L(GOOD[inc.good!].name) })}</span>`);
@@ -278,13 +280,23 @@ function growthHtml(w: World, port: PortState): string {
   const o = rankOutlook(port);
   const top = o.rank >= RANK_MAX;
   const row = (ok: boolean, label: string, val: string) => `<li class="${ok ? 'ok' : 'no'}"><i>${ok ? '✓' : '·'}</i><span>${label}</span><b>${val}</b></li>`;
-  let out = `<p class="growth-now">${t('port.growth.now', { rank: t('rank.' + o.rank) })}${top ? '' : ' ' + t('port.growth.next', { rank: t('rank.' + (o.rank + 1)) })}</p>`;
+  // a town a great fire has cost its rank says so (before the conditions it must meet again, and not between the
+  // sentence that introduces them and the list); one that has won the rank back keeps a line of it for as long as
+  // it holds that rank (calamity.ts)
+  const fire = fireOf(port);
+  let note = '';
+  if (fire && mending(port)) {
+    note = `<p class="note growth-fire">${t(SEATS[fire.rank] < 99 ? 'port.growth.fire.seat' : 'port.growth.fire', { day: dayOf(fire.t) + 1, was: t('rank.' + fire.rank) })}</p>`;
+  } else if (fire && fire.back !== undefined && port.rank >= fire.rank) {
+    note = `<p class="muted growth-fire">${t('port.growth.fireBack', { day: dayOf(fire.t) + 1, n: Math.max(1, Math.round((fire.back - fire.t) / 24)) })}</p>`;
+  }
+  let out = note + `<p class="growth-now">${t('port.growth.now', { rank: t('rank.' + o.rank) })}${top ? '' : ' ' + t('port.growth.next', { rank: t('rank.' + (o.rank + 1)) })}</p>`;
   if (!top) {
     out += `<ul class="checks">
       ${row(o.full, t('port.growth.pop'), `${fmt(Math.round(port.pop * 100))} / ${fmt(Math.round(o.needPop * 100))}`)}
       ${row(o.well, t('port.growth.well'), `${Math.round(port.prosperity * 100)} · ${Math.round(port.unrest * 100)}`)}
       ${row(o.built, t('port.growth.works'), `${port.works.toFixed(1)} / ${o.needWorks.toFixed(1)}`)}
-      ${row(o.busy, t('port.growth.trade'), `${fmt(Math.round(o.trade))} / ${fmt(o.needTrade)}`)}
+      ${row(o.busy, t('port.growth.trade'), `${fmt(Math.round(o.trade))} / ${fmt(Math.round(o.needTrade))}`)}
     </ul>`;
     const ready = o.full && o.well && o.built && o.busy;
     if (ready) {
@@ -422,6 +434,7 @@ function portInspector(w: World, id: string, ui: FleetUi): string {
     if (inc.kind === 'bounty') why.push(tx('port.why.bounty', { good: inc.good! }));
     if (inc.kind === 'unrest') why.push(t('port.why.unrest'));
   }
+  if (rebuilding(w, port)) why.push(t('port.why.fire', { day: dayOf(fireOf(port)!.t) + 1 }));
   if (port.festivalUntil > w.t) why.push(t('port.why.festival'));
   if (feastIn(w, port) !== null) why.push(t('port.why.feastSoon'));
   for (const g of needs.scarce.slice(0, 2)) {

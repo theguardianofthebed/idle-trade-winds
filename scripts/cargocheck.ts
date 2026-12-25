@@ -6,6 +6,7 @@
 // cargo (merchants.ts `buildBundle`) or how harbours pay for what they are short of (economy.ts).
 //   TUNE='{"key":value}' tries other figures without editing the rules (see `CARGO` in merchants.ts).
 //   ORDER='{"atOnce":0}' is the same sea without harbours' orders (see `ORDER` in orders.ts).
+import './tune';
 import { GOOD, GOOD_IDS, MARKET_PORTS } from '../src/sim/data';
 import { consRate, prodRate } from '../src/sim/economy';
 import { CARGO } from '../src/sim/merchants';

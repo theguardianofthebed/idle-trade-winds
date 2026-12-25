@@ -13,6 +13,7 @@
 //            fleet turning to the harbours it has befriended) and a good deal of chance (a ship lost, a storm)
 // Run it whenever PATRON (src/sim/patron.ts) is changed. One world is noisy: read the mean over the seeds.
 //   EDGE=0.02,0.04 try other patron's prices (steps 2 and 3)   GIFT=300 FADE=120 … other figures
+import './tune';
 import { MARKET_PORTS, OWN_FACTION, PORT, openPorts } from '../src/sim/data';
 import { ownShips, purse, sponsor } from '../src/sim/fleet';
 import { PATRON, giftSize, patronGain, patronGiven, patronStep } from '../src/sim/patron';

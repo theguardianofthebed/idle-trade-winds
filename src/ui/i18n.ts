@@ -111,6 +111,8 @@ function variant(key: string, p: Record<string, string | number>, factions?: str
   if (key === 'ev.own.patronFade' && !p.step) return 'ev.own.patronFade.gone';
   // …a ship stopped with nothing aboard worth taking paid no "0 gold"
   if ((key === 'ev.tribute' || key === 'ev.plunder') && typeof p.loot === 'number' && p.loot < 0.5) return key + '.none';
+  // …a town that has won back the rank a great fire took says so (calamity.ts)
+  if (key === 'ev.rankUp' && p.again) return 'ev.rankUp.again';
   // …and a ship of the player's is bailed out by the purse, not by a house
   if (key === 'ev.bailout' && factions?.[0] === OWN_FACTION) return 'ev.bailout.own';
   return key;
@@ -222,7 +224,7 @@ export function eventHtml(ev: ChronicleEvent): string {
     if (k === 'good') return goodChip(String(v));
     if (ENT_PARAMS[k] && typeof v === 'string') return ent(ENT_PARAMS[k], v, undefined, true);
     // a harbour's rank is stored as a number and spoken as a word
-    if (k === 'rank' && typeof v === 'number') return esc(DICT[lang]['rank.' + v] ?? DICT.en['rank.' + v] ?? String(v));
+    if ((k === 'rank' || k === 'was') && typeof v === 'number') return esc(DICT[lang]['rank.' + v] ?? DICT.en['rank.' + v] ?? String(v));
     // …and so is a step of patronage
     if (k === 'step' && typeof v === 'number') return esc(DICT[lang]['patron.step.' + v] ?? DICT.en['patron.step.' + v] ?? String(v));
     if (typeof v === 'number') return fmt(v);

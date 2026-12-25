@@ -1,4 +1,5 @@
 // scratch: how much cargo must move per day for every harbour to be supplied?
+import './tune';
 import { GOOD_IDS, MARKET_PORTS } from '../src/sim/data';
 import { CONS_BASE, PROD_BASE } from '../src/sim/economy';
 import { advance } from '../src/sim/sim';

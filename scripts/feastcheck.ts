@@ -8,6 +8,7 @@
 // merchants' mean worth and the people of the sea, to see that nothing else moved.
 // To try other figures: FEAST='{"heed":0}' = no captain looks ahead; FEAST='{"ahead":0,"heed":0}' = festivals
 // unannounced, as before 2026-12-22.
+import './tune';
 import { GOOD, GOOD_IDS, openPorts } from '../src/sim/data';
 import { FEAST } from '../src/sim/feast';
 import { advance } from '../src/sim/sim';

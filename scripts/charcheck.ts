@@ -21,6 +21,7 @@
 //   NERVE='{"trust":[0.4,1,2]}'                        other figures for nerve.ts, to see what each does
 //   WARY='{"chase":1}'                                a careful captain chases a harbour's bounty as everyone does (nerve.ts)
 //   PAR=4                                             seas run side by side
+import './tune';
 import { spawn } from 'node:child_process';
 import { DIALS, setDial, setRule, setStrategy } from '../src/sim/fleet';
 import { NERVE, WARY } from '../src/sim/nerve';

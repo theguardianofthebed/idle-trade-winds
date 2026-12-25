@@ -510,6 +510,9 @@ export interface PortState {
   /** patronage, by the house that gave (see patron.ts) */
   patron: Record<string, Patronage>;
   festivalUntil: number;
+  /** the great fire this town has had (calamity.ts — nothing else reads it): the hour it burnt, the rank it held then,
+   *  and the hour it won that rank back (not yet, while this is missing) */
+  fire?: { t: number; rank: number; back?: number };
   /** the hour before which this harbour puts up no new order (it has had one of late: orders.ts) */
   orderRestUntil?: number;
   /** the hour the festival this town has cried is to begin, while one is cried and not yet begun (feast.ts) */
@@ -678,6 +681,7 @@ export type FxKind =
   | 'curse'
   | 'invest'
   | 'festival'
+  | 'fire'
   | 'lightning'
   | 'spawn'
   | 'flee'

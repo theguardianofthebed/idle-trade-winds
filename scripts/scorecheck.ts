@@ -9,6 +9,7 @@
 // by the month in its youth whatever its strategy, and a change made then must not be praised for it.
 // If the figures in shipbook.ts (SCORE) are touched, run this. COUNT=0,0.3,1 tries several values of SCORE.count on
 // the first part (and the first of them on the second).
+import './tune';
 import { DIALS, setDial, setStrategy } from '../src/sim/fleet';
 import { SCORE, judge, ratesOf, scoreOf, shipTallyBetween } from '../src/sim/shipbook';
 import { advance } from '../src/sim/sim';

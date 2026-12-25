@@ -47,6 +47,7 @@
 // what the sea pays a ship, and what the crowd does to everybody else, is the sea's.
 // The ± is the standard error over the seas. A sea is thrown onto another course by a single ship more (the dice
 // fall differently from then on), so only differences well beyond the ± say anything.
+import './tune';
 import { spawn } from 'node:child_process';
 import { GOOD, GOOD_IDS, HOUSES, MARKET_PORTS, OWN_FACTION, PORT } from '../src/sim/data';
 import { CONS_BASE, PROD_BASE, plainDues } from '../src/sim/economy';

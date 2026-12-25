@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 import { TICK, dayOf, emit } from './chronicle';
 import { FAVOR_DAILY, turnsAside } from './boon';
+import { dailyCalamity } from './calamity';
 import { sinkShip } from './combat';
 import { closeDaybook, note } from './daybook';
 import { markVoyage } from './logbook';
@@ -118,6 +119,8 @@ function endOfDay(w: World) {
   driftRelations(w, relationBaseline());
   dailyIncidents(w);
   dailyPetitions(w);
+  // (last of the day's dice, so that a sea in which no town can burn yet is die for die what it was: calamity.ts)
+  dailyCalamity(w);
 
   // --- close the day's page
   const today = st.today;

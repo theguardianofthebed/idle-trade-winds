@@ -14,6 +14,7 @@
 //   FLAG=lowwater     the player begins under that house's flag (flag.ts); FOUND=1 … and founds a fleet of their own as soon as they may
 //   FROM=3            … but only once the fleet has so many ships (default 1: a patron from the first ship on, which
 //                     starves the yard — one ship does not earn what three harbours' first seats cost)
+import './tune';
 import { MARKET_PORTS } from '../src/sim/data';
 import { HULL_PRICE, OWN_MAX, canLaunch, launchCost, launchOwn, ownShips, purse, sponsor } from '../src/sim/fleet';
 import { foundFleet, joinHouse } from '../src/sim/flag';

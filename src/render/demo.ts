@@ -3,10 +3,11 @@
 //   ?hour=19 &storm=1 &rain=1 &fog=1 &quality=high &lanes=1 &danger=1 &labels=0
 //   &days=20 (pre-run the sim) &speed=0.4 (game hours per second; 0 = paused)
 //   &focus=auremar | &ship=3 (index) &dist=300 &yaw=0.5 &tilt=-0.2 &lang=ko
-//   &festival=auremar &feast=auremar &feastin=60 (a festival cried, that many hours off) &own=hauler,runner,stout (the player's ships, one of each design named; pick them with &ship=0&mine=1; &lineup=1 sets them abreast at sea — use with &speed=0) &fx=1 (fire one of every effect) &season=2 &overcast=0.7 &hud=0
+//   &festival=auremar &feast=auremar &feastin=60 (a festival cried, that many hours off) &fire=tidewick &fireago=48 (a great fire there, that many hours ago: 0 = the fire itself) &own=hauler,runner,stout (the player's ships, one of each design named; pick them with &ship=0&mine=1; &lineup=1 sets them abreast at sea — use with &speed=0) &fx=1 (fire one of every effect) &season=2 &overcast=0.7 &hud=0
 // Keys: 1-4 overlays, T +3 hours, P pause, F festival, B bless, L lightning.
 // ---------------------------------------------------------------------------
 import { PORT, PORTS, WATERS, createWorld, hourOf, stepWorld } from '../sim';
+import { burn } from '../sim/calamity';
 import { OWN_FACTION } from '../sim/data';
 import { issue } from '../sim/command';
 import { launchCost } from '../sim/fleet';
@@ -58,6 +59,7 @@ if (flag('fog')) { const c = spawnFog(); c.bornT -= 6; c.dieT += 500; }
 if (q.has('overcast')) world.overcast = num('overcast', 0.3);
 if (q.has('festival')) world.ports[q.get('festival')!].festivalUntil = world.t + 72;
 if (q.has('feast')) world.ports[q.get('feast')!].feastAt = world.t + num('feastin', 60);
+if (q.has('fire')) { const ago = num('fireago', 0); world.t -= ago; burn(world, world.ports[q.get('fire')!]); world.t += ago; }
 if (q.has('wind')) world.wind.dir = world.wind.targetDir = num('wind', 0.6);
 
 let speed = num('speed', 0.4);

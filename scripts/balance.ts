@@ -1,5 +1,6 @@
 // Compact balance metrics over several seeds:  npx tsx scripts/balance.ts [days]
 // Prints one line per seed so two versions of the rules can be compared quickly.
+import './tune';
 import { GOOD, GOOD_IDS, MARKET_PORTS } from '../src/sim/data';
 import { advance } from '../src/sim/sim';
 import { cargoUnits, createWorld, netWorth } from '../src/sim/world';

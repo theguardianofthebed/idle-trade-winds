@@ -3,6 +3,7 @@
 // and the occasional petition that reaches the player.
 // ---------------------------------------------------------------------------
 import { BOON } from './boon';
+import { rebuilding } from './calamity';
 import { dayOf, emit, fx } from './chronicle';
 import { FACTION, GOOD, GOOD_IDS, HOUSES, PORT, WATERS, openPorts } from './data';
 import { PROD_BASE } from './economy';
@@ -51,7 +52,8 @@ export function dailyIncidents(w: World) {
   // --- festival
   if (chance(w, 0.07)) {
     // (a town that has cried a festival of its own is busy making ready for that one: feast.ts)
-    const cands = ports.filter((p) => p.prosperity > 0.5 && p.festivalUntil < w.t && !feastCried(p) && p.unrest < 0.3);
+    // (nor is a festival cried over ruins still smoking: calamity.ts)
+    const cands = ports.filter((p) => p.prosperity > 0.5 && p.festivalUntil < w.t && !feastCried(p) && p.unrest < 0.3 && !rebuilding(w, p));
     if (cands.length) {
       // (cried some days ahead, like a town's own — it costs the town nothing and asks for nothing: feast.ts)
       foretell(w, pick(w, cands));

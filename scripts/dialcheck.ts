@@ -3,6 +3,7 @@
 // For each dial: three ships with that dial at 0, then at 100 (the other dials at 50, switches as 'steady').
 // For each switch: three ships with it on, then off. Prints trips, profit, attacks, how many trips ended at
 // home or carried mostly food, and the longest stay in harbour.
+import './tune';
 import { DIALS, RULE_IDS, setDial, setRule } from '../src/sim/fleet';
 import { grantShip } from './grant';
 import { advance } from '../src/sim/sim';

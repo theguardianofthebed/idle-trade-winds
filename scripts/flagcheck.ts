@@ -7,6 +7,7 @@
 // (dues and repairs), the share the house asks at the end, ships lost; and how the rest of the sea compares
 // (other merchants afloat, the people of the harbours, trades a day, the house's own ships and chest).
 // `own after 3`: under the smallest house until three ships are afloat, then a fleet of their own (needs SHIPS ≥ 3).
+import './tune';
 import { MARKET_PORTS } from '../src/sim/data';
 import { FLAG, FLAG_HOUSES, flagShare, flagShips, foundFleet, joinHouse } from '../src/sim/flag';
 import { ownShips } from '../src/sim/fleet';

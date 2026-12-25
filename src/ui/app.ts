@@ -13,6 +13,7 @@ import { tradeOutlook } from '../sim/merchants';
 import { FLAG, canFound, canJoin, flagHouse, hasFlag } from '../sim/flag';
 import { patronStep } from '../sim/patron';
 import { feastIn } from '../sim/feast';
+import { rebuilding } from '../sim/calamity';
 import { orderAt } from '../sim/orders';
 import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { foundingOpen } from './flag';
@@ -1495,6 +1496,8 @@ export class App {
       // (an order tells more than the shortage it comes of — what is wanted, and that it pays — and comes before a feast)
       const order = orderAt(w, p.id);
       if (inc.some((i) => i.kind === 'unrest')) out[p.id] = { text: t('port.status.unrest'), tone: 'bad' };
+      // (a town lately burnt: the first weeks, while it is the talk of the sea — calamity.ts)
+      else if (rebuilding(w, st)) out[p.id] = { text: t('port.status.fire'), tone: 'bad' };
       else if (order && order.why !== 'feast') out[p.id] = { text: t('port.status.order', { good: L(GOOD[order.good].name) }), tone: 'info' };
       else if (short) out[p.id] = { text: t('port.status.shortage', { good: L(GOOD[short.good!].name) }), tone: 'bad' };
       // (the order for a feast's table comes of no shortage: a town short of something says that first)

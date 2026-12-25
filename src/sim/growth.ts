@@ -22,6 +22,7 @@
 //   generous captain, the crown, or the watcher).
 import { emit, fx } from './chronicle';
 import { DAYS_PER_SEASON, FACTION, GOOD, GOOD_IDS, PORT, openPorts } from './data';
+import { mending, oldName, risen } from './calamity';
 import { CONS_BASE, PROD_BASE, RANK_CAP } from './economy';
 import { feastCried, feastDay, herald } from './feast';
 
@@ -86,16 +87,18 @@ export function rankOutlook(port: PortState): RankOutlook {
   const cap = RANK_CAP[port.rank];
   const needPop = cap * 0.92;
   const needWorks = worksNeeded(port.rank);
+  // (a town winning back the rank a great fire took is asked a little less trade than a newcomer: calamity.ts)
+  const needTrade = TRADE_NEEDED[port.rank] * oldName(port);
   return {
     rank: port.rank,
     cap,
     full: port.pop >= needPop,
     well: port.prosperity > 0.55 && port.unrest < 0.25,
     built: port.works >= needWorks,
-    busy: tradeOf(port) >= TRADE_NEEDED[port.rank],
+    busy: tradeOf(port) >= needTrade,
     needPop,
     needWorks,
-    needTrade: TRADE_NEEDED[port.rank],
+    needTrade,
     trade: tradeOf(port),
     rise: port.rise,
     sinking: port.rank > 0 && (port.pop < RANK_CAP[port.rank - 1] * 0.85 || (port.history.trade.length >= 30 && tradeOf(port) < TRADE_NEEDED[port.rank - 1] * 0.5)),
@@ -122,7 +125,9 @@ function promote(w: World, port: PortState) {
   port.rank++;
   port.rise = 0;
   port.prosperity = clamp(port.prosperity + 0.06, 0, 1);
-  emit(w, { type: 'ev.rankUp', tag: 'port', weight: 3, portId: port.id, pos: def.dock, data: { rank: port.rank } });
+  // (a town that has won back the rank a great fire took says so, and how long it was: calamity.ts)
+  const again = risen(w, port);
+  emit(w, { type: 'ev.rankUp', tag: 'port', weight: 3, portId: port.id, pos: def.dock, data: again ? { rank: port.rank, again } : { rank: port.rank } });
   fx(w, { kind: 'festival', pos: def.town, portId: port.id });
   // a bigger town opens a workshop for something it has long had to buy dear
   if (Object.keys(port.crafts).length < port.rank - port.rank0) {
@@ -135,8 +140,9 @@ function promote(w: World, port: PortState) {
     }
   }
   // the house that calls this harbour home is granted another ship
+  // (not for a rank won back from a great fire: the fire took no charter, and the return gives none — calamity.ts)
   const f = def.homeFaction ? FACTION[def.homeFaction] : undefined;
-  if (f && f.kind === 'merchant') {
+  if (f && f.kind === 'merchant' && !again) {
     const fs = w.factions[f.id];
     if (fs.charter < CHARTER_MAX) {
       fs.charter++;
@@ -153,17 +159,20 @@ export function seatFor(w: World, port: PortState): { free: boolean; rival: Port
   const next = port.rank + 1;
   const holders = Object.values(w.ports).filter((p) => !PORT[p.id].hidden && p.rank >= next);
   if (holders.length < SEATS[next]) return { free: true, rival: null };
-  const atRank = holders.filter((p) => p.rank === next).sort((a, b) => tradeOf(a) - tradeOf(b));
+  // (a town still mending from a great fire is nobody's rival: its seat is not taken from under it — calamity.ts)
+  const atRank = holders.filter((p) => p.rank === next && !mending(p)).sort((a, b) => tradeOf(a) - tradeOf(b));
   return { free: false, rival: atRank[0] ?? null };
 }
 
-function demote(w: World, port: PortState, quiet = false) {
+/** a harbour steps down a rank (`quiet`: whoever calls tells the tale itself — an eclipse, a great fire; `keep`:
+ *  the home house keeps the charter the rank had earned it — a great fire's way) */
+export function demote(w: World, port: PortState, quiet = false, keep = false) {
   const def = PORT[port.id];
   port.rank--;
   port.rise = 0;
   if (!quiet) emit(w, { type: 'ev.rankDown', tag: 'port', weight: 3, portId: port.id, pos: def.dock, data: { rank: port.rank } });
   const f = def.homeFaction ? FACTION[def.homeFaction] : undefined;
-  if (f && f.kind === 'merchant' && w.factions[f.id].charter > 0) w.factions[f.id].charter--;
+  if (!keep && f && f.kind === 'merchant' && w.factions[f.id].charter > 0) w.factions[f.id].charter--;
 }
 
 /**
@@ -211,11 +220,13 @@ export function dailyGrowth(w: World, port: PortState) {
   feastDay(w, port);
   // … and a town with a full chest decides on a festival of its own now and then: paid for now, cried for some days
   // hence, with a bounty for its table (feast.ts — what it costs and what it asks for is said there)
-  if (port.treasury > 5000 + port.pop * 120 && port.festivalUntil < w.t && !feastCried(port) && port.unrest < 0.3 && chance(w, 0.04)) herald(w, port);
+  // (not a town that is mending from a great fire: what is in its chest goes to its quays — calamity.ts)
+  if (port.treasury > 5000 + port.pop * 120 && port.festivalUntil < w.t && !feastCried(port) && port.unrest < 0.3 && !mending(port) && chance(w, 0.04)) herald(w, port);
   const o = rankOutlook(port);
 
   // a thriving, crowded town spends its harbour dues on works of its own
-  if (o.full && o.well && !o.built && port.works < 5) {
+  // (and a town mending from a great fire builds before it is crowded again: it has the chest and not yet the people)
+  if ((o.full || mending(port)) && o.well && !o.built && port.works < 5) {
     const cost = 1500 + 1200 * port.works;
     if (port.treasury >= cost) {
       port.treasury -= cost;

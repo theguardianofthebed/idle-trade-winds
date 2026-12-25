@@ -11,6 +11,7 @@
 //   HEED=ahead | hurt     a player who gives the blessing when the line says so: `ahead` whenever a storm is seen
 //                         coming, `hurt` only once the ship is in a storm with her hull below NEXT.hurtHull
 //   EVERY=24              … and who looks in only every so many hours (default 1: always there)
+import './tune';
 import { blessed } from '../src/sim/boon';
 import { ownShips } from '../src/sim/fleet';
 import { canDeed, doDeed } from '../src/sim/player';

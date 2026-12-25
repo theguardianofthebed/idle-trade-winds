@@ -210,6 +210,13 @@ function upgradeFrom20(w: World) {
   w.version = 21;
 }
 
+/** version 21 → 22: a crowded town may burn, and remembers that it did (calamity.ts). No town of an old
+ *  world has: there is nothing to put right, and the first great fire is a hundred and fifty days off at the least
+ *  only in a new world — an old one may see its first on any day. */
+function upgradeFrom21(w: World) {
+  w.version = 22;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -232,6 +239,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 18) upgradeFrom18(w);
     if (w.version === 19) upgradeFrom19(w);
     if (w.version === 20) upgradeFrom20(w);
+    if (w.version === 21) upgradeFrom21(w);
     if (w.version !== SAVE_VERSION) return null;
     // (a save can be written by anybody: a journal that is not one is put right before anything reads it)
     w.player.journal = soundJournal(w.player.journal);

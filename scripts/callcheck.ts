@@ -9,6 +9,7 @@
 // fat' and is spared next to nothing for it (scripts/charcheck.ts, SETS=greed). What the near captain does have is
 // harbours he keeps coming back to — a rule that paid a regular caller would pay him and hardly the far one. This
 // script tells how far apart the two lie in that (docs/ideas.md, "단골"). Some two minutes for six seas.
+import './tune';
 import { DIALS, setDial, setStrategy } from '../src/sim/fleet';
 import { advance } from '../src/sim/sim';
 import { createWorld } from '../src/sim/world';

@@ -17,6 +17,7 @@
 //   SETS=provider,lowgreed,steady,daring   which fleets (lowgreed: every dial 50 but greed 10)
 //   ARMS=abcd                              which worlds
 //   LEAD=60  PAR=4  KEEP=3 (the step kept)  N=3 (harbours)
+import './tune';
 import { spawn } from 'node:child_process';
 import { MARKET_PORTS, OWN_FACTION, PORT } from '../src/sim/data';
 import { DIALS, ownShips, purse, setDial, setStrategy, sponsor } from '../src/sim/fleet';
