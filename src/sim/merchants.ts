@@ -15,6 +15,7 @@ import { FLAG, duesOf, duesSpared, edgeOf, houseShare, kinHarbour, kinPrice, not
 import { isRegular, noteCall, noteRegularGain } from './regular';
 import { noteLanding, noteLeaving, noteRoamGain, roamEdge } from './roam';
 import { daysFromHome, homePull as pullOfHome, pullTold, noteHomeAstray, noteHomeGain, noteHomeLanding, noteHomeLeaving } from './home';
+import { feastEats } from './feast';
 import { ORDER, bountyOn, claim, tooLate } from './orders';
 import { PATRON, notePatronGain, patronStep } from './patron';
 import { fedHome, shiftRelation, undercut } from './relations';
@@ -86,6 +87,9 @@ interface Bundle {
    *  and `forgone` is what that other cargo was reckoned to make more than this one */
   wary?: GoodId;
   forgone?: number;
+  /** of the revenue: what the dear goods aboard are reckoned to fetch more because a festival will have eaten into
+   *  the shelves before the ship is in (feast.ts) — the captain says so when it is worth a word (FEAST_TOLD) */
+  feast: number;
 }
 
 /** cargo already on its way to a port, as far as harbour talk reveals it */
@@ -111,11 +115,11 @@ function shelf(dest: string, g: GoodId, believed: number): number {
 /** how long this ship reckons a voyage will take, harbour to harbour (hours) */
 /** the reasons a captain gives for a road: six at most, in the order he came to them — but the better price he
  *  reckoned with as a regular, a sail long unseen or his home harbour's own ship, and the pull of home (regular.ts,
- *  roam.ts, home.ts), are never the ones left out: a dial must not act where the captain does not say so. (Until
+ *  roam.ts, home.ts) — and a festival he loaded for (feast.ts) — are never the ones left out: a dial must not act where the captain does not say so. (Until
  *  2026-12-24 the sixth place went to whichever reason came first, and one captain in ten who had reckoned with
  *  such a price did not name it: found in review.) */
 const SAID = 6;
-const HOME_SAID = new Set(['why.homeShip', 'why.longing', 'why.regular', 'why.longAway']);
+const HOME_SAID = new Set(['why.homeShip', 'why.longing', 'why.regular', 'why.longAway', 'why.feast']);
 function sayOf(reasons: Reason[]): Reason[] {
   if (reasons.length <= SAID) return reasons;
   const must = reasons.filter((r) => HOME_SAID.has(r.key));
@@ -123,6 +127,11 @@ function sayOf(reasons: Reason[]): Reason[] {
   let room = SAID - must.length;
   return reasons.filter((r) => HOME_SAID.has(r.key) || room-- > 0);
 }
+
+/** however long the feast, a captain does not take the shelves to be barer than this share of what he believed */
+const FEAST_MOST = 0.6;
+/** a captain names the festival among his reasons when it is reckoned to bring the cargo this much gold more */
+const FEAST_TOLD = 20;
 
 const voyageHours = (s: Ship, from: string, to: string) => (portPath(from, to).len / (s.baseSpeed * 24) + 0.45) * 24;
 
@@ -136,7 +145,7 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
   // (…and a regular's, if the ship will still be one when it comes in: regular.ts)
   const dearer = 1 + edgeOf(w, destPort, s, voyageHours(s, here.id, dest));
   const vStock: Partial<Record<GoodId, number>> = {};
-  const out: Bundle = { dest, goods: {}, cost: 0, revenue: 0, qty: 0, bounty: 0 };
+  const out: Bundle = { dest, goods: {}, cost: 0, revenue: 0, qty: 0, bounty: 0, feast: 0 };
   // (a harbour that has cried an order pays a bounty on top of the price for the crates it still wants, if the ship
   //  is in before the order lapses: orders.ts)
   const order = bountyOn(w, dest, voyageHours(s, here.id, dest));
@@ -147,11 +156,16 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
   const chase = chaseAll ? 1 : bountyChase(s);
   let room = s.capacity - cargoUnits(s);
   let purse = s.gold + CREDIT; // houses and harbours advance goods to a known captain
+  const hours = voyageHours(s, here.id, dest);
+  const feastOff: Partial<Record<GoodId, number>> = {};
   const believed: Partial<Record<GoodId, number>> = {};
   const onShelf: Partial<Record<GoodId, number>> = {};
   for (const g of GOOD_IDS) {
     believed[g] = believedPrice(w, s, dest, g).p;
     onShelf[g] = shelf(dest, g, believed[g]!);
+    // (a festival that will be on before he is in will have eaten into the dear goods: feast.ts)
+    const eaten = feastEats(w, destPort, g, hours);
+    if (eaten > 0) { feastOff[g] = Math.min(eaten, onShelf[g]! * FEAST_MOST); onShelf[g]! -= feastOff[g]!; }
   }
   const incoming = incomingTo(w, s, dest);
   let bestGain = 0;
@@ -161,6 +175,7 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
     let pickCost = 0;
     let pickRev = 0;
     let pickPrize = 0;
+    let pickLift = 0;
     for (const g of GOOD_IDS) {
       const st = vStock[g] ?? here.stock[g];
       if (st < CHUNK + 2) continue;
@@ -169,7 +184,13 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
       const already = (out.goods[g] ?? 0) + (incoming[g] ?? 0);
       const depress = 1 - Math.min(0.5, (0.75 * (already + CHUNK / 2)) / targetStock(dest, g));
       let fetch = believed[g]! * depress;
-      if (CARGO.exact > 0) fetch = lerp(fetch, priceFor(dest, g, onShelf[g]! + already + CHUNK / 2), CARGO.exact);
+      // (…and what of that is the festival's doing: the same crates onto the shelves he would have believed without it)
+      let lift = 0;
+      if (CARGO.exact > 0) {
+        const plain = feastOff[g] ? lerp(fetch, priceFor(dest, g, onShelf[g]! + feastOff[g]! + already + CHUNK / 2), CARGO.exact) : 0;
+        fetch = lerp(fetch, priceFor(dest, g, onShelf[g]! + already + CHUNK / 2), CARGO.exact);
+        if (feastOff[g]) lift = (fetch - plain) * 0.93 * (1 - tariff) * dearer * CHUNK;
+      }
       // (the bounty: for the crates still wanted once those known to be on their way, those already chosen — and
       //  any still aboard from before — are in)
       const prize = order && order.good === g ? order.per * clamp(order.left - already - (s.cargo[g] ?? 0), 0, CHUNK) : 0;
@@ -182,6 +203,7 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
         pickCost = cost;
         pickRev = rev;
         pickPrize = prize;
+        pickLift = lift;
       }
     }
     if (!pick) break;
@@ -190,6 +212,7 @@ function buildBundle(w: World, s: Ship, here: PortState, dest: string, commit: b
     out.cost += pickCost;
     out.revenue += pickRev;
     out.bounty += pickPrize;
+    out.feast += pickLift;
     out.qty += CHUNK;
     room -= CHUNK;
     purse -= pickCost;
@@ -368,6 +391,8 @@ export function merchantPlan(w: World, s: Ship) {
       const bp = believedPrice(w, s, d.id, g);
       reasons.push({ key: 'why.cheapHere', params: { good: g, port: here.id, pct: Math.round((here.price[g] / GOOD[g].basePrice - 1) * 100) }, weight: 0.6 });
       reasons.push({ key: bp.age > 20 ? 'why.guessThere' : 'why.dearThere', params: { good: g, port: d.id, price: Math.round(bp.p), age: Math.min(bp.age, 99) }, weight: 0.7 });
+      // (a captain who has loaded dear goods for a festival's table says so)
+      if (bundle.feast >= FEAST_TOLD) reasons.push({ key: 'why.feast', params: { port: d.id, gold: Math.round(bundle.feast) }, weight: 0.3 });
     } else if (key === 'opt.ballast') {
       reasons.push({ key: 'why.nothingHere', params: { port: here.id }, weight: -0.3 });
       reasons.push({ key: 'why.prospect', params: { port: d.id }, weight: 0.4 });
@@ -514,6 +539,7 @@ export function sailByOrder(w: World, s: Ship, dest: string, load: boolean) {
       reasons.push({ key: bp.age > 20 ? 'why.guessThere' : 'why.dearThere', params: { good: b.top!, port: dest, price: Math.round(bp.p), age: Math.min(bp.age, 99) }, weight: 0.5 });
       // (the harbour is the player's choice, the cargo for it the captain's: how he stakes has its hand in that
       //  too, and he says so as he does of a voyage of his own choosing — nerve.ts)
+      if (b.feast >= FEAST_TOLD) reasons.push({ key: 'why.feast', params: { port: dest, gold: Math.round(b.feast) }, weight: 0.3 });
       const told = nerveTold(s);
       if (told === 'high' || (told === 'low' && s.insightUntil <= w.t)) reasons.push({ key: told === 'high' ? 'why.stakeHigh' : 'why.stakeLow', weight: told === 'high' ? 0.25 : 0.2 });
     } else reasons.push({ key: 'why.nothingToLoad', params: { port: dest }, weight: -0.3 });

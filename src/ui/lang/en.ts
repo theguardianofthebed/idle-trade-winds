@@ -1363,6 +1363,7 @@ export const en: Record<string, string> = {
   'ev.orderFilled': '{s0} filled the last of {port}’s order: {qty} crates of {good}, a reward of {gold} gold.',
   'ev.orderLate': "{s0} sailed for {port}’s order and came in too late: the order was over, and {gold} gold of the reward she had reckoned on was not to be had.",
   'ev.orderLapsed': '{port}’s order for {good} ran out unfilled ({left} crates short).',
+  'why.feast': 'There is a festival at {port}: by the time we are in, its shelves of fine goods will be barer — some {gold} gold more, by my reckoning.',
   'why.order': '{port} has put up a reward for {good}: some {gold} gold more, by my reckoning, if we are in time.',
   'why.orderWary': '{port} has put up a reward for {good}, but a careful captain loads no crate that pays only with the reward.',
   'port.status.order': 'Order: {good}',
@@ -1468,4 +1469,6 @@ export const en: Record<string, string> = {
   'news.story.how': 'Come back after leaving the game alone, or let the sea run on for the time it was shut, and “{away}” now tells two things more. “{by}” (with two ships or more): for each ship its voyages, what they made and what befell it. “{sea}”: what changed the sea meanwhile — a new harbour, a town grown, houses falling out or making up, pirates taken. After many days it still names the best voyage (if no ship left the sea meanwhile and the ships’ logbooks hold all of those days). And in a ship’s panel, “{book}” is shorter: the lines that do not apply to that ship are told in a few words (press to unfold).',
   'news.thunderhead': 'A storm looks like a storm from far off',
   'news.thunderhead.how': 'Seen from high above, a storm is now a thunderhead: black-blue at its heart with only its heads pale, and the sea and the islands under it lie in its shadow. Rain clouds throw a fainter one. Only the look has changed; what a storm does to a ship is as it was.',
+  'news.foretold': 'The sea’s festivals are all cried five days ahead',
+  'news.foretold.how': 'Two festivals in three used to break out with no warning. Now those that come of themselves are cried five days ahead too, and the town begins to hang its lanterns (only a festival you grant with favour begins at once). Captains carry fine goods to a harbour where a festival will have been on before they are in, and say so among their reasons for the road: "There is a festival".',
 };

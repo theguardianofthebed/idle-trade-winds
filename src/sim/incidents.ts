@@ -6,7 +6,7 @@ import { BOON } from './boon';
 import { dayOf, emit, fx } from './chronicle';
 import { FACTION, GOOD, GOOD_IDS, HOUSES, PORT, WATERS, openPorts } from './data';
 import { PROD_BASE } from './economy';
-import { feastCried } from './feast';
+import { feastCried, foretell } from './feast';
 import { shiftRelation, relation, wearyPeace } from './relations';
 import { chance, clamp, dist, irange, pick, rand, range } from './rng';
 import { makeShip } from './world';
@@ -53,11 +53,8 @@ export function dailyIncidents(w: World) {
     // (a town that has cried a festival of its own is busy making ready for that one: feast.ts)
     const cands = ports.filter((p) => p.prosperity > 0.5 && p.festivalUntil < w.t && !feastCried(p) && p.unrest < 0.3);
     if (cands.length) {
-      const p = pick(w, cands);
-      p.festivalUntil = w.t + 24 * 3;
-      w.incidents.push({ id: w.nextId++, kind: 'festival', portId: p.id, startT: w.t, endT: w.t + 72, power: 1 });
-      emit(w, { type: 'ev.festival', tag: 'port', weight: 2, portId: p.id, pos: PORT[p.id].dock, data: {} });
-      fx(w, { kind: 'festival', pos: PORT[p.id].town, portId: p.id });
+      // (cried some days ahead, like a town's own — it costs the town nothing and asks for nothing: feast.ts)
+      foretell(w, pick(w, cands));
     }
   }
   // --- blight / poor harvest

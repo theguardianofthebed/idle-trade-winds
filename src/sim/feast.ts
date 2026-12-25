@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
-// A festival to come: a town that throws a festival of its own cries it some days ahead, and puts up a bounty for
-// its table.
+// A festival to come: every festival of the sea's own is cried some days ahead — and a town that throws one of its
+// own puts up a bounty for its table.
 //
 // Why: festivals broke out with no warning — nothing on this sea was ever *coming*, and a festival was no captain's
 // business until it was already on. And the one race the sea has (orders.ts: a bounty for a shelf long bare) was
@@ -20,19 +20,25 @@
 //    the bounty is part of that and not on top of it, and what nobody claims comes back;
 //  - with FEAST.ahead at 0 a festival begins on the day it is decided, with no order, and every roll of the dice
 //    falls as it did before 2026-12-22. With FEAST.share at 0 festivals are still cried ahead, but ask for nothing;
-//  - festivals that are nobody's doing (incidents.ts: one breaks out in a town that is doing well) and the
-//    watcher's own (player.ts) come as they always did, unannounced. Only the town's own is planned;
-//  - a festival once cried is held: the gold is spent, whatever befalls the town in between.
+//  - a festival that is nobody's doing (incidents.ts: one comes to a town that is doing well) is cried ahead too,
+//    since 2026-12-25 — two festivals in three on this sea were of that kind, and came out of a clear sky. It costs
+//    the town nothing, as it never did, and so asks for nothing: no order, no gold (`foretell`). Only the watcher's
+//    own (player.ts) still comes at once: that one is a wonder, not a plan;
+//  - a captain reckons with a festival that will be on by the time he is in: what the feast will have eaten of the
+//    dear goods over ordinary days between now and then is off the shelves he expects to sell onto (`feastEats`, FEAST.heed — 0 = no
+//    captain looks ahead, and every cargo is reckoned as before 2026-12-25). He reads it here and nowhere else;
+//  - a festival once cried is held, whatever befalls the town in between (and the gold of a town's own is spent).
 // The figures are measured by scripts/ordercheck.ts (the 'feast' lines).
 // ---------------------------------------------------------------------------
 import { emit, fx } from './chronicle';
 import { GOOD, GOOD_IDS, PORT } from './data';
-import { consRate, prodRate } from './economy';
+import { CONS_BASE, consRate, prodRate } from './economy';
 import { ORDER, cry, orderAt } from './orders';
 import type { GoodId, PortState, World } from './types';
 
 export const FEAST = {
-  /** a town's own festival is cried this many days before it begins (0 = it begins at once, and asks for nothing) */
+  /** a festival — a town's own, or one that is nobody's doing — is cried this many days before it begins (0 = it
+   *  begins at once, and asks for nothing) */
   ahead: 5,
   /** a festival lasts this many days */
   lasts: 3,
@@ -41,7 +47,16 @@ export const FEAST = {
   /** the table asks for this many crates for each crate of the good the town eats on an ordinary day: three days of
    *  feasting at nearly twice the usual appetite (economy.ts) eat 2.7 days' worth more than three ordinary days */
   table: 2.7,
+  /** of what a feast eats of a dear good over ordinary days, the share a captain bound there takes to be gone from
+   *  the shelves by the time he is in (0 = captains do not look ahead to a festival). Measured 2026-12-25 on
+   *  four seas of 300 days: at 1 such voyages made 132% of what their captains expected, at 2 114%, at 3 105% —
+   *  but the more is expected the more ships come, and the voyage itself made 615, 517, 504 gold. Other voyages
+   *  made what they were expected to at every figure. */
+  heed: 2,
 };
+
+/** a festival's appetite for dear goods over an ordinary day's (economy.ts consRate: 1.9 times the usual) */
+const GLUT = 0.9;
 
 /** the clock is a sum of small steps: the day of the feast is reckoned with half an hour to spare (as orders.ts does) */
 const SLACK = 0.5;
@@ -116,6 +131,39 @@ export function herald(w: World, port: PortState) {
   port.feastAt = at;
   // (the order's own line says when the festival is; a festival that asks for nothing is told by itself)
   if (!order) emit(w, { type: 'ev.feastSoon', tag: 'port', weight: 2, portId: port.id, pos: PORT[port.id].dock, data: { days: FEAST.ahead } });
+}
+
+/**
+ * A festival that is nobody's doing — the town is doing well, and the dice (incidents.ts) — is cried `ahead` days
+ * before it begins, like the town's own. It costs the chest nothing and asks for nothing.
+ */
+export function foretell(w: World, port: PortState) {
+  if (FEAST.ahead <= 0) { hold(w, port); return; }
+  port.feastAt = w.t + FEAST.ahead * 24;
+  emit(w, { type: 'ev.feastSoon', tag: 'port', weight: 2, portId: port.id, pos: PORT[port.id].dock, data: { days: FEAST.ahead, free: 1 } });
+}
+
+/** the days of feasting this town will have had, from now until `hours` hence: of a festival going on, or of one
+ *  cried that will have begun by then */
+export function feastDaysBy(w: World, port: PortState, hours: number): number {
+  const by = w.t + hours;
+  let h = Math.max(0, Math.min(by, port.festivalUntil) - w.t);
+  if (port.feastAt !== undefined) {
+    const from = Math.max(port.feastAt, port.festivalUntil, w.t);
+    h += Math.max(0, Math.min(by, port.feastAt + FEAST.lasts * 24) - from);
+  }
+  return h / 24;
+}
+
+/**
+ * What a captain who will be in at `port` in `hours` takes the feast to have eaten of a dear good by then, over
+ * and above ordinary days (crates): the town's usual appetite for it, as the chart gives it — he is not told how
+ * hungry the town is today. Nothing for goods that are not dear, or where no festival falls before he is in.
+ */
+export function feastEats(w: World, port: PortState, g: GoodId, hours: number): number {
+  if (FEAST.heed <= 0 || GOOD[g].cls !== 'luxury') return 0;
+  const days = feastDaysBy(w, port, hours);
+  return days > 0 ? FEAST.heed * GLUT * (CONS_BASE[port.id][g] ?? 0) * days : 0;
 }
 
 /** once a day for each harbour (growth.ts): the day a festival was cried for has come */

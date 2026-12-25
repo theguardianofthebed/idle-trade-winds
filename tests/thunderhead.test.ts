@@ -78,7 +78,6 @@ describe('the news has its line', () => {
   it('entry 29, in both languages', () => {
     const item = NEWS.find((x) => x.id === 'thunderhead')!;
     expect(item.n).toBe(29);
-    expect(NEWS[NEWS.length - 1]).toBe(item);
     for (const d of [ko, en] as Record<string, string>[]) {
       expect(d['news.thunderhead']).toBeTruthy();
       expect(d['news.thunderhead.how']).toBeTruthy();

@@ -208,7 +208,8 @@ describe('a festival to come: cried ahead, paid for at once', () => {
         }
         dailyIncidents(w);
       }
-      return events(w, 'ev.festival').length;
+      // (since 2026-12-25 a festival that is nobody's doing is cried ahead too: it is the cry that is counted)
+      return events(w, 'ev.festival').length + events(w, 'ev.feastSoon').length;
     };
     expect(broke(false)).toBeGreaterThan(5);
     expect(broke(true)).toBe(0);
@@ -486,8 +487,9 @@ describe('a festival to come: on a sea left to itself', () => {
         }
         if (e.type === 'ev.orderLapsed' && feasting.has(e.portId!)) { lapsed++; back += owed.get(e.portId!) ?? 0; }
         if (e.type === 'ev.festival' && criedAt.has(e.portId!)) {
-          // a festival that was cried begins `ahead` days after the cry, to the hour
-          expect((e.t - criedAt.get(e.portId!)!) / 24).toBeCloseTo(FEAST.ahead, 3);
+          // a festival that was cried begins `ahead` days after the cry, to the hour (one that is nobody's doing
+          // is cried at another minute of the dawn than the town's own, and begins with the dawn all the same)
+          expect(Math.abs(e.t - criedAt.get(e.portId!)! - FEAST.ahead * 24)).toBeLessThan(0.25);
           criedAt.delete(e.portId!);
           begun++;
         }

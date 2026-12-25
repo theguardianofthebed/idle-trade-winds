@@ -78,7 +78,7 @@ function run(seed: number, on: boolean): Tally {
         N.aside += Number(e.data?.gold ?? 0);
         N.byGood[String(e.data?.good)] = (N.byGood[String(e.data?.good)] ?? 0) + 1;
         N.byPort[e.portId!] = (N.byPort[e.portId!] ?? 0) + 1;
-      } else if (e.type === 'ev.feastSoon') T.feast.ahead++;
+      } else if (e.type === 'ev.feastSoon' && !e.data?.free) T.feast.ahead++; // (a town's own; those that are nobody's doing are told with 'free')
       else if (e.type === 'ev.orderPaid' || e.type === 'ev.orderFilled') {
         K.paid += Number(e.data?.gold ?? 0);
         if (e.type === 'ev.orderFilled') K.filled++;
