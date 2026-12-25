@@ -60,6 +60,7 @@ export const U = {
   uWind: { value: new THREE.Vector4(1, 0, 0.5, 0) }, // dir x, dir z, speed, unused
   uCells: { value: Array.from({ length: MAX_CELLS }, () => new THREE.Vector4(0, 0, 1, 0)) }, // x, z, radius, strength
   uCellKind: { value: new Array<number>(MAX_CELLS).fill(0) }, // 0 none 1 rain 2 storm 3 fog
+  uCloudShift: { value: new THREE.Vector3(0, 0, 0) }, // where a cloud's shadow falls: xz offset from under the cloud, z = how dark
   uOvercast: { value: 0.2 },
   uVegTint: { value: new THREE.Vector4(1, 1, 1, 0) },
   uNoise: { value: null as THREE.Texture | null },
@@ -187,6 +188,12 @@ export function updateEnv(env: Env, world: World, animDt: number, ahead = 0) {
   U.uWind.value.set(env.windX, env.windZ, env.windSpeed, 0);
   U.uOvercast.value = oc;
 
+  // the weather's clouds throw their shadow down-sun (the key light never sits lower than 0.1, so the
+  // shadow never runs further than a cloud's own width); under the moon it is fainter
+  const sd = U.uSunDir.value;
+  const shift = cloudShift(sd.x, sd.y, sd.z, env.night);
+  U.uCloudShift.value.set(shift.x, shift.z, shift.dark);
+
   const cells = world.cells;
   let n = 0;
   for (let c = 0; c < cells.length && n < MAX_CELLS; c++) {
@@ -220,10 +227,35 @@ float ltwSwell(vec2 p, float storm) {
 }
 `;
 
+/** the shadow the weather's clouds throw on sea and land: how high the clouds ride, how far the shadow may
+ *  slide from under them when the sun is low, and how dark it is under a full storm (0 = no shadow at all) */
+export const CLOUD = { height: 130, reach: 150, shade: 0.58 };
+
+/** where the shadow of a cloud falls, from the key light's direction (a unit vector toward the sun or moon):
+ *  the xz slide from straight under the cloud, and how dark the shadow is */
+export function cloudShift(sunX: number, sunY: number, sunZ: number, night: number): { x: number; z: number; dark: number } {
+  const flat = Math.hypot(sunX, sunZ);
+  const reach = flat < 1e-6 ? 0 : Math.min(CLOUD.reach, (CLOUD.height * flat) / Math.max(sunY, 0.1)) / flat;
+  return { x: -sunX * reach, z: -sunZ * reach, dark: CLOUD.shade * (1 - 0.45 * clamp(night)) };
+}
+
 /** weather influence at a world xz: x = storm, y = rain, z = fog  (vertex-stage friendly) */
 export const CELLS_GLSL = /* glsl */ `
 uniform vec4 uCells[${MAX_CELLS}];
 uniform float uCellKind[${MAX_CELLS}];
+uniform vec3 uCloudShift;
+// how deep in a cloud's shadow this point lies (0..1, already times how dark the shadow is)
+float ltwShade(vec2 p) {
+  float s = 0.0;
+  for (int i = 0; i < ${MAX_CELLS}; i++) {
+    float k = uCellKind[i];
+    if (k < 0.5 || k > 2.5) continue;
+    vec4 c = uCells[i];
+    float d = length(p - c.xy - uCloudShift.xy) / c.z;
+    s = max(s, smoothstep(1.08, 0.5, d) * c.w * (k < 1.5 ? 0.5 : 1.0));
+  }
+  return s * uCloudShift.z;
+}
 vec3 ltwWeather(vec2 p) {
   vec3 w = vec3(0.0);
   for (int i = 0; i < ${MAX_CELLS}; i++) {

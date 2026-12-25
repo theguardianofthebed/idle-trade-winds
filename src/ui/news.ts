@@ -54,6 +54,7 @@ export const NEWS: NewsItem[] = [
   { n: 26, day: '2026-12-24', id: 'journal', say: { dock: 'own.dock.title', done: 'jr.title' } },
   { n: 27, day: '2026-12-24', id: 'catchup', say: { back: 'back.title', sea: 'catch.title' } },
   { n: 28, day: '2026-12-25', id: 'story', say: { away: 'away.title', by: 'away.byShip', sea: 'away.sea', book: 'sb.title' } },
+  { n: 29, day: '2026-12-25', id: 'thunderhead' },
 ];
 
 /** the highest number there is: what a player who has seen everything has seen */

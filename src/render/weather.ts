@@ -49,12 +49,15 @@ void main() {
   float l = dot(N, uSunView) * 0.5 + 0.5;
   l = l * 0.75 + n * 0.3;
   vec3 col = mix(uShade, uLit, smoothstep(0.25, 0.95, l));
-  // storm bellies sink toward a bruised slate, keeping a pale lit crown
-  vec3 slate = (uShade * 0.2 + vec3(0.016, 0.02, 0.04)) * (0.65 + 0.9 * smoothstep(0.4, 1.0, l));
+  // storm bellies sink toward a bruised slate, keeping a pale lit crown. The darkest puffs (the low heart
+  // of the storm) go nearly black-blue, so from high above the mass has depth: pale heads over dark gaps
+  float deep = smoothstep(0.6, 1.0, vCol.x);
+  vec3 slate = (uShade * mix(0.2, 0.07, deep) + vec3(0.016, 0.02, 0.04) * (1.0 - 0.5 * deep)) * (0.65 + mix(0.9, 0.55, deep) * smoothstep(0.4, 1.0, l));
   col = mix(col, slate, vCol.x);
   col = mix(col, uFogCol, 0.1 * (1.0 - vCol.x));
-  float fl = uFlash.w * smoothstep(uFlash.z * 1.2, 0.0, length(vWorld.xz - uFlash.xy));
-  col += vec3(0.8, 0.86, 1.0) * fl * 1.6 * (0.4 + n);
+  // lightning lights the cloud from within, brightest near the bolt: the far side of the storm stays dark
+  float fl = smoothstep(uFlash.z * 0.8, 0.0, length(vWorld.xz - uFlash.xy));
+  col += vec3(0.8, 0.86, 1.0) * uFlash.w * fl * fl * 0.8 * (0.4 + n);
   float a = mask * vCol.y * smoothstep(1.0, 0.82, r) * smoothstep(-1.0, 6.0, vY);
   gl_FragColor = vec4(col * a, a);
 }
@@ -276,7 +279,7 @@ export class Weather {
           const y = 118 + h3 * 46 * tall + edge * 26 * tall;
           const size = (54 + h1 * 56 + edge * 32) * (storm ? 1.12 : 1) * breathe;
           const alpha = (storm ? 0.86 : 0.54) * (0.4 + 0.6 * smoothstep(0, 0.35, edge)) * (0.45 + 0.55 * cell.intensity) * age;
-          put(x, y, z, size, storm ? clamp(0.62 + 0.4 * edge * (0.5 + 0.5 * cell.intensity) + (h3 - 0.5) * 0.24) : 0.1 + 0.12 * edge, alpha, h1 + h2, 0.62);
+          put(x, y, z, size, storm ? stormDark(edge, h3, cell.intensity) : 0.1 + 0.12 * edge, alpha, h1 + h2, 0.62);
         }
       }
     }
@@ -312,6 +315,15 @@ export class Weather {
     (this.rain.material as THREE.Material).dispose();
     for (const b of this.bolts) { b.mesh.geometry.dispose(); (b.mesh.material as THREE.Material).dispose(); }
   }
+}
+
+/** how dark one puff of a storm is (0 = an ordinary lit cloud, 1 = the black-blue heart): darkest low in the
+ *  middle of the storm, paler toward the rim and at the heads that stand highest - the camera looks down on
+ *  the storm, so it is the high puffs it sees whole, and the low ones show as the dark between them */
+export function stormDark(edge: number, height: number, intensity: number): number {
+  const heart = smoothstep(0.05, 0.55, edge) * (0.55 + 0.45 * clamp(intensity));
+  const head = smoothstep(0.45, 1, height);
+  return clamp(0.56 + 0.44 * heart - 0.24 * head);
 }
 
 function fract(x: number) { return x - Math.floor(x); }

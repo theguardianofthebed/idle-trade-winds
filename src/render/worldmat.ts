@@ -14,6 +14,7 @@ varying vec3 vNormal;
 varying vec3 vWorld;
 varying vec3 vAux;
 varying vec3 vWx;
+varying float vShade;
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   float sway = aAux.y;
@@ -32,6 +33,7 @@ void main() {
   vVeg = aColor.a;
   vAux = aAux.xyz;
   vWx = ltwWeather(wp.xz);
+  vShade = ltwShade(wp.xz);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -44,6 +46,7 @@ varying vec3 vNormal;
 varying vec3 vWorld;
 varying vec3 vAux;
 varying vec3 vWx;
+varying float vShade;
 uniform vec3 uSunDir;
 uniform vec3 uSunCol;
 uniform vec3 uSkyAmb;
@@ -100,11 +103,12 @@ void main() {
   col += albedo * (1.0 - step(0.5, glow)) * glow * (0.35 + uNight * 1.6);      // faint always-on glow (lava, pools)
   col += surf * vec3(1.0, 0.62, 0.3) * lamp * uNight * 0.9;
 
-  // weather
+  // weather: first the shadow of the clouds overhead (lamps and lava keep their own light)
+  col *= 1.0 - vShade * vec3(1.0, 0.92, 0.84) * (1.0 - clamp(glow, 0.0, 1.0) * uNight);
   col = mix(col, dot(col, vec3(0.33)) * vec3(0.92, 0.98, 1.05), vWx.y * 0.3 + vWx.x * 0.35);
   col = mix(col, uFogCol * 0.95, vWx.z * 0.42 * smoothstep(60.0, 0.0, vWorld.y));
-  float fl = uFlash.w * smoothstep(uFlash.z * 1.4, 0.0, length(vWorld.xz - uFlash.xy));
-  col += surf * vec3(0.8, 0.86, 1.0) * fl * 1.2;
+  float fl = smoothstep(uFlash.z * 1.2, 0.0, length(vWorld.xz - uFlash.xy));
+  col += surf * vec3(0.8, 0.86, 1.0) * uFlash.w * fl * fl * 1.2;
 
   col = ltwFog(col, vWorld);
   gl_FragColor = vec4(col, 1.0);
@@ -117,7 +121,7 @@ export function makeWorldMaterial(): THREE.ShaderMaterial {
     fragmentShader: FRAG,
     side: THREE.DoubleSide,
     uniforms: {
-      uTime: U.uTime, uWind: U.uWind, uCells: U.uCells, uCellKind: U.uCellKind,
+      uTime: U.uTime, uWind: U.uWind, uCells: U.uCells, uCellKind: U.uCellKind, uCloudShift: U.uCloudShift,
       uSunDir: U.uSunDir, uSunCol: U.uSunCol, uSkyAmb: U.uSkyAmb, uGroundAmb: U.uGroundAmb,
       uNight: U.uNight, uOvercast: U.uOvercast, uVegTint: U.uVegTint, uFlash: U.uFlash, uNoise: U.uNoise,
       uFogCol: U.uFogCol, uGlowCol: U.uGlowCol, uFog: U.uFog, uSunTrue: U.uSunTrue,

@@ -13,9 +13,11 @@ ${CELLS_GLSL}
 ${SWELL_GLSL}
 varying vec3 vWorld;
 varying vec3 vWx;
+varying float vShade;
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vec3 wx = ltwWeather(wp.xz);
+  vShade = ltwShade(wp.xz);
   float fade = 1.0 - smoothstep(1500.0, 2600.0, length(wp.xz));
   wp.y += ltwSwell(wp.xz, wx.x) * fade;
   vWorld = wp.xyz;
@@ -28,6 +30,7 @@ const FRAG = /* glsl */ `
 precision highp float;
 varying vec3 vWorld;
 varying vec3 vWx;
+varying float vShade;
 uniform float uTime;
 uniform vec4 uWind;
 uniform vec3 uSunDir;
@@ -149,6 +152,8 @@ void main() {
   // --- storms darken and green the water. This comes before the foam: breaking crests stay pale on
   // black water (darkened afterwards they turned the whole storm into a flat grey smear)
   col = mix(col, col * vec3(0.22, 0.3, 0.36) + vec3(0.0, 0.01, 0.016), storm * 0.92);
+  // the cloud's own shadow, slid down-sun: from high above, the storm is a dark bruise on a bright sea
+  col *= 1.0 - vShade * vec3(1.0, 0.9, 0.8);
 
   // --- foam
   vec3 foamCol = (uSkyAmb * 0.62 + uSunCol * 0.6) * vec3(1.0, 0.99, 0.95) * (1.0 - storm * 0.42);
@@ -170,8 +175,10 @@ void main() {
   col = mix(col, dot(col, vec3(0.33)) * vec3(0.9, 0.98, 1.05), rain * 0.4);
   col = mix(col, uFogCol * 0.95 + 0.03, fogw * 0.38);
   // lightning flash
-  float fl = uFlash.w * smoothstep(uFlash.z, 0.0, length(p - uFlash.xy));
-  col += vec3(0.75, 0.82, 1.0) * fl * 0.9;
+  // (a pool of light under the bolt that dies away fast - falling off evenly, it was a white disc as wide
+  // as the storm when seen from high above)
+  float fl = smoothstep(uFlash.z * 0.8, 0.0, length(p - uFlash.xy));
+  col += vec3(0.75, 0.82, 1.0) * uFlash.w * fl * fl * 0.45;
 
   // --- overlays (danger haze, fair / ill winds, wardens' ward)
   vec2 ouv = (p - uOverlayRect.xy) * uOverlayRect.zw;
@@ -286,7 +293,7 @@ export class Sea {
         uOverlayRect: { value: new THREE.Vector4(rect.x, rect.z, 1 / rect.w, 1 / rect.h) },
         uDanger: { value: 0 },
         uTime: U.uTime, uWind: U.uWind, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uSkyAmb: U.uSkyAmb,
-        uNight: U.uNight, uOvercast: U.uOvercast, uNoise: U.uNoise, uCells: U.uCells, uCellKind: U.uCellKind,
+        uNight: U.uNight, uOvercast: U.uOvercast, uNoise: U.uNoise, uCells: U.uCells, uCellKind: U.uCellKind, uCloudShift: U.uCloudShift,
         uFogCol: U.uFogCol, uGlowCol: U.uGlowCol, uFog: U.uFog, uSunTrue: U.uSunTrue, uFlash: U.uFlash,
       },
     });
