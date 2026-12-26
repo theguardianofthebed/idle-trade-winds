@@ -253,7 +253,7 @@ export function awayShipsHtml(w: World, mark: AwayMark, back: AwayMark): string 
  * making up, a lean year, pirates taken, a ship gone down. The higher the figure, the sooner it is told.
  */
 const SEA_STORY: Record<string, number> = {
-  'ev.settled': 9, 'ev.fire': 9, 'ev.rankUp': 9, 'ev.eclipsed': 9, 'ev.rankDown': 8, 'ev.feud': 8, 'ev.alliance': 8, 'ev.unrest': 8,
+  'ev.settled': 9, 'ev.fire': 9, 'ev.wanted': 8, 'ev.wantedEnd': 8, 'ev.rankUp': 9, 'ev.eclipsed': 9, 'ev.rankDown': 8, 'ev.feud': 8, 'ev.alliance': 8, 'ev.unrest': 8,
   'ev.understanding': 7, 'ev.lean': 7, 'ev.craft': 6, 'ev.reconcile': 6, 'ev.allianceEnd': 6,
   'ev.festival': 5, 'ev.captured': 5, 'ev.sunk': 5, 'ev.bane': 5, 'ev.understandingEnd': 5,
   'ev.mutiny': 4, 'ev.rebuilt': 4, 'ev.bankrupt': 4, 'ev.charter': 4, 'ev.crownGrant': 4, 'ev.leanEnd': 4, 'ev.unrestEnd': 4,
@@ -271,8 +271,11 @@ export const SEA_TOLD = { open: 3, more: 5 };
  * happened. Reads the chronicle and nothing else.
  */
 export function seaEvents(w: World, sinceT: number, untilT = Infinity): { open: ChronicleEvent[]; rest: ChronicleEvent[] } {
+  // (the end of a hunt is told once: the capture, sinking, mutiny or breaking-up it ended in is the same news)
+  const ended = new Set(w.chronicle.filter((e) => e.type === 'ev.wantedEnd' && e.ships?.length).map((e) => `${e.t}|${e.ships![0]}`));
+  const again = (e: ChronicleEvent) => /^ev\.(captured|sunk\.|mutiny|disband)/.test(e.type) && !!e.ships?.some((id) => ended.has(`${e.t}|${id}`));
   const ranked = w.chronicle
-    .filter((e) => e.t > sinceT && e.t <= untilT && SEA_STORY[storyKind(e.type)] != null && !e.factions?.includes(OWN_FACTION))
+    .filter((e) => e.t > sinceT && e.t <= untilT && SEA_STORY[storyKind(e.type)] != null && !e.factions?.includes(OWN_FACTION) && !again(e))
     .sort((a, b) => SEA_STORY[storyKind(b.type)] - SEA_STORY[storyKind(a.type)] || b.weight - a.weight || b.t - a.t);
   const open: ChronicleEvent[] = [];
   const rest: ChronicleEvent[] = [];

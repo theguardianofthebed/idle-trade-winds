@@ -2,6 +2,7 @@
 import { emit } from './chronicle';
 import { resolveArrest } from './combat';
 import { PORT, WATER, WATERS, waterAt } from './data';
+import { INFAMY, spotOf, trailIn } from './infamy';
 import { pushToSea, seaPath } from './nav';
 import { clamp, dist, lerp, range, weighted } from './rng';
 import { fighting, followPath, keepAtSea, setPath, steerToward, visibility } from './sailing';
@@ -27,10 +28,12 @@ export function wardenPlan(w: World, s: Ship) {
     const others = w.ships.filter((o) => o !== s && o.alive && o.kind === 'warden' && o.destWaterId === wd.id).length;
     const ward = w.waters[wd.id].wardUntil > w.t ? 1.5 : 0;
     const far = dist(home, wd.center);
-    const u = alarm * 3 + ward - others * 0.9 - far / 1400;
+    // (a pirate with a price on his head struck here not long ago: infamy.ts)
+    const trail = trailIn(w, wd.id) ? INFAMY.pull : 0;
+    const u = alarm * 3 + ward + trail - others * 0.9 - far / 1400;
     opts.push({
       key: 'opt.patrol', params: { water: wd.id }, score: Math.round(u * 100) / 100, chosen: false, water: wd.id, u,
-      parts: { alarm: Math.round(alarm * 100), others, dist: Math.round(far), ward: ward > 0 ? 1 : 0 },
+      parts: { alarm: Math.round(alarm * 100), others, dist: Math.round(far), ward: ward > 0 ? 1 : 0, ...(trail ? { trail: 1 } : {}) },
     });
   }
   const pickI = weighted(w, opts.map((o) => Math.exp(o.u / 0.4)));
@@ -50,6 +53,7 @@ export function wardenPlan(w: World, s: Ship) {
     t: w.t, key: 'goal.patrol', params: { water: chosen.water },
     reasons: [
       chosen.parts.ward ? { key: 'why.wardOrder', params: { water: chosen.water }, weight: 0.8 } : { key: 'why.alarm', params: { water: chosen.water, pct: chosen.parts.alarm }, weight: 0.6 },
+      ...(chosen.parts.trail ? [{ key: 'why.trail', params: { water: chosen.water }, weight: 0.5 }] : []),
       ...(chosen.parts.others === 0 ? [{ key: 'why.uncovered', params: { water: chosen.water }, weight: 0.3 }] : []),
     ],
     options: shown.map(({ key, params, score, parts, chosen }) => ({ key, params, score, parts, chosen })),
@@ -78,8 +82,8 @@ function scan(w: World, s: Ship) {
   for (const o of w.ships) {
     if (!o.alive || o.kind !== 'pirate' || o.state === 'docked') continue;
     const d = dist(o.pos, s.pos);
-    // pirates in the act are easier to spot
-    const eff = o.state === 'hunting' ? d * 0.7 : d;
+    // pirates in the act are easier to spot — and so is one whose sails every lookout has been told of (infamy.ts)
+    const eff = (o.state === 'hunting' ? d * 0.7 : d) * spotOf(o);
     if (eff < bd) { bd = eff; best = o; }
   }
   if (best) {

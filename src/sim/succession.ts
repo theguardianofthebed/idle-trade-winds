@@ -91,6 +91,9 @@ export function handOver(w: World, s: Ship, next: Captain, how: 'retired' | 'mut
   s.captain = next;
 }
 
+/** has a crew of this ship ever put a captain ashore? (the ship's list remembers the last `kept` captains) */
+export const hadMutiny = (s: Ship) => !!s.former?.some((c) => c.how === 'mutiny');
+
 /** the mate who takes the ship: a younger hand, half his own man and half the old captain's */
 function mateOf(w: World, s: Ship): { heir: Captain; kin: boolean } {
   const old = s.captain;

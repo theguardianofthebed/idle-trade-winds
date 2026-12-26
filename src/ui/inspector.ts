@@ -12,10 +12,11 @@ import { DEEDS, canDeed, type DeedId } from '../sim/player';
 import { weatherAt } from '../sim/sailing';
 import { cargoUnits, netWorth } from '../sim/world';
 import { SUCCESSION, due, yearsAtHelm } from '../sim/succession';
+import { wantedOf } from '../sim/infamy';
 import type { ChronicleEvent, Decision, GoodId, PortOrder, PortState, Selection, Ship, Traits, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
-import { L, dayLabel, dayOf, ent, esc, eventHtml, factionName, fmt, goodChip, ownFounded, t, tx } from './i18n';
+import { L, bynameOf, dayLabel, dayOf, ent, esc, eventHtml, factionName, fmt, goodChip, ownFounded, t, tx } from './i18n';
 import { crestSvg, portEmblem, portraitSvg } from './portrait';
 import { fleetDues, flagHouse, knownAs } from '../sim/flag';
 import { flagKicker, ownKicker } from './flag';
@@ -152,6 +153,19 @@ export function formerHtml(s: Ship): string {
   return `<ul class="former">${[...s.former].reverse().map(row).join('')}</ul>${mate ? `<p class="note">${t('insp.former.note')}</p>` : ''}`;
 }
 
+/** a small mark for a pirate with a price on the captain's head ('' for any other ship) — the panel, the tip, the almanac */
+export function wantedChip(s: Ship): string {
+  const p = s.alive ? wantedOf(s) : undefined;
+  return p ? `<span class="flag gold wanted">${ICON.skull}${t('insp.wanted.flag', { price: fmt(p.price) })}</span>` : '';
+}
+
+/** the price on a pirate captain's head: when it was cried and for what, and what it changes (infamy.ts) */
+export function wantedHtml(s: Ship): string {
+  const p = s.alive ? wantedOf(s) : undefined;
+  if (!p) return '';
+  return `<p>${t('insp.wanted.line', { day: p.day + 1, price: fmt(p.price), raids: p.raids, byname: esc(bynameOf(p.byname)) })}</p><p class="note">${t('insp.wanted.how')}</p>`;
+}
+
 function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): string {
   const f = FACTION[s.factionId];
   // (a ship of the player's under a house's flag wears the house's colours: sim/flag.ts)
@@ -169,6 +183,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   if (s.own && s.alive) out += ownCaptainHtml(s, ui, look);
   const flags: string[] = [];
   if (s.blessedUntil > w.t) flags.push(`<span class="flag good">${ICON.spark}${t('insp.blessed')}</span>`);
+  if (wantedChip(s)) flags.push(wantedChip(s));
   if (s.omenUntil > w.t) flags.push(`<span class="flag bad">${t('insp.omen')}</span>`);
   if (s.insightUntil > w.t) flags.push(`<span class="flag good">${t('insp.insight')}</span>`);
   if (s.pursuerId) flags.push(`<span class="flag bad"><span>${tx('insp.pursuedBy', { ship: s.pursuerId })}</span></span>`);
@@ -189,6 +204,9 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
     const deeds: DeedId[] = s.kind === 'merchant' ? ['bless', 'whisper'] : s.kind === 'pirate' ? ['omen'] : ['bless'];
     out += blk(t('insp.deeds'), `<div class="deeds">${deeds.map((d) => deedBtn(w, d, s.id)).join('')}</div>`, 'blk-deeds');
   }
+
+  // (a pirate with a price on the captain's head: infamy.ts)
+  if (wantedHtml(s)) out += blk(t('insp.wanted'), wantedHtml(s), 'blk-wanted');
 
   // --- status
   let status = `<div class="stats">

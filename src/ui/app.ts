@@ -25,7 +25,7 @@ import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/typ
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
 import { ICON } from './icons';
 import { L, bindWorld, clock, dayOf, ent, esc, eventHtml, factionName, fmt, getLang, ownFounded, setLang, t, tx, type Lang } from './i18n';
-import { dangerLevel, feastWhen, findEvent, inspectorHtml, portKind, portStatusChips } from './inspector';
+import { dangerLevel, feastWhen, findEvent, inspectorHtml, portKind, portStatusChips, wantedChip } from './inspector';
 import { bannerPlace, holdAt, menuTabStop, scrollFor, type Block } from './anchor';
 import { Sound, type Sky } from './audio';
 import { parseSeed, type SlotMeta } from '../saves';
@@ -901,7 +901,7 @@ export class App {
       const s = w.ships.find((x) => x.id === sel.id);
       if (!s) return '';
       const d = s.own ? liveDecision(w, s) : s.decision;
-      return `<b>${esc(L(s.name))}</b><small>${t('kind.' + s.kind)} · ${esc(L(s.captain.name))}</small><p>${tx(d?.key ?? 'goal.none', d?.params ?? {})}</p>`;
+      return `<b>${esc(L(s.name))}</b><small>${t('kind.' + s.kind)} · ${esc(L(s.captain.name))}</small>${wantedChip(s) ? `<p class="tip-flags">${wantedChip(s)}</p>` : ''}<p>${tx(d?.key ?? 'goal.none', d?.params ?? {})}</p>`;
     }
     if (sel.kind === 'port') {
       const p = PORT[sel.id];

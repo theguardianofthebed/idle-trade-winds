@@ -43,7 +43,7 @@ export const ICON: Record<string, string> = {
 };
 
 export function iconFor(type: string, tag: string): string {
-  if (type.startsWith('ev.sunk') || type === 'ev.captured') return ICON.skull;
+  if (type.startsWith('ev.sunk') || type === 'ev.captured' || type === 'ev.wanted' || type === 'ev.wantedEnd') return ICON.skull;
   if (type.startsWith('ev.storm')) return ICON.storm;
   if (type === 'ev.festival' || type === 'ev.deed.festival' || type === 'ev.feastSoon' || type === 'ev.orderFeast') return ICON.lantern;
   if (type.startsWith('ev.warden') || type === 'ev.newCutter') return ICON.shield;

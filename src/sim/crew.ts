@@ -5,6 +5,7 @@ import { note } from './daybook';
 import { FACTION, FACTIONS, PORT, WATERS, openPorts } from './data';
 import { OWN_OVERDRAFT, dialsOf, settleAshore } from './fleet';
 import { CHARTER_MAX } from './growth';
+import { fell, wantedOf } from './infamy';
 import { seaPath } from './nav';
 import { chance, clamp, irange, range } from './rng';
 import { setPath } from './sailing';
@@ -13,6 +14,8 @@ import { cargoUnits, makeCaptain, makeShip, netWorth } from './world';
 import type { Ship, World } from './types';
 
 function retire(w: World, s: Ship, fate: string) {
+  // (a band with a price on its captain's head that breaks up: the price goes back to the chest — infamy.ts)
+  fell(w, s, fate);
   s.alive = false;
   s.state = 'sunk';
   s.busyUntil = w.t; // removed at once (no sinking animation)
@@ -127,11 +130,15 @@ export function dailyCrews(w: World) {
         if (s.kind === 'merchant' && !s.own && chance(w, 0.4)) { turnPirate(w, s, 'ev.mutinyPirate'); continue; }
         const old = s.captain.name;
         const dials = dialsOf(s.captain.traits);
+        // (the price was on the old captain's head, not on the ship — and the end of the hunt is the day's great
+        //  news, so the mutiny itself is told a little more quietly: infamy.ts)
+        const priced = !!wantedOf(s);
+        fell(w, s, 'mutiny');
         handOver(w, s, makeCaptain(w, s.kind, FACTION[s.factionId].bias), 'mutiny');
         if (s.own) Object.assign(s.captain.traits, dials); // the new captain takes up the same standing orders (the switches stay with the ship)
         s.morale = 0.55;
         note(w, s, 'crew');
-        emit(w, { type: 'ev.mutiny', tag: 'crew', weight: 3, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId], data: { old: old.en, oldKo: old.ko } });
+        emit(w, { type: 'ev.mutiny', tag: 'crew', weight: priced ? 2 : 3, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId], data: { old: old.en, oldKo: old.ko } });
       } else {
         const n = Math.min(s.crew - 3, irange(w, 1, 3));
         s.crew -= n;

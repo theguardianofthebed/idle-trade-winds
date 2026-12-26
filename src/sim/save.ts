@@ -9,7 +9,8 @@ import { isDesign } from './yard';
 import { RANK_CAP, RANK_OF_KIND } from './growth';
 import { standingFeuds } from './relations';
 import { openShipBook } from './shipbook';
-import { SUCCESSION, ashoreAt } from './succession';
+import { SUCCESSION, ashoreAt, hadMutiny } from './succession';
+import { countAfresh } from './infamy';
 import type { World } from './types';
 
 export function serialize(w: World): string {
@@ -243,6 +244,13 @@ function upgradeFrom23(w: World) {
   w.version = 24;
 }
 
+/** version 24 → 25: a price may stand on a pirate captain's head (infamy.ts). No old world has one. */
+function upgradeFrom24(w: World) {
+  // (…but a pirate ship that has had a mutiny begins her present captain's count of raids today)
+  for (const s of w.ships) if (hadMutiny(s)) countAfresh(s);
+  w.version = 25;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -268,6 +276,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 21) upgradeFrom21(w);
     if (w.version === 22) upgradeFrom22(w);
     if (w.version === 23) upgradeFrom23(w);
+    if (w.version === 24) upgradeFrom24(w);
     if (w.version !== SAVE_VERSION) return null;
     // (a save can be written by anybody: a journal that is not one is put right before anything reads it)
     w.player.journal = soundJournal(w.player.journal);

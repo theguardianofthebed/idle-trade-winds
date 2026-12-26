@@ -229,6 +229,22 @@ export interface PirateMemory {
   /** when the lookout last scanned the horizon */
   lookT?: number;
   raids: { day: number; water: string; victim: string; loot: number; outcome: string }[];
+  /** a price on the captain's head (infamy.ts — written and read there and nowhere else) */
+  wanted?: Wanted;
+  /** the raids this ship had won when her present captain took her from another (infamy.ts: his own count begins there) */
+  helmRaids?: number;
+}
+
+/** a price the Harbour Wardens have put on a pirate captain's head (infamy.ts) */
+export interface Wanted {
+  /** the day it was cried */
+  day: number;
+  /** the gold set aside for it out of the wardens' chest */
+  price: number;
+  /** the name the sea knows him by (lang: `byname.N`) */
+  byname: number;
+  /** raids he had won when it was cried */
+  raids: number;
 }
 
 export interface WardenMemory {

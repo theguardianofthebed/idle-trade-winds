@@ -28,5 +28,6 @@ export {
   nameFleet, fleetName, duesOf, standingOf, flagCount, fleetDues,
 } from './flag';
 export { SUCCESSION, yearsAtHelm, helmSince, ages, due } from './succession';
+export { INFAMY, wantedOf, wantedShips } from './infamy';
 export { DAYBOOK_DAYS, TALLY_KEYS, emptyTally, newDaybook, tallyBetween, tallyEmpty, purseIn, purseOut, lastDays, dailyTallies } from './daybook';
 export type { DaybookSpan } from './daybook';

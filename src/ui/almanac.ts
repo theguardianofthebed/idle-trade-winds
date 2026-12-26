@@ -10,7 +10,7 @@ import { bars, biMeter, meter, spark } from './charts';
 import { gazetteFleetHtml } from './daybook';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, clock, dayLabel, dayOf, ent, esc, eventHtml, factionName, fmt, goodChip, t, tx } from './i18n';
-import { dangerLevel, findEvent, orderEnds, portStatusChips, rankLabel, standLevel } from './inspector';
+import { dangerLevel, findEvent, orderEnds, portStatusChips, rankLabel, standLevel, wantedChip } from './inspector';
 import { feastCried } from '../sim/feast';
 import { rebuilding } from '../sim/calamity';
 import { leftOf } from '../sim/orders';
@@ -300,7 +300,7 @@ function crewsTab(w: World): string {
   const mer = alive.filter((s) => s.kind === 'merchant').sort((a, b) => netWorth(w, b) - netWorth(w, a));
   let out = `<section class="card"><h3>${t('alm.merchants')} <em>${mer.length}</em></h3><table class="tbl"><thead><tr><th>#</th><th>${t('alm.col.ship')}</th><th>${t('alm.col.house')}</th><th class="num">${t('alm.col.worth')}</th><th>${t('alm.col.trend')}</th><th class="num">${t('alm.col.profit')}</th><th class="num">${t('alm.col.trips')}</th><th>${t('alm.col.doing')}</th></tr></thead><tbody>${mer.map((s, i) => `<tr><td class="rank">${i + 1}</td>${nameCell(s)}<td class="num"><b>${fmt(netWorth(w, s))}</b></td><td>${spark(s.stats.worth.length > 1 ? s.stats.worth : [0, 0], 70, 18, FACTION[s.factionId].color, false)}</td><td class="num ${s.stats.profit >= 0 ? 'pos' : 'neg'}">${fmt(s.stats.profit)}</td><td class="num">${s.stats.trips}</td><td class="doing">${doing(w, s)}</td></tr>`).join('')}</tbody></table></section>`;
   const pir = alive.filter((s) => s.kind === 'pirate').sort((a, b) => b.stats.loot - a.stats.loot);
-  out += `<div class="two"><section class="card"><h3>${t('alm.pirates')} <em>${pir.length}</em></h3><table class="tbl"><thead><tr><th>${t('alm.col.ship')}</th><th>${t('alm.col.house')}</th><th class="num">${t('alm.col.loot')}</th><th class="num">${t('alm.col.raids')}</th><th>${t('alm.col.doing')}</th></tr></thead><tbody>${pir.map((s) => `<tr>${nameCell(s)}<td class="num neg">${fmt(s.stats.loot)}</td><td class="num">${s.stats.raidsWon}</td><td class="doing">${doing(w, s)}</td></tr>`).join('')}</tbody></table></section>`;
+  out += `<div class="two"><section class="card"><h3>${t('alm.pirates')} <em>${pir.length}</em></h3><table class="tbl"><thead><tr><th>${t('alm.col.ship')}</th><th>${t('alm.col.house')}</th><th class="num">${t('alm.col.loot')}</th><th class="num">${t('alm.col.raids')}</th><th>${t('alm.col.doing')}</th></tr></thead><tbody>${pir.map((s) => `<tr>${nameCell(s).replace('</small></td>', `</small>${wantedChip(s)}</td>`)}<td class="num neg">${fmt(s.stats.loot)}</td><td class="num">${s.stats.raidsWon}</td><td class="doing">${doing(w, s)}</td></tr>`).join('')}</tbody></table></section>`;
   const war = alive.filter((s) => s.kind === 'warden').sort((a, b) => b.stats.captures - a.stats.captures);
   out += `<section class="card"><h3>${t('alm.wardens')} <em>${war.length}</em></h3><table class="tbl"><thead><tr><th>${t('alm.col.ship')}</th><th class="num">${t('alm.col.captures')}</th><th>${t('alm.col.doing')}</th></tr></thead><tbody>${war.map((s) => `<tr><td>${ent('ship', s.id)}<small class="cap">${esc(L(s.captain.name))}</small></td><td class="num">${s.stats.captures}</td><td class="doing">${doing(w, s)}</td></tr>`).join('')}</tbody></table>`;
   const gone = w.graveyard.slice(0, 10); // newest first

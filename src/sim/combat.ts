@@ -6,6 +6,7 @@ import { note } from './daybook';
 import { markVoyage } from './logbook';
 import { FACTION, GOOD, GOOD_IDS, PORT, waterAt } from './data';
 import { knownAs } from './flag';
+import { fell, wantedOf } from './infamy';
 import { seaPath } from './nav';
 import { relation, shiftRelation } from './relations';
 import { chance, clamp, dist, gauss, range } from './rng';
@@ -71,11 +72,16 @@ export function sinkShip(w: World, s: Ship, cause: string, by?: Ship) {
   w.stats.totals.sunk++;
   fx(w, { kind: 'sink', pos: { ...s.pos }, shipId: s.id });
   note(w, s, 'lost');
+  // (a pirate with a price on his head: the tale is told after the sinking — and it is the tale that is the great
+  //  news of the day, so the sinking itself is told a little more quietly — infamy.ts)
+  const priced = !!wantedOf(s);
   emit(w, {
-    type: 'ev.sunk.' + cause, tag: cause === 'storm' ? 'weather' : 'piracy', weight: 3, ships: by ? [s.id, by.id] : [s.id], pos: { ...s.pos }, waterId,
+    type: 'ev.sunk.' + cause, tag: cause === 'storm' ? 'weather' : 'piracy', weight: priced ? 2 : 3, ships: by ? [s.id, by.id] : [s.id], pos: { ...s.pos }, waterId,
     factions: by ? [s.factionId, by.factionId] : [s.factionId], data: { value: Math.round(cargoValue(s)) },
   });
   bury(w, s, cause);
+  // (…the price goes to the merchantman who sank him, or back into the wardens' chest)
+  fell(w, s, cause, by);
 }
 
 function sendHome(w: World, s: Ship, key: string) {
@@ -249,7 +255,9 @@ export function resolveArrest(w: World, warden: Ship, pirate: Ship) {
       w.factions[pirate.factionId].respawnAt.push(w.t + 24 * range(w, 7, 13));
       w.factions['wardens'].treasury += 150 + seized * 0.5;
       warden.morale = clamp(warden.morale + 0.2, 0, 1);
-      emit(w, { ...base, type: 'ev.captured', tag: 'piracy', weight: 3, data: { seized: Math.round(seized) } });
+      emit(w, { ...base, type: 'ev.captured', tag: 'piracy', weight: wantedOf(pirate) ? 2 : 3, data: { seized: Math.round(seized) } });
+      // (…and if there was a price on his head, the hunt is over, and that is the day's great news: infamy.ts)
+      fell(w, pirate, 'captured', warden);
       fx(w, { kind: 'capture', pos, shipId: pirate.id });
     } else {
       pirate.cargo = {};

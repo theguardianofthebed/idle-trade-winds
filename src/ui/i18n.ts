@@ -113,12 +113,17 @@ function variant(key: string, p: Record<string, string | number>, factions?: str
   if ((key === 'ev.tribute' || key === 'ev.plunder') && typeof p.loot === 'number' && p.loot < 0.5) return key + '.none';
   // …a mate who is the old captain's kin, and one year at the helm (succession.ts)
   if (key === 'ev.retire') return key + (p.kin ? '.kin' : '') + (p.years === 1 ? '.one' : '');
+  // …the tale of a wanted pirate ends in one of five ways, and the price is now and then a merchantman's (infamy.ts)
+  if (key === 'ev.wantedEnd') return `${key}.${WANTED_ENDS[Number(p.how)] ?? 'disbanded'}${p.prize && Number(p.how) === 1 ? '.prize' : ''}`;
   // …a town that has won back the rank a great fire took says so (calamity.ts)
   if (key === 'ev.rankUp' && p.again) return 'ev.rankUp.again';
   // …and a ship of the player's is bailed out by the purse, not by a house
   if (key === 'ev.bailout' && factions?.[0] === OWN_FACTION) return 'ev.bailout.own';
   return key;
 }
+const WANTED_ENDS = ['captured', 'fight', 'storm', 'disbanded', 'mutiny'];
+/** the name sailors have for a wanted pirate captain (infamy.ts keeps the number) */
+export const bynameOf = (n: number) => DICT[lang]['byname.' + n] ?? DICT.en['byname.' + n] ?? '';
 /** a price within this many percent of the usual one is "about the usual price" */
 const NEAR_PAR = 3;
 
@@ -230,6 +235,8 @@ export function eventHtml(ev: ChronicleEvent): string {
     if ((k === 'rank' || k === 'was') && typeof v === 'number') return esc(DICT[lang]['rank.' + v] ?? DICT.en['rank.' + v] ?? String(v));
     // …and so is a step of patronage
     if (k === 'step' && typeof v === 'number') return esc(DICT[lang]['patron.step.' + v] ?? DICT.en['patron.step.' + v] ?? String(v));
+    // …and the name sailors have for a wanted pirate
+    if (k === 'byname' && typeof v === 'number') return esc(bynameOf(v));
     if (typeof v === 'number') return fmt(v);
     return esc(String(v));
   });
