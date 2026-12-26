@@ -13,6 +13,22 @@
 // things said for it while it mends: its chest goes to its quays and not to feasts, nobody takes the seat it stands
 // on, and its old name draws a little trade. Whether it wins its place back is the story of the next year.
 //
+// Building again takes timber (2026-12-26, second turn). Measured: a burnt town had its quays back in one to three
+// days — the chest paid, and "rebuilding" was no story and no ship's business. Now the fire leaves the town so many
+// crates of timber to put back into its roofs and warehouses (`wood` for each rank it held); its builders take them
+// from the town's own warehouse, a few a day, and it cannot rise again until the last is in. A town that makes
+// timber or lies on a timber lane is done in a few weeks; one that ships seldom bring timber to waits — though never
+// for ever (`salvage`). And in its first weeks the town puts up a bounty for timber (an order: orders.ts), which
+// every captain reckons with like any other.
+//
+// What it came to (scripts/firecheck.ts, four fresh seas of 3,000 days, beside the same seas with `wood` at 0):
+// 30 fires, every town back as before (94–146 days, median 110–122 — as without: the people, not the timber, are what
+// a town waits for), the timber all in after 19–47 days (three weeks for a town, seven for the jewel), 21 orders
+// cried and every one filled. So on this sea the timber always comes: ships bring it. It did not make timber
+// reliably dear at a town that is building (the price there, over the usual: 1.23 before → 1.28 and 1.42 while
+// building on two seas, some towns up and some down) — say no such thing on the screen. At half the figures
+// (`wood` 30, `saw` 2.5) the same held with fewer orders (17 for 32 fires).
+//
 // What a great fire is and does is settled here and nowhere else:
 //   - `CALAMITY.daily` = 0 and there is none, not a die is thrown, and the sea is the sea of 2026-12-25;
 //   - no die is thrown either until a town could burn (none can in a young sea: `apart` days from the world's
@@ -21,13 +37,15 @@
 //     rank below the one it began with, and none twice within `spare` days;
 //   - ships are not touched — not a hull, not a hold, not a purse — nor anything of the player's (patronage, a
 //     flag, a home harbour's welcome). It is the town's misfortune, and trade's opportunity;
-//   - other files ask `fireOf` / `rebuilding` / `mending` / `risen` / `oldName`; none reads `port.fire`.
+//   - other files ask `fireOf` / `rebuilding` / `mending` / `risen` / `oldName` / `timberOwed` / `rebuilt`; none
+//     reads `port.fire` (`timberAsked` for the screen).
 // ---------------------------------------------------------------------------
 import { emit, fx } from './chronicle';
-import { GOOD_IDS, PORT, openPorts } from './data';
+import { GOOD, GOOD_IDS, PORT, openPorts } from './data';
 import { RANK_CAP, refreshPrices } from './economy';
 import { feastCried } from './feast';
-import { demote } from './growth';
+import { demote, worksCost, worksNeeded } from './growth';
+import { ORDER, cry } from './orders';
 import { chance, rand } from './rng';
 import type { PortState, World } from './types';
 
@@ -59,7 +77,23 @@ export const CALAMITY = {
    *  hands at work and so less trade than the rank was first earned with: of the great cities and jewels burnt in
    *  six seas of 3,000 days, most stood a thousand days later with everything but the trade. 1 = no such favour.) */
   name: 0.85,
+  /** timber the town must put back into its roofs and warehouses before it can rise again: crates for each rank it
+   *  held when it burnt (0 = none is asked, no order is cried, and a fire is what it was on the morning of 2026-12-26) */
+  wood: 60,
+  /** crates a day its builders take from the town's own warehouse while timber lies there … */
+  saw: 6,
+  /** … leaving this many on the shelf (little enough: the town's own wants go short while it builds) … */
+  keep: 4,
+  /** … and crates a day made good without any (stone, salvage, driftwood): no town waits on ships for ever */
+  salvage: 0.4,
+  /** the bounty the town puts up for timber, once, in its first weeks: out of no more than this share of its chest … */
+  chest: 0.25,
+  /** … standing this many days (longer than an order for a bare shelf: the need does not pass in a week) */
+  cryDays: 10,
 };
+
+/** what a burnt town builds with */
+const WOOD = 'timber' as const;
 
 /** the great fire a town has had, if any: when, the rank it held, and when it won that rank back */
 export const fireOf = (port: PortState) => port.fire;
@@ -72,6 +106,55 @@ export function mending(port: PortState): boolean {
 
 /** the share of a rank's trade a rise asks of this town: less than all of it while it is winning back what a fire took */
 export const oldName = (port: PortState): number => (mending(port) ? CALAMITY.name : 1);
+
+/** the timber a burnt town is putting back: crates still to go in, and of how many — null for a town that has
+ *  none to put in (never burnt, burnt before timber was asked, or done) */
+export function timberOwed(port: PortState): { left: number; of: number } | null {
+  const f = port.fire;
+  return f && f.wood0 !== undefined && (f.wood ?? 0) > 0 ? { left: f.wood!, of: f.wood0 } : null;
+}
+
+/** the crates of timber this town's fire asked for in all (null: never burnt, or burnt before timber was asked) */
+export const timberAsked = (port: PortState): number | null => port.fire?.wood0 ?? null;
+
+/** has the town put back what its fire burnt? (true of a town that never burnt, and of a fire that asked for no timber) */
+export const rebuilt = (port: PortState): boolean => !((port.fire?.wood ?? 0) > 0);
+
+/**
+ * Once a day for each harbour (sim.ts): a town with timber still to put in builds. Its builders take what lies in
+ * the town's own warehouse — `saw` crates a day at the most, and never the last `keep` — and a little is made good
+ * without any; when the last crate is in, the chronicle says so. And once, in its first weeks, the town puts up a
+ * bounty for timber out of its chest (orders.ts `cry`: the one place an order is made) — unless its own shelf holds
+ * all it needs, or its chest does not run to an order worth crying. Throws no die.
+ */
+export function dailyMend(w: World, port: PortState) {
+  const f = port.fire;
+  if (!f || !((f.wood ?? 0) > 0)) return;
+  const shelf = Math.max(0, Math.min(CALAMITY.saw, port.stock[WOOD] - CALAMITY.keep, f.wood!));
+  if (shelf > 0) {
+    port.stock[WOOD] -= shelf;
+    refreshPrices(port);
+  }
+  f.wood = Math.max(0, f.wood! - shelf - CALAMITY.salvage);
+  if (f.wood <= 1e-9) {
+    f.wood = 0;
+    f.built = w.t;
+    emit(w, { type: 'ev.rebuilt', tag: 'port', weight: 2, portId: port.id, pos: PORT[port.id].dock, data: { days: Math.max(1, Math.round((w.t - f.t) / 24)), qty: Math.round(f.wood0 ?? 0) } });
+    return;
+  }
+  if (f.cried || !rebuilding(w, port)) return;
+  // (what the town's own shelf will not give it: a timber town cries nothing)
+  const short = f.wood - Math.max(0, port.stock[WOOD] - CALAMITY.keep);
+  const per = GOOD[WOOD].basePrice * ORDER.worth;
+  // (the quays come first: what the next level of harbour works will cost stays in the chest — found in review: the
+  // bounty left Brinemoor nine gold, and its quays waited a week for it)
+  const quays = port.works < worksNeeded(port.rank) ? worksCost(port) : 0;
+  const afford = Math.floor((Math.max(0, port.treasury - quays) * CALAMITY.chest) / per / 4) * 4;
+  const qty = Math.min(ORDER.max, afford, Math.round(short / 4) * 4);
+  const bounty = Math.round(qty * per);
+  if (qty < ORDER.min || bounty < ORDER.least) return;
+  if (cry(w, port, { good: WOOD, qty, bounty, endT: w.t + CALAMITY.cryDays * 24, why: 'fire' })) f.cried = true;
+}
 
 /** is the town still in the first weeks after a great fire? (the mark on the map and the smoke: screen and chronicle only) */
 export function rebuilding(w: World, port: PortState): boolean {
@@ -118,6 +201,8 @@ export function burn(w: World, port: PortState) {
   if (port.rank > 0) demote(w, port, true, true);
   port.works = Math.max(0, Math.min(port.works - CALAMITY.works, port.rank));
   port.fire = { t: w.t, rank: was };
+  // (what it will take to build again: asked in timber, a few crates a day — `dailyMend`)
+  if (CALAMITY.wood > 0) port.fire.wood = port.fire.wood0 = CALAMITY.wood * was;
   emit(w, { type: 'ev.fire', tag: 'port', weight: 3, portId: port.id, pos: def.dock, data: { rank: port.rank, was, left: Math.round(left * 100) } });
   fx(w, { kind: 'fire', pos: def.town, portId: port.id });
 }

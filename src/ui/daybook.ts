@@ -256,7 +256,7 @@ const SEA_STORY: Record<string, number> = {
   'ev.settled': 9, 'ev.fire': 9, 'ev.rankUp': 9, 'ev.eclipsed': 9, 'ev.rankDown': 8, 'ev.feud': 8, 'ev.alliance': 8, 'ev.unrest': 8,
   'ev.understanding': 7, 'ev.lean': 7, 'ev.craft': 6, 'ev.reconcile': 6, 'ev.allianceEnd': 6,
   'ev.festival': 5, 'ev.captured': 5, 'ev.sunk': 5, 'ev.bane': 5, 'ev.understandingEnd': 5,
-  'ev.mutiny': 4, 'ev.bankrupt': 4, 'ev.charter': 4, 'ev.crownGrant': 4, 'ev.leanEnd': 4, 'ev.unrestEnd': 4,
+  'ev.mutiny': 4, 'ev.rebuilt': 4, 'ev.bankrupt': 4, 'ev.charter': 4, 'ev.crownGrant': 4, 'ev.leanEnd': 4, 'ev.unrestEnd': 4,
   'ev.newPirates': 3, 'ev.newCutter': 3, 'ev.settleTalk': 3, 'ev.portWorks': 3, 'ev.blight': 3, 'ev.bounty': 3, 'ev.disband': 3,
 };
 /** the kind an event counts as here ('ev.sunk.raid' and 'ev.sunk.storm' are one kind) */

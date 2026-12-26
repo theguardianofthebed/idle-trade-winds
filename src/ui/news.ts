@@ -57,6 +57,7 @@ export const NEWS: NewsItem[] = [
   { n: 29, day: '2026-12-25', id: 'thunderhead' },
   { n: 30, day: '2026-12-25', id: 'foretold' },
   { n: 31, day: '2026-12-26', id: 'fire', say: { growth: 'port.growth' } },
+  { n: 32, day: '2026-12-26', id: 'timber', say: { growth: 'port.growth', order: 'port.order' } },
 ];
 
 /** the highest number there is: what a player who has seen everything has seen */

@@ -9,7 +9,8 @@
 //     - it is nearly full (people ≥ 92% of what its rank can hold),
 //     - it is doing well (prosperity above 0.55, little unrest), and
 //     - its harbour works are kept up to its rank (rank + ½), and
-//     - it is a real crossroads: enough trade passes over its quays (60-day average);
+//     - it is a real crossroads: enough trade passes over its quays (60-day average)
+//       (and, if a great fire has burnt it, it has put the timber back into its roofs and warehouses: calamity.ts);
 //   it sinks a rank when it has long held far fewer people than the rank below could,
 //   or when its trade has long been less than half of what earned it the rank.
 //   Land and water do not stay the same for ever: each harbour's yield drifts with the
@@ -22,7 +23,7 @@
 //   generous captain, the crown, or the watcher).
 import { emit, fx } from './chronicle';
 import { DAYS_PER_SEASON, FACTION, GOOD, GOOD_IDS, PORT, openPorts } from './data';
-import { mending, oldName, risen } from './calamity';
+import { mending, oldName, rebuilt, risen } from './calamity';
 import { CONS_BASE, PROD_BASE, RANK_CAP } from './economy';
 import { feastCried, feastDay, herald } from './feast';
 
@@ -44,6 +45,8 @@ export const UPKEEP = 12;
 /** a house may be chartered this many ships beyond its founding fleet */
 export const CHARTER_MAX = 4;
 
+/** what the next half level of harbour works costs a town that builds it out of its own chest */
+export const worksCost = (port: PortState) => 1500 + 1200 * port.works;
 /** harbour works needed to rise from `rank` to the next */
 export const worksNeeded = (rank: number) => rank + 0.5;
 /** gold of trade a day (60-day average) a harbour must see before it can rise from `rank` */
@@ -72,6 +75,8 @@ export interface RankOutlook {
   well: boolean;
   built: boolean;
   busy: boolean;
+  /** has it put back what a great fire burnt? (true of a town that never burnt: calamity.ts) */
+  rebuilt: boolean;
   needPop: number;
   needWorks: number;
   needTrade: number;
@@ -96,6 +101,7 @@ export function rankOutlook(port: PortState): RankOutlook {
     well: port.prosperity > 0.55 && port.unrest < 0.25,
     built: port.works >= needWorks,
     busy: tradeOf(port) >= needTrade,
+    rebuilt: rebuilt(port),
     needPop,
     needWorks,
     needTrade,
@@ -227,7 +233,7 @@ export function dailyGrowth(w: World, port: PortState) {
   // a thriving, crowded town spends its harbour dues on works of its own
   // (and a town mending from a great fire builds before it is crowded again: it has the chest and not yet the people)
   if ((o.full || mending(port)) && o.well && !o.built && port.works < 5) {
-    const cost = 1500 + 1200 * port.works;
+    const cost = worksCost(port);
     if (port.treasury >= cost) {
       port.treasury -= cost;
       port.works = Math.min(5, port.works + 0.5);
@@ -236,7 +242,7 @@ export function dailyGrowth(w: World, port: PortState) {
     }
   }
 
-  if (port.rank < RANK_MAX && o.full && o.well && o.built && o.busy) port.rise = Math.min(1, Math.max(0, port.rise) + 1 / riseDays(port.rank));
+  if (port.rank < RANK_MAX && o.full && o.well && o.built && o.busy && o.rebuilt) port.rise = Math.min(1, Math.max(0, port.rise) + 1 / riseDays(port.rank));
   else if (o.sinking) port.rise = Math.max(-1, Math.min(0, port.rise) - 1 / FALL_DAYS);
   else port.rise *= 0.96;
 

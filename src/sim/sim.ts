@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 import { TICK, dayOf, emit } from './chronicle';
 import { FAVOR_DAILY, turnsAside } from './boon';
-import { dailyCalamity } from './calamity';
+import { dailyCalamity, dailyMend } from './calamity';
 import { sinkShip } from './combat';
 import { closeDaybook, note } from './daybook';
 import { markVoyage } from './logbook';
@@ -87,6 +87,8 @@ function endOfDay(w: World) {
   for (const p of PORTS) {
     dailyPort(w, w.ports[p.id]);
     dailyGrowth(w, w.ports[p.id]);
+    // (a town burnt by a great fire builds again, a few crates of timber a day: calamity.ts — no die)
+    dailyMend(w, w.ports[p.id]);
     dailyPatronage(w, w.ports[p.id]);
     shortageWatch(w, w.ports[p.id]);
   }

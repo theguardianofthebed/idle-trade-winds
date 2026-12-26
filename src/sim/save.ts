@@ -217,6 +217,13 @@ function upgradeFrom21(w: World) {
   w.version = 22;
 }
 
+/** version 22 → 23: a burnt town builds again with timber, and cries an order for it (calamity.ts `dailyMend`).
+ *  A town that burnt under the rules before has no timber to put back — its fire asked for none — and goes on
+ *  winning its rank back as it was doing: there is nothing to put right. */
+function upgradeFrom22(w: World) {
+  w.version = 23;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -240,6 +247,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 19) upgradeFrom19(w);
     if (w.version === 20) upgradeFrom20(w);
     if (w.version === 21) upgradeFrom21(w);
+    if (w.version === 22) upgradeFrom22(w);
     if (w.version !== SAVE_VERSION) return null;
     // (a save can be written by anybody: a journal that is not one is put right before anything reads it)
     w.player.journal = soundJournal(w.player.journal);

@@ -479,7 +479,8 @@ describe('a festival to come: on a sea left to itself', () => {
           expect(e.data?.days).toBe(FEAST.ahead);
           if (e.type === 'ev.orderFeast') { tables++; aside += gold; owed.set(e.portId!, gold); feasting.add(e.portId!); }
         }
-        if (e.type === 'ev.order') feasting.delete(e.portId!);
+        // (an order of another kind at the same harbour — for a bare shelf, or timber after a great fire — is not the table's)
+        if (e.type === 'ev.order' || e.type === 'ev.orderFire') feasting.delete(e.portId!);
         if ((e.type === 'ev.orderPaid' || e.type === 'ev.orderFilled') && feasting.has(e.portId!)) {
           paid += gold;
           owed.set(e.portId!, (owed.get(e.portId!) ?? 0) - gold);

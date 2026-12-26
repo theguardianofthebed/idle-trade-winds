@@ -52,6 +52,8 @@ function run(seed: number, on: boolean): Tally {
   let seen = 0;
   /** the harbours whose order — standing, or the last that stood — is one for a feast (a harbour has one at a time) */
   const feasting = new Set<string>();
+  // (harbours whose standing order is for timber after a great fire — calamity.ts: neither a bare shelf's nor a table's; firecheck.ts counts those)
+  const burning = new Set<string>();
   const sampled: number[] = [];
   for (let d = 0; d < days; d++) {
     advance(w, 24);
@@ -66,12 +68,17 @@ function run(seed: number, on: boolean): Tally {
         // (a harbour has one order at a time, and a voyage ends at one harbour: all it was paid is of one kind)
         const B = paid.length && feasting.has(paid[0].portId!) ? T.feast : T;
         T.all.push(profit);
-        if (prize >= ORDER.least) { B.won.push(profit); B.prizes.push(prize); }
+        // (a voyage paid by an order for timber after a great fire is neither's: firecheck.ts)
+        if (prize >= ORDER.least && !burning.has(paid[0].portId!)) { B.won.push(profit); B.prizes.push(prize); }
         const late = fresh.find((x) => x.type === 'ev.orderLate' && same(x));
         if (late) (feasting.has(late.portId!) ? T.feast : T).missed.push(profit);
       }
       const K = e.portId && feasting.has(e.portId) ? T.feast : T;
-      if (e.type === 'ev.order' || e.type === 'ev.orderFeast') {
+      if (e.type === 'ev.orderFire') { burning.add(e.portId!); feasting.delete(e.portId!); }
+      else if (e.portId && burning.has(e.portId) && (e.type === 'ev.orderPaid' || e.type === 'ev.orderFilled' || e.type === 'ev.orderLapsed' || e.type === 'ev.orderLate')) {
+        if (e.type === 'ev.orderFilled' || e.type === 'ev.orderLapsed') burning.delete(e.portId);
+      } else if (e.type === 'ev.order' || e.type === 'ev.orderFeast') {
+        burning.delete(e.portId!);
         const feast = e.type === 'ev.orderFeast';
         if (feast) { feasting.add(e.portId!); T.feast.ahead++; } else feasting.delete(e.portId!);
         const N = feast ? T.feast : T;

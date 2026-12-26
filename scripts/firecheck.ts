@@ -22,7 +22,7 @@ if (!seeds.length) seeds.push(61);
 const tuned = { ...CALAMITY, ...(process.env.CALAMITY ? JSON.parse(process.env.CALAMITY) : {}) };
 const MERCHANTS = HOUSES.filter((f) => f.kind === 'merchant').map((f) => f.id);
 
-interface Fire { day: number; port: string; was: number; now: number; back?: number }
+interface Fire { day: number; port: string; was: number; now: number; back?: number; built?: number; wood?: number; order?: string }
 interface Row { end: number; up: number; down: number; fires: number; own: number; unrest: number; pop: number; trades: number; merch: number; fleets: string; top: string }
 
 function run(seed: number, on: boolean) {
@@ -51,6 +51,17 @@ function run(seed: number, on: boolean) {
           n.down++;
           fires.push({ day: Math.round(e.t / 24), port: e.portId!, was: Number(e.data.was), now: Number(e.data.rank) });
         } else if (e.type === 'ev.unrest') n.unrest++;
+        // (the timber a burnt town builds again with, and the order it cries for it: calamity.ts `dailyMend`)
+        else if (e.type === 'ev.rebuilt') {
+          const f = [...fires].reverse().find((x) => x.port === e.portId);
+          if (f) { f.built = Math.round(e.t / 24); f.wood = Number(e.data.qty); }
+        } else if (e.type === 'ev.orderFire') {
+          const f = [...fires].reverse().find((x) => x.port === e.portId);
+          if (f) f.order = `cried day +${Math.round(e.t / 24) - f.day} for ${e.data.qty} crates`;
+        } else if (e.type === 'ev.orderFilled' || e.type === 'ev.orderLapsed') {
+          const f = [...fires].reverse().find((x) => x.port === e.portId);
+          if (f?.order && !/filled|lapsed/.test(f.order) && Math.round(e.t / 24) - f.day <= CALAMITY.days + CALAMITY.cryDays + 1) f.order += e.type === 'ev.orderFilled' ? ', filled' : `, lapsed ${e.data.left} short`;
+        }
       }
       if (w.chronicle.length) lastId = w.chronicle[w.chronicle.length - 1].id;
       if (w.incidents.some((i) => i.kind === 'unrest')) unrestDays++;
@@ -71,7 +82,7 @@ function run(seed: number, on: boolean) {
   return { w, rows, fires, unrestDays, low: open.filter((p) => p.rank < p.rank0).map((p) => `${p.id}(${p.rank0}→${p.rank})`) };
 }
 
-const sum = { fires: 0, back: 0, backDays: 0, open: 0, lateMoves: [0, 0], lateOwn: [0, 0], unrest: [0, 0], trades: [0, 0], pop: [0, 0] };
+const sum = { fires: 0, back: 0, backDays: 0, open: 0, built: 0, builtDays: 0, cried: 0, filled: 0, backs: [] as number[], builts: [] as number[], lateMoves: [0, 0], lateOwn: [0, 0], unrest: [0, 0], trades: [0, 0], pop: [0, 0] };
 for (const seed of seeds) {
   const t0 = Date.now();
   const off = run(seed, false);
@@ -90,12 +101,16 @@ for (const seed of seeds) {
   console.log(`  days with a rising somewhere: ${off.unrestDays} without, ${on.unrestDays} with.  Below founding rank at the end: ${on.low.join(', ') || 'none'} (without: ${off.low.join(', ') || 'none'})`);
   for (const f of on.fires) {
     sum.fires++;
-    if (f.back !== undefined) { sum.back++; sum.backDays += f.back - f.day; } else sum.open++;
+    if (f.back !== undefined) { sum.back++; sum.backDays += f.back - f.day; sum.backs.push(f.back - f.day); } else sum.open++;
+    if (f.built !== undefined) { sum.built++; sum.builtDays += f.built - f.day; sum.builts.push(f.built - f.day); }
+    if (f.order) { sum.cried++; if (/filled/.test(f.order)) sum.filled++; }
     const p = on.w.ports[f.port];
-    console.log(`  fire day ${String(f.day).padStart(4)}  ${PORT[f.port].name.en.padEnd(16)} rank ${f.was}→${f.now}  ${f.back !== undefined ? `won it back in ${f.back - f.day} days` : `not yet (${days - f.day} days on: rank ${p.rank}, people ${(p.pop * 100).toFixed(0)}, works ${p.works.toFixed(1)}, prosperity ${p.prosperity.toFixed(2)})`}`);
+    console.log(`  fire day ${String(f.day).padStart(4)}  ${PORT[f.port].name.en.padEnd(16)} rank ${f.was}→${f.now}  ${f.back !== undefined ? `won it back in ${f.back - f.day} days` : `not yet (${days - f.day} days on: rank ${p.rank}, people ${(p.pop * 100).toFixed(0)}, works ${p.works.toFixed(1)}, prosperity ${p.prosperity.toFixed(2)})`}${CALAMITY.wood > 0 ? `;  timber ${f.built !== undefined ? `all ${f.wood} crates in after ${f.built - f.day} days` : 'not all in yet'}, order ${f.order ?? 'none'}` : ''}`);
   }
   console.log(`  (${((Date.now() - t0) / 1000).toFixed(0)}s)`);
 }
 const n = seeds.length;
 console.log(`\nall ${n} seas: ${sum.fires} fires (${(sum.fires / n / days * 1000).toFixed(1)} per 1,000 days); ${sum.back} towns won their rank back (mean ${sum.back ? Math.round(sum.backDays / sum.back) : '–'} days), ${sum.open} have not yet`);
+const span = (a: number[]) => (a.length ? `${Math.min(...a)}–${Math.max(...a)}, median ${[...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]}` : '–');
+console.log(`  days to win the rank back: ${span(sum.backs)};  timber all in: ${sum.built} towns, days ${span(sum.builts)};  orders for timber: ${sum.cried} cried, ${sum.filled} filled`);
 console.log(`  rises + falls after day 1,500: ${sum.lateMoves[0]} without → ${sum.lateMoves[1]} with (of other harbours' own, not a fire's fall or its mending: ${sum.lateOwn[0]} → ${sum.lateOwn[1]});  risings in uproar: ${sum.unrest[0]} → ${sum.unrest[1]};  at the end: trades/day ${(sum.trades[0] / n).toFixed(1)} → ${(sum.trades[1] / n).toFixed(1)}, people ${(sum.pop[0] / n).toFixed(0)} → ${(sum.pop[1] / n).toFixed(0)}`);

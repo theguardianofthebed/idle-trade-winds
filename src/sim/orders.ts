@@ -21,6 +21,10 @@
 // orders for bare shelves (`atOnce` is theirs: a feast must not crowd out a hungry town's cry), and the harbour
 // does not rest after it.
 //
+// A third (2026-12-26, calamity.ts): a town that a great fire has burnt puts up a bounty for the timber it builds
+// again with (`why: 'fire'`). The same three things hold of it: the gold is the town's own, it stands beside the
+// orders for bare shelves, and the harbour does not rest after it.
+//
 // What it does not do: mend the bare shelves. A shelf is bare because the whole sea is short of the good; an order
 // draws it to this harbour and away from another (measured: as many bare shelf-days with orders as without).
 //
@@ -122,14 +126,14 @@ function close(w: World, o: PortOrder) {
  * Nothing is cried — and nothing touched — if orders are switched off, if one already stands at this harbour, if
  * the hour it would lapse is not ahead, or if the chest does not hold the bounty.
  */
-export function cry(w: World, port: PortState, ask: { good: GoodId; qty: number; bounty: number; endT: number; why?: 'feast' }): PortOrder | null {
+export function cry(w: World, port: PortState, ask: { good: GoodId; qty: number; bounty: number; endT: number; why?: 'feast' | 'fire' }): PortOrder | null {
   if (ORDER.atOnce <= 0 || orderAt(w, port.id)) return null;
   if (!(ask.qty > 0) || !(ask.bounty > 0) || !(ask.endT > w.t) || port.treasury < ask.bounty) return null;
   port.treasury -= ask.bounty;
   const o: PortOrder = { id: w.nextId++, portId: port.id, good: ask.good, qty: ask.qty, filled: 0, bounty: ask.bounty, purse: ask.bounty, startT: w.t, endT: ask.endT };
   if (ask.why) o.why = ask.why;
   w.orders.push(o);
-  emit(w, { type: o.why === 'feast' ? 'ev.orderFeast' : 'ev.order', tag: 'port', weight: 2, portId: o.portId, pos: PORT[o.portId].dock, data: { good: o.good, qty: o.qty, gold: o.bounty, days: Math.round((o.endT - w.t) / 24) } });
+  emit(w, { type: o.why === 'feast' ? 'ev.orderFeast' : o.why === 'fire' ? 'ev.orderFire' : 'ev.order', tag: 'port', weight: 2, portId: o.portId, pos: PORT[o.portId].dock, data: { good: o.good, qty: o.qty, gold: o.bounty, days: Math.round((o.endT - w.t) / 24) } });
   return o;
 }
 

@@ -142,7 +142,7 @@ describe('what a great fire does', () => {
     expect(town.works).toBeLessThan(worksNeeded(town.rank));
     // the chest is what it builds with: the fire leaves it
     expect(town.treasury).toBe(chest);
-    expect(fireOf(town)).toEqual({ t: w.t, rank: 4 });
+    expect(fireOf(town)).toMatchObject({ t: w.t, rank: 4 });
     expect(rebuilding(w, town)).toBe(true);
     const ev = told(w, 'ev.fire');
     expect(ev.length).toBe(1);
@@ -182,6 +182,7 @@ describe('what a great fire does', () => {
       burn(w, town);
       expect(w.factions[house].charter, `had ${had}, burnt`).toBe(had);
       w.t += 24 * 120;
+      fireOf(town)!.wood = 0; // (the timber is in: tests/rebuild.test.ts)
       town.pop = RANK_CAP[town.rank];
       town.prosperity = 0.9;
       town.works = 5;
@@ -319,6 +320,8 @@ describe('a burnt town rises again', () => {
     p.festivalUntil = w.t + 24 * 400; // (no festival of its own is cried meanwhile)
     p.history.trade = Array(60).fill(TRADE_NEEDED[p.rank] * 2);
     p.rise = 1;
+    // (and the timber a fire asked for is in: what waiting for it does is told in tests/rebuild.test.ts)
+    if (fireOf(p)) fireOf(p)!.wood = 0;
   }
 
   it('by the ordinary rules of growth; the chronicle says it is back and how long it was, and the fire is mended', () => {
@@ -435,7 +438,7 @@ describe('a burnt town rises again', () => {
     crowd(w, 'tidewick', 4);
     expect(tinder(w, town)).toBe(true);
     burn(w, town);
-    expect(fireOf(town)).toEqual({ t: w.t, rank: 4 });
+    expect(fireOf(town)).toMatchObject({ t: w.t, rank: 4 });
     expect(fireOf(town)!.t).toBeGreaterThan(first);
     w.t += 24 * 77;
     town.rank = 4;

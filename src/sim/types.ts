@@ -511,8 +511,10 @@ export interface PortState {
   patron: Record<string, Patronage>;
   festivalUntil: number;
   /** the great fire this town has had (calamity.ts — nothing else reads it): the hour it burnt, the rank it held then,
-   *  and the hour it won that rank back (not yet, while this is missing) */
-  fire?: { t: number; rank: number; back?: number };
+   *  and the hour it won that rank back (not yet, while this is missing). Since 2026-12-26 (second turn) also the
+   *  timber its rebuilding takes: `wood` crates still to be put in of `wood0`, whether it has cried its order for
+   *  them, and the hour the last crate went in. A fire from before that has none of these, and nothing to put in. */
+  fire?: { t: number; rank: number; back?: number; wood?: number; wood0?: number; cried?: boolean; built?: number };
   /** the hour before which this harbour puts up no new order (it has had one of late: orders.ts) */
   orderRestUntil?: number;
   /** the hour the festival this town has cried is to begin, while one is cried and not yet begun (feast.ts) */
@@ -551,8 +553,9 @@ export interface PortOrder {
   startT: number;
   /** the hour it lapses (what is left of the purse goes back into the chest) */
   endT: number;
-  /** why it was cried, if not for a shelf long bare: 'feast' = for the table of a festival the town has cried (feast.ts) */
-  why?: 'feast';
+  /** why it was cried, if not for a shelf long bare: 'feast' = for the table of a festival the town has cried
+   *  (feast.ts), 'fire' = timber for a town that is building again after a great fire (calamity.ts) */
+  why?: 'feast' | 'fire';
 }
 
 /** what a harbour remembers of one patron */

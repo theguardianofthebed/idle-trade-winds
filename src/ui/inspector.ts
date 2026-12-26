@@ -2,7 +2,7 @@
 import { FACTION, GOOD, GOODS, GOOD_IDS, PORT, WATER, WATERS, waterAt } from '../sim/data';
 import { CONS_BASE, consRate, larderRoom, makes, portNeeds, prodRate, tariffFor, thinnestStaple } from '../sim/economy';
 import { RANK_MAX, SEATS, rankOutlook, riseDays, seatFor } from '../sim/growth';
-import { fireOf, mending, rebuilding } from '../sim/calamity';
+import { fireOf, mending, rebuilding, timberAsked, timberOwed } from '../sim/calamity';
 import { allied } from '../sim/relations';
 import { settleOutlook } from '../sim/settle';
 import { FEAST, feastIn } from '../sim/feast';
@@ -290,6 +290,9 @@ function growthHtml(w: World, port: PortState): string {
   } else if (fire && fire.back !== undefined && port.rank >= fire.rank) {
     note = `<p class="muted growth-fire">${t('port.growth.fireBack', { day: dayOf(fire.t) + 1, n: Math.max(1, Math.round((fire.back - fire.t) / 24)) })}</p>`;
   }
+  // (the timber a burnt town builds again with: a fifth condition, for as long as it is winning its rank back)
+  const asked = timberAsked(port);
+  const wood = fire && mending(port) && asked !== null ? { of: asked, left: timberOwed(port)?.left ?? 0 } : null;
   let out = note + `<p class="growth-now">${t('port.growth.now', { rank: t('rank.' + o.rank) })}${top ? '' : ' ' + t('port.growth.next', { rank: t('rank.' + (o.rank + 1)) })}</p>`;
   if (!top) {
     out += `<ul class="checks">
@@ -297,8 +300,11 @@ function growthHtml(w: World, port: PortState): string {
       ${row(o.well, t('port.growth.well'), `${Math.round(port.prosperity * 100)} · ${Math.round(port.unrest * 100)}`)}
       ${row(o.built, t('port.growth.works'), `${port.works.toFixed(1)} / ${o.needWorks.toFixed(1)}`)}
       ${row(o.busy, t('port.growth.trade'), `${fmt(Math.round(o.trade))} / ${fmt(Math.round(o.needTrade))}`)}
+      ${wood ? row(o.rebuilt, t('port.growth.timber'), `${fmt(Math.floor(wood.of - wood.left))} / ${fmt(Math.round(wood.of))}`) : ''}
     </ul>`;
-    const ready = o.full && o.well && o.built && o.busy;
+    // (what the timber is for and where it comes from: only while there is some still to go in — calamity.ts)
+    if (wood && !o.rebuilt) out += `<p class="hint growth-timber">${tx('port.growth.timber.note', { good: 'timber', of: Math.round(wood.of) })}</p>`;
+    const ready = o.full && o.well && o.built && o.busy && o.rebuilt;
     if (ready) {
       const seat = seatFor(w, port);
       if (port.rise >= 1 && !seat.free) out += `<p class="note">${seat.rival ? tx('port.growth.rival', { rival: seat.rival.id, rank: t('rank.' + (o.rank + 1)) }) : t('port.growth.noSeat', { rank: t('rank.' + (o.rank + 1)) })}</p>`;
@@ -361,10 +367,11 @@ export function portOrderHtml(w: World, portId: string): string {
   if (!o) return '';
   const per = perCrate(o);
   const feast = o.why === 'feast';
-  let out = `<p class="order-what">${tx(feast ? 'port.order.what.feast' : 'port.order.what', { good: o.good, qty: o.qty, gold: Math.round(o.bounty) })}</p>`;
+  const fire = o.why === 'fire';
+  let out = `<p class="order-what">${tx(feast ? 'port.order.what.feast' : fire ? 'port.order.what.fire' : 'port.order.what', { good: o.good, qty: o.qty, gold: Math.round(o.bounty) })}</p>`;
   out += `<div class="bar-row"><span>${t('port.order.bar')}</span>${meter(o.qty > 0 ? o.filled / o.qty : 0, 'gold')}<b>${t('port.order.left', { left: fmt(Math.round(leftOf(o))) })}</b></div>`;
   out += `<p class="order-per">${t('port.order.per', { per: fmt(per) })} <b>${orderEnds(w, o)}</b></p>`;
-  out += `<p class="hint">${feast ? t('port.order.hint.feast', { days: FEAST.ahead }) : t('port.order.hint')}</p>`;
+  out += `<p class="hint">${feast ? t('port.order.hint.feast', { days: FEAST.ahead }) : fire ? t('port.order.hint.fire') : t('port.order.hint')}</p>`;
   return out;
 }
 
@@ -435,6 +442,8 @@ function portInspector(w: World, id: string, ui: FleetUi): string {
     if (inc.kind === 'unrest') why.push(t('port.why.unrest'));
   }
   if (rebuilding(w, port)) why.push(t('port.why.fire', { day: dayOf(fireOf(port)!.t) + 1 }));
+  const owed = timberOwed(port);
+  if (owed) why.push(tx('port.why.timber', { good: 'timber', left: Math.ceil(owed.left) }));
   if (port.festivalUntil > w.t) why.push(t('port.why.festival'));
   if (feastIn(w, port) !== null) why.push(t('port.why.feastSoon'));
   for (const g of needs.scarce.slice(0, 2)) {
