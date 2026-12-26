@@ -9,6 +9,7 @@ import { isDesign } from './yard';
 import { RANK_CAP, RANK_OF_KIND } from './growth';
 import { standingFeuds } from './relations';
 import { openShipBook } from './shipbook';
+import { SUCCESSION, ashoreAt } from './succession';
 import type { World } from './types';
 
 export function serialize(w: World): string {
@@ -224,6 +225,24 @@ function upgradeFrom22(w: World) {
   w.version = 23;
 }
 
+/** version 23 → 24: captains grow old and hand their ships on (succession.ts). A captain of an old world is taken to
+ *  have had his ship since she was launched, and to have grown older with her. */
+function upgradeFrom23(w: World) {
+  const day = Math.floor(w.t / 24 + 1e-6);
+  for (const s of w.ships) {
+    const c = s.captain;
+    if (!c || c.since !== undefined) continue;
+    c.since = Math.floor((s.bornT ?? 0) / 24 + 1e-6);
+    // (he has grown older with his ship — "aged 24, thirty years at this helm" would be a strange thing to read —
+    //  but an old world's captains are not all brought to the edge on one morning: each is left one to four years)
+    if (!s.own && SUCCESSION.year) {
+      const years = Math.max(0, Math.floor((day - c.since) / SUCCESSION.year));
+      c.age = Math.max(c.age, Math.min(c.age + years, Math.floor(ashoreAt(c)) - 1 - (c.portraitSeed % 4)));
+    }
+  }
+  w.version = 24;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -248,6 +267,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 20) upgradeFrom20(w);
     if (w.version === 21) upgradeFrom21(w);
     if (w.version === 22) upgradeFrom22(w);
+    if (w.version === 23) upgradeFrom23(w);
     if (w.version !== SAVE_VERSION) return null;
     // (a save can be written by anybody: a journal that is not one is put right before anything reads it)
     w.player.journal = soundJournal(w.player.journal);

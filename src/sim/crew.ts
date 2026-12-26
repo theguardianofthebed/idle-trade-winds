@@ -8,6 +8,7 @@ import { CHARTER_MAX } from './growth';
 import { seaPath } from './nav';
 import { chance, clamp, irange, range } from './rng';
 import { setPath } from './sailing';
+import { handOver } from './succession';
 import { cargoUnits, makeCaptain, makeShip, netWorth } from './world';
 import type { Ship, World } from './types';
 
@@ -126,7 +127,7 @@ export function dailyCrews(w: World) {
         if (s.kind === 'merchant' && !s.own && chance(w, 0.4)) { turnPirate(w, s, 'ev.mutinyPirate'); continue; }
         const old = s.captain.name;
         const dials = dialsOf(s.captain.traits);
-        s.captain = makeCaptain(w, s.kind, FACTION[s.factionId].bias);
+        handOver(w, s, makeCaptain(w, s.kind, FACTION[s.factionId].bias), 'mutiny');
         if (s.own) Object.assign(s.captain.traits, dials); // the new captain takes up the same standing orders (the switches stay with the ship)
         s.morale = 0.55;
         note(w, s, 'crew');

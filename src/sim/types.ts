@@ -126,7 +126,23 @@ export interface Captain {
    *  instead of portraitSeed. The simulation never reads it. */
   face?: number;
   age: number;
+  /** the day this captain took the helm of the ship he has now (succession.ts). Absent in worlds from before captains kept it: the ship's launch day. */
+  since?: number;
   traits: Traits;
+}
+
+/** a captain a ship had before the one she has now (succession.ts) */
+export interface FormerCaptain {
+  name: LText;
+  title: LText;
+  /** the days he took the helm and left it */
+  from: number;
+  to: number;
+  /** his age when he left */
+  age: number;
+  how: 'retired' | 'mutiny';
+  /** the harbour where he came ashore */
+  port?: string;
 }
 
 export type ShipKind = 'merchant' | 'pirate' | 'warden';
@@ -389,6 +405,8 @@ export interface Ship {
   name: LText;
   factionId: string;
   captain: Captain;
+  /** those who commanded her before, oldest first (succession.ts: written by `handOver`, read by the screen only) */
+  former?: FormerCaptain[];
   homePortId: string;
   alive: boolean;
   bornT: number;

@@ -27,5 +27,6 @@ export {
   FLAG, FLAG_HOUSES, houseHomes, flagHouse, hasFlag, sailsUnder, knownAs, flagShips, flagShare, flagWait, canJoin, joinHouse, canFound, foundFleet,
   nameFleet, fleetName, duesOf, standingOf, flagCount, fleetDues,
 } from './flag';
+export { SUCCESSION, yearsAtHelm, helmSince, ages, due } from './succession';
 export { DAYBOOK_DAYS, TALLY_KEYS, emptyTally, newDaybook, tallyBetween, tallyEmpty, purseIn, purseOut, lastDays, dailyTallies } from './daybook';
 export type { DaybookSpan } from './daybook';

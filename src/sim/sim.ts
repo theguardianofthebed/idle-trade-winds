@@ -4,6 +4,7 @@
 import { TICK, dayOf, emit } from './chronicle';
 import { FAVOR_DAILY, turnsAside } from './boon';
 import { dailyCalamity, dailyMend } from './calamity';
+import { dailySuccession } from './succession';
 import { sinkShip } from './combat';
 import { closeDaybook, note } from './daybook';
 import { markVoyage } from './logbook';
@@ -123,6 +124,8 @@ function endOfDay(w: World) {
   dailyPetitions(w);
   // (last of the day's dice, so that a sea in which no town can burn yet is die for die what it was: calamity.ts)
   dailyCalamity(w);
+  // (…and after it, a captain grown old comes ashore: no die until one does — succession.ts)
+  dailySuccession(w);
 
   // --- close the day's page
   const today = st.today;

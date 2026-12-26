@@ -318,6 +318,10 @@ small { font-size: 0.82em; color: var(--muted); }
 .lb-why > span:first-child { font-size: 10.5px; letter-spacing: 0.06em; margin-right: 4px; color: #8fa2b8; }
 .ties li { padding: 3px 0 3px 12px; font-size: 12px; border-left: 2px solid var(--muted); margin-bottom: 4px; }
 .ties .tie-grudge { border-color: var(--rose); }
+.former { list-style: none; margin: 0; padding: 0; }
+.former li { padding: 4px 0 4px 12px; font-size: 12px; border-left: 2px solid var(--muted); margin-bottom: 4px; }
+.former li b { color: var(--cream); font-weight: 600; }
+.former li small { display: block; color: var(--muted); margin-top: 1px; }
 .ties .tie-thanks { border-color: var(--good); }
 .ties .tie-fear { border-color: var(--amber); }
 .insp .log-row { padding: 5px 0; grid-template-columns: 22px 1fr; }

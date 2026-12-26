@@ -111,6 +111,8 @@ function variant(key: string, p: Record<string, string | number>, factions?: str
   if (key === 'ev.own.patronFade' && !p.step) return 'ev.own.patronFade.gone';
   // …a ship stopped with nothing aboard worth taking paid no "0 gold"
   if ((key === 'ev.tribute' || key === 'ev.plunder') && typeof p.loot === 'number' && p.loot < 0.5) return key + '.none';
+  // …a mate who is the old captain's kin, and one year at the helm (succession.ts)
+  if (key === 'ev.retire') return key + (p.kin ? '.kin' : '') + (p.years === 1 ? '.one' : '');
   // …a town that has won back the rank a great fire took says so (calamity.ts)
   if (key === 'ev.rankUp' && p.again) return 'ev.rankUp.again';
   // …and a ship of the player's is bailed out by the purse, not by a house
@@ -212,6 +214,7 @@ export function eventHtml(ev: ChronicleEvent): string {
   if (lang === 'ko') {
     if (p.stormKo) p.storm = p.stormKo;
     if (p.oldKo) p.old = p.oldKo;
+    if (p.heirKo) p.heir = p.heirKo;
     if (p.captainKo) p.captain = p.captainKo;
   }
   s = s.replace(/\{(\w+)\}/g, (m, k: string) => {

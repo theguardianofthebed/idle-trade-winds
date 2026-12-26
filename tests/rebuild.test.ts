@@ -364,9 +364,10 @@ describe('what the player is shown of it', () => {
   });
 
   it('the game says so under "what is new"', () => {
-    const last = NEWS[NEWS.length - 1];
-    expect(last.id).toBe('timber');
-    expect(last.n).toBe(NEWS[NEWS.length - 2].n + 1);
+    const at = NEWS.findIndex((x) => x.id === 'timber');
+    const last = NEWS[at];
+    expect(at).toBeGreaterThan(0);
+    expect(last.n).toBe(NEWS[at - 1].n + 1);
     for (const dict of [ko, en]) {
       expect(dict['news.timber']).toBeTruthy();
       expect(dict['news.timber.how']).toContain('{growth}');

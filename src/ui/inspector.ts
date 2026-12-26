@@ -11,6 +11,7 @@ import { portPathWaters } from '../sim/nav';
 import { DEEDS, canDeed, type DeedId } from '../sim/player';
 import { weatherAt } from '../sim/sailing';
 import { cargoUnits, netWorth } from '../sim/world';
+import { SUCCESSION, due, yearsAtHelm } from '../sim/succession';
 import type { ChronicleEvent, Decision, GoodId, PortOrder, PortState, Selection, Ship, Traits, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
@@ -131,6 +132,26 @@ function shipWhere(w: World, s: Ship): string {
   return tx('state.' + s.state, params);
 }
 
+/** how long the captain has had this ship, in a few words (nothing where nobody ages: succession.ts) */
+export function helmLine(w: World, s: Ship): string {
+  if (!SUCCESSION.year || !s.alive) return '';
+  const n = yearsAtHelm(w, s);
+  return t(n === 0 ? 'insp.helm.new' : n === 1 ? 'insp.helm.one' : 'insp.helm', { n });
+}
+
+/** those who commanded her before, the latest first — and what a new captain takes over from the old */
+export function formerHtml(s: Ship): string {
+  if (!s.former?.length) return '';
+  const row = (c: NonNullable<Ship['former']>[number]) => {
+    const p: Record<string, string | number> = { from: c.from + 1, to: c.to + 1, age: c.age };
+    const said = c.how === 'retired' && c.port ? tx('insp.former.retired', { ...p, port: c.port }) : t('insp.former.mutiny', p);
+    return `<li><span>${esc(L(c.title))} <b>${esc(L(c.name))}</b></span><small>${said}</small></li>`;
+  };
+  // (what a mate takes over is true of a mate: the captain a mutiny put in is a stranger)
+  const mate = s.former[s.former.length - 1].how === 'retired';
+  return `<ul class="former">${[...s.former].reverse().map(row).join('')}</ul>${mate ? `<p class="note">${t('insp.former.note')}</p>` : ''}`;
+}
+
 function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): string {
   const f = FACTION[s.factionId];
   // (a ship of the player's under a house's flag wears the house's colours: sim/flag.ts)
@@ -141,7 +162,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
     <div class="insp-id">
       <div class="kicker">${s.own && s.alive ? (ownFounded(w) ? `${t('own.kicker.ship')} · ${ent('faction', s.factionId)}` : ent('faction', OWN_FACTION, t('own.kicker.ship'))) : `${t('kind.' + s.kind)} · ${ent('faction', s.factionId)}`}${s.own && s.alive ? flagKicker(w) : ''}</div>
       <h2>${esc(L(s.name))}</h2>
-      <div class="sub">${esc(L(s.captain.title))} <b>${esc(L(s.captain.name))}</b> · ${t('insp.age', { n: s.captain.age })}</div>
+      <div class="sub">${esc(L(s.captain.title))} <b>${esc(L(s.captain.name))}</b> · ${t('insp.age', { n: s.captain.age })}${helmLine(w, s) ? ` · ${helmLine(w, s)}` : ''}</div>
       <div class="where">${shipWhere(w, s)}</div>
     </div>
   </header>`;
@@ -184,7 +205,8 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   if (s.stats.worth.length > 2) status += `<h5>${t('insp.worth')}</h5><div class="spark-row">${spark(s.stats.worth, 250, 36, f.color)}<b>${fmt(netWorth(w, s))}</b></div>`;
   out += blk(t('insp.status'), status);
 
-  out += blk(t('insp.traits'), traitsHtml(s.captain.traits));
+  out += blk(t('insp.traits'), traitsHtml(s.captain.traits) + (due(w, s) ? `<p class="note">${t('insp.ashoreSoon')}</p>` : ''));
+  if (s.former?.length) out += blk(t('insp.former'), formerHtml(s), 'blk-former');
 
   // --- learned
   let learned = '';
