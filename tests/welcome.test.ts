@@ -368,8 +368,9 @@ describe('a shorter card (2026-12-23, third turn)', () => {
     expect(css).toMatch(/@media \(max-width: \d+px\) \{[^@]*\.has-insp \.awaycard:has\(\.away-next\) > \.wb-folded \{ display: block; \}/);
     // Esc then shuts the side panel, not the card (app.ts: the card's news was not in view)
     const app = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
-    expect(app.indexOf('this.awayFolded()) this.select(null)')).toBeGreaterThan(-1);
-    expect(app.indexOf('this.awayFolded()) this.select(null)')).toBeLessThan(app.indexOf('else if (this.awayCard) this.closeAway(true)'));
+    // (2026-12-27: beside an unfolded card too — a panel opened from the card shuts first, and the story stays)
+    expect(app.indexOf('else if (this.awayCard && this.sel) this.select(null)')).toBeGreaterThan(-1);
+    expect(app.indexOf('else if (this.awayCard && this.sel) this.select(null)')).toBeLessThan(app.indexOf('else if (this.awayCard) this.closeAway(true)'));
   });
 });
 

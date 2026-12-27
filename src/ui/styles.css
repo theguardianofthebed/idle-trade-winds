@@ -765,7 +765,11 @@ b.rel1, b.rel2 { color: var(--good); }
 
 /* "Light" graphics: no live blur behind the panels (it is redrawn every frame over the 3D view and is costly on weak graphics chips) */
 .q-low .panel { backdrop-filter: none; -webkit-backdrop-filter: none; background: linear-gradient(180deg, rgba(20, 34, 54, 0.95), rgba(11, 21, 36, 0.95)); }
-.q-low .tgl { backdrop-filter: none; background: rgba(11, 21, 36, 0.88); }
+.q-low .tgl:not(.on) { backdrop-filter: none; background: rgba(11, 21, 36, 0.88); }
+.q-low .tgl.on { backdrop-filter: none; }
+/* (the almanac is a panel, and without the blur its sheet let the ship list and the chronicle show through the tables) */
+.q-low .almanac { background: linear-gradient(180deg, rgb(16, 28, 46), rgb(9, 17, 30)); }
+.petitions.hushed { display: none; }
 .q-low .overlay.menu { backdrop-filter: none; }
 
 /* harbour standing: what it is, and what it lacks to rise */

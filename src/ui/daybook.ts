@@ -178,7 +178,7 @@ export function fleetWeekHtml(w: World): string {
 }
 
 /** the events of the player's ships since then that are worth telling first: the heaviest; among equals what befell a ship
- *  before how a cargo sold, and luck at sea last; then the latest. Told in the order they happened. */
+ *  before how a cargo sold (the greater sale first), and luck at sea last; then the latest. Told in the order they happened. */
 export function awayEvents(w: World, sinceT: number, untilT = Infinity, limit = 4): ChronicleEvent[] {
   return rankedOwn(w, sinceT, untilT).slice(0, limit).sort((a, b) => a.t - b.t);
 }
@@ -186,8 +186,12 @@ function rankedOwn(w: World, sinceT: number, untilT: number): ChronicleEvent[] {
   const rank = (e: ChronicleEvent) => e.weight * 4 + (e.type.startsWith('ev.find.') ? 0 : e.tag === 'trade' ? 1 : 2);
   return w.chronicle
     .filter((e) => e.t > sinceT && e.t <= untilT && e.weight >= 2 && e.type !== 'ev.petition' && !!e.factions?.includes(OWN_FACTION))
-    .sort((a, b) => rank(b) - rank(a) || b.t - a.t);
+    .sort((a, b) => rank(b) - rank(a) || sold(b) - sold(a) || b.t - a.t);
 }
+/** how much a sale made or lost, as a size: of two sales of the same weight the greater is told first — a card of
+ *  twenty days used to open on two losses of a hundred-odd gold, with a voyage that made 1,218 folded away below
+ *  only because it was earlier (found in play, 2026-12-27). 0 for what is not a sale: those keep their order. */
+const sold = (e: ChronicleEvent): number => (e.tag === 'trade' && typeof e.data?.profit === 'number' ? Math.abs(e.data.profit) : 0);
 
 /** how the card tells of what befell the ships: after a few days, four things outright; after `days` or more — when the
  *  card also tells the sea's story outright — two outright and up to `more` further ones that open at a press */

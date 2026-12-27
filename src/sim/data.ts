@@ -151,7 +151,7 @@ export const PORTS: PortDef[] = [
   }),
   mkPort({
     id: 'mistral',
-    name: { en: "Mistral's Rest", ko: '미스트랄의 쉼터' },
+    name: { en: 'Mistral’s Rest', ko: '미스트랄의 쉼터' },
     epithet: { en: 'The Tea Terraces', ko: '차밭 언덕' },
     blurb: {
       en: 'Cloud-wrapped terraces of mistleaf. The old wind is said to sleep in its hills.',
@@ -223,7 +223,7 @@ export const PORTS: PortDef[] = [
   }),
   mkPort({
     id: 'wren',
-    name: { en: "Wren's Nook", ko: '굴뚝새 둥지' },
+    name: { en: 'Wren’s Nook', ko: '굴뚝새 둥지' },
     epithet: { en: 'The Honeyed Cove', ko: '꿀 내음 포구' },
     blurb: {
       en: 'Bee-meadows, barley and a single crooked pier.',
@@ -379,7 +379,7 @@ export const WATERS: WaterDef[] = [
   },
   {
     id: 'teeth',
-    name: { en: "Widow's Teeth", ko: '과부의 이빨' },
+    name: { en: 'Widow’s Teeth', ko: '과부의 이빨' },
     blurb: { en: 'Rocks, cross-currents and good places to hide.', ko: '암초와 엇갈리는 물살, 숨기 좋은 곳투성이.' },
     center: { x: 330, y: 250 },
   },

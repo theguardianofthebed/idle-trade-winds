@@ -176,7 +176,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
     <div class="insp-id">
       <div class="kicker">${s.own && s.alive ? (ownFounded(w) ? `${t('own.kicker.ship')} · ${ent('faction', s.factionId)}` : ent('faction', OWN_FACTION, t('own.kicker.ship'))) : `${t('kind.' + s.kind)} · ${ent('faction', s.factionId)}`}${s.own && s.alive ? flagKicker(w) : ''}</div>
       <h2>${esc(L(s.name))}</h2>
-      <div class="sub">${esc(L(s.captain.title))} <b>${esc(L(s.captain.name))}</b> · ${t('insp.age', { n: s.captain.age })}${helmLine(w, s) ? ` · ${helmLine(w, s)}` : ''}</div>
+      <div class="sub">${esc(L(s.captain.title))} <b>${esc(L(s.captain.name))}</b>${s.own && SUCCESSION.year ? '' : ` · ${t('insp.age', { n: s.captain.age })}`}${helmLine(w, s) ? ` · ${helmLine(w, s)}` : ''}</div>
       <div class="where">${shipWhere(w, s)}</div>
     </div>
   </header>`;
@@ -212,7 +212,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   let status = `<div class="stats">
     <div class="stat"><span>${t('insp.gold')}</span><b class="${s.gold < 0 ? 'neg' : ''}">${s.gold <= -0.5 ? '−' : ''}${fmt(Math.abs(Math.round(s.gold)))}</b></div>
     <div class="stat"><span>${t('insp.crew')}</span><b>${s.crew}<small>/${s.maxCrew}</small></b></div>
-    ${s.own ? '' : `<div class="stat"><span>${t('insp.speed')}</span><b>${s.speed.toFixed(1)}<small>/${s.baseSpeed.toFixed(1)}</small></b></div>`}
+    ${s.own ? '' : `<div class="stat" title="${esc(t('insp.speed.tip', { base: s.baseSpeed.toFixed(1) }))}"><span>${t('insp.speed')}</span><b>${s.speed.toFixed(1)}</b></div>`}
     <div class="stat"><span>${t('insp.arms')}</span><b>${(s.arms * 10).toFixed(0)}</b></div>
   </div>
   <div class="bar-row"><span>${t('insp.hull')}</span>${meter(s.hull / 100, s.hull < 40 ? 'bad' : s.hull < 70 ? 'warn' : 'good')}<b>${Math.round(s.hull)}%</b></div>
@@ -256,7 +256,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
 
   // --- record / ledger
   let rec = '';
-  if (s.kind === 'merchant') rec += `<p class="note">${t('insp.record.merchant', { trips: s.stats.trips, profit: fmt(s.stats.profit), attacked: s.stats.attacked, escaped: s.stats.escaped })}</p>`;
+  if (s.kind === 'merchant') rec += `<p class="note">${t('insp.record.merchant', { trips: fmt(s.stats.trips), profit: fmt(s.stats.profit), attacked: s.stats.attacked, escaped: s.stats.escaped })}</p>`;
   else if (s.kind === 'pirate') rec += `<p class="note">${t('insp.record.pirate', { won: s.stats.raidsWon, lost: s.stats.raidsLost, loot: fmt(s.stats.loot) })}</p>`;
   else rec += `<p class="note">${t('insp.record.warden', { captures: s.stats.captures })}</p>`;
   // (a ship of the player's with a logbook tells its voyages there, and more fully)
@@ -269,8 +269,10 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   if (s.pirate && s.pirate.raids.length) {
     rec += `<h5>${t('insp.raids')}</h5><ul class="ledger">${s.pirate.raids.slice(0, 6).map((r) => `<li><span class="lg-route">${ent('ship', r.victim)} · ${ent('water', r.water)}</span><b class="${r.loot > 0 ? 'pos' : 'neg'}">${r.loot > 0 ? '+' + fmt(r.loot) : '✕'}</b></li>`).join('')}</ul>`;
   }
-  if (s.ties.length) {
-    rec += `<h5>${t('insp.ties')}</h5><ul class="ties">${s.ties.map((x) => `<li class="tie-${x.kind}">${tx('insp.tie.' + x.kind, { ship: x.ship })} <small>${t('ui.day', { n: x.day + 1 })}</small></li>`).join('')}</ul>`;
+  // (a tie to a ship that is gone has no name to give: it used to read "bears a grudge against —")
+  const ties = s.ties.filter((x) => w.ships.some((y) => y.id === x.ship) || w.graveyard.some((y) => y.id === x.ship));
+  if (ties.length) {
+    rec += `<h5>${t('insp.ties')}</h5><ul class="ties">${ties.map((x) => `<li class="tie-${x.kind}">${tx('insp.tie.' + x.kind, { ship: x.ship })} <small>${t('ui.day', { n: x.day + 1 })}</small></li>`).join('')}</ul>`;
   }
   out += blk(t('insp.record'), rec);
 

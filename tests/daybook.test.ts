@@ -643,6 +643,22 @@ describe('the daybook: telling', () => {
     expect(awayEvents(w, until, Infinity, 9).map((e) => e.id)).toEqual([late]);
   });
 
+  it('of two sales of the same weight the greater is told first, whichever came later', () => {
+    const { w, ships } = fleet(1);
+    const s = ships[0];
+    const t0 = w.t;
+    const sale = (type: string, profit: number) => {
+      w.t += 1;
+      return emit(w, { type, tag: 'trade', weight: 2, ships: [s.id], factions: [OWN_FACTION], pos: { ...s.pos }, data: { profit } }).id;
+    };
+    const great = sale('ev.tradeBig', 1218);
+    const lossA = sale('ev.tradeLoss', -128);
+    const lossB = sale('ev.tradeLoss', -123);
+    expect(awayEvents(w, t0, w.t, 1).map((e) => e.id)).toEqual([great]);
+    expect(awayEvents(w, t0, w.t, 2).map((e) => e.id)).toEqual([great, lossA]);
+    expect(awayEvents(w, t0, w.t, 3).map((e) => e.id)).toEqual([great, lossA, lossB]);
+  });
+
   it('a player is told nothing when there was nobody’s ship to tell of', () => {
     const { w } = fleet(1);
     const then = markNow(w);

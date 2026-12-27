@@ -25,6 +25,8 @@ interface Ping {
   name: HTMLSpanElement;
   arrow: HTMLSpanElement;
   id: string | null;
+  /** where it is to be drawn this frame, and which way its arrow points */
+  sx: number; sy: number; angle: number;
   label: string;
   off: boolean;
   shown: boolean;
@@ -53,6 +55,29 @@ export function keepInView(x: number, wide: number, w: number, gap = 6): number 
   const half = wide / 2 + gap;
   if (w <= half * 2) return w / 2;
   return Math.min(Math.max(x, half), w - half);
+}
+
+/** how tall a pennant stands with a little air (labels.css) */
+export const TAG_TALL = 26;
+/**
+ * Pennants on the edge of the window that would overlap are moved apart, up and down: the heights to draw them at,
+ * in the order given. Those that do not touch stay where they are; a pile at the bottom is pushed back up, and none
+ * goes above `top` unless there are more than the edge can hold.
+ */
+export function apart(tags: { x: number; y: number; wide: number }[], top: number, bottom: number, tall = TAG_TALL): number[] {
+  const ys = tags.map((t) => t.y);
+  const order = tags.map((_, i) => i).sort((a, b) => tags[a].y - tags[b].y || a - b);
+  const touch = (a: number, b: number) => Math.abs(tags[a].x - tags[b].x) < (tags[a].wide + tags[b].wide) / 2 + 6;
+  // downwards: each one clear of those above it
+  for (let i = 1; i < order.length; i++) {
+    for (let j = 0; j < i; j++) if (touch(order[i], order[j]) && ys[order[i]] < ys[order[j]] + tall) ys[order[i]] = ys[order[j]] + tall;
+  }
+  // and what that pushed past the foot comes back up, taking those in its way with it
+  for (let i = order.length - 1; i >= 0; i--) {
+    if (ys[order[i]] > bottom) ys[order[i]] = bottom;
+    for (let j = i + 1; j < order.length; j++) if (touch(order[i], order[j]) && ys[order[i]] > ys[order[j]] - tall) ys[order[i]] = ys[order[j]] - tall;
+  }
+  return ys.map((y) => Math.max(Math.min(top, bottom), y));
 }
 
 export class Pings {
@@ -94,7 +119,7 @@ export class Pings {
       tag.append(arrow, name);
       el.append(ring, tag);
       this.layer.appendChild(el);
-      const p: Ping = { el, tag, wide: 0, alert: false, name, arrow, id: null, label: '', off: false, shown: false, lastX: -1, lastY: -1, lastA: 99 };
+      const p: Ping = { el, tag, wide: 0, alert: false, name, arrow, id: null, label: '', off: false, shown: false, lastX: -1, lastY: -1, lastA: 99, sx: 0, sy: 0, angle: 0 };
       tag.addEventListener('click', (e) => {
         e.stopPropagation();
         if (p.id && this.onClick) this.onClick(p.id, p.off);
@@ -137,13 +162,24 @@ export class Pings {
         if (!p.wide) p.wide = p.tag.offsetWidth || 96;
         sx = keepInView(sx, p.wide, w - this.room);
       }
-      if (Math.abs(sx - p.lastX) > 0.25 || Math.abs(sy - p.lastY) > 0.25) {
-        p.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
-        p.lastX = sx; p.lastY = sy;
+      p.sx = sx; p.sy = sy; p.angle = angle;
+    }
+    // (pennants on the edge that would lie on one another are set one under the other: two ships out of view the same
+    //  way used to be one unreadable pennant)
+    const edge = this.pings.filter((p) => p.shown && p.off);
+    if (edge.length > 1) {
+      const ys = apart(edge.map((p) => ({ x: p.sx, y: p.sy, wide: p.wide })), this.pad.t, h - this.pad.b);
+      edge.forEach((p, i) => { p.sy = ys[i]; });
+    }
+    for (const p of this.pings) {
+      if (!p.shown) continue;
+      if (Math.abs(p.sx - p.lastX) > 0.25 || Math.abs(p.sy - p.lastY) > 0.25) {
+        p.el.style.transform = `translate3d(${p.sx.toFixed(1)}px, ${p.sy.toFixed(1)}px, 0)`;
+        p.lastX = p.sx; p.lastY = p.sy;
       }
-      if (off && Math.abs(angle - p.lastA) > 0.02) {
-        p.arrow.style.transform = `rotate(${angle.toFixed(2)}rad)`;
-        p.lastA = angle;
+      if (p.off && Math.abs(p.angle - p.lastA) > 0.02) {
+        p.arrow.style.transform = `rotate(${p.angle.toFixed(2)}rad)`;
+        p.lastA = p.angle;
       }
     }
   }

@@ -457,6 +457,9 @@ export class App {
     // the menu is a sheet over the game: while it is open the keys are its own (Tab walks its buttons, Esc shuts it).
     // They used to reach the game behind it — Tab opened the almanac under the dimmed sheet, Space paused the sea.
     if (this.menuOpen) {
+      // (the ☰ button keeps the keyboard after the click that opened the sheet: Space or Enter would press it again and
+      //  shut the menu — a key that lands outside the sheet does nothing while it is open. Found in play, 2026-12-27.)
+      if ((e.key === ' ' || e.key === 'Enter') && !this.el.menu.contains(document.activeElement)) { e.preventDefault(); return; }
       if (e.key === 'Escape') this.toggleMenu();
       // (Tab goes round the sheet's own controls and never out to the buttons of the game under it)
       else if (e.key === 'Tab') {
@@ -482,9 +485,13 @@ export class App {
       //  the card's news was not in view, and putting the card by would count it as read)
       // (while days are sailed at once: a side panel that is open shuts first; only then does Esc break them off)
       else if (this.catching) { if (this.sel) this.select(null); else this.endCatchUp(true); }
-      else if (this.awayCard && this.sel && this.awayFolded()) this.select(null);
+      // (and beside an unfolded card too: the panel was opened from the card and after it — one who presses Esc to get
+      //  back to the story must not lose the story. Found in play, 2026-12-27.)
+      else if (this.awayCard && this.sel) this.select(null);
       else if (this.awayCard) this.closeAway(true);
       else if (this.sel) this.select(null);
+      // (the dawn ledger is a card as well, and its cross says "(Esc)" like the others)
+      else if (this.el.gazette.classList.contains('open')) { this.timers.gazette = 0; this.el.gazette.classList.remove('open'); }
     } else if (k === 'f' || k === 'F') this.toggleFollow();
     else if (k === 'l' || k === 'L') this.toggleSetting('lanes');
     else if (k === 'p' || k === 'P') this.toggleSetting('danger');
@@ -628,10 +635,14 @@ export class App {
     const c = this.catching;
     if (!c) return;
     if (!st) { this.endCatchUp(); return; }
+    // (the day under the title is the clock's own day: counted on with the days done it stood one behind the ribbon
+    //  from every midnight until the next day was done)
+    const day = dayOf(this.w.t) + 1;
+    const head = this.el.away.querySelector<HTMLElement>('.wb-run-day');
+    if (head) { const d = t('back.sub', { n: day }); if (head.textContent !== d) head.textContent = d; }
     if (st.done === c.shown) return;
     c.shown = st.done;
     // (written once and then only counted on: a button made anew each day would slip from under the finger pressing it)
-    const day = Math.floor(this.w.t / 24) + 1;
     const txt = this.el.away.querySelector<HTMLElement>('.wb-run-txt');
     if (!txt) {
       this.el.away.innerHTML = catchingHtml(st.done, st.asked, day);
@@ -1012,12 +1023,6 @@ export class App {
    * patronage in view, or the page of the player's ships (with the founding of a fleet begun, when the line is
    * about that). The card that meets a returning player stays up: there may be more lines on it to see to.
    */
-  /** is the card in the corner folded to its head and its list just now? (styles.css: a narrow window, a side panel open) */
-  private awayFolded(): boolean {
-    const hint = this.el.away.querySelector('.wb-folded');
-    return !!hint && getComputedStyle(hint).display !== 'none';
-  }
-
   private nudge(n: HTMLElement) {
     const { ship, port, yard, nudge: kind } = n.dataset;
     // (seeing to a line of the card in the panel it led to is not "going on to something else": see bind())
@@ -1145,7 +1150,10 @@ export class App {
         const field = this.el.inspBody.querySelector('[data-own-captain]') as HTMLInputElement | null;
         const id = ui.naming;
         ui.naming = null;
-        if (id && field && this.issue({ do: 'nameCaptain', ship: id, name: field.value }).ok) this.lastFeedId = -1;
+        // (Enter on the name that was offered changes nothing: no command, and no "renamed the captain" in what I did)
+        const was = id ? this.w.ships.find((x) => x.id === id)?.captain.name : undefined;
+        const same = was !== undefined && field?.value.trim() === L(was);
+        if (id && field && !same && this.issue({ do: 'nameCaptain', ship: id, name: field.value }).ok) this.lastFeedId = -1;
         break;
       }
       case 'captain-no': ui.naming = null; break;
@@ -1475,7 +1483,9 @@ export class App {
   }
 
   private renderPetitions() {
-    // (petitions that come while days are sailed at once go by unanswered, as the card says)
+    // (petitions that come while days are sailed at once go by unanswered, as the card says — and the cards that were
+    //  up when the days began are put out of sight: one stood there six days on with "fades in 1h" and a live button)
+    this.el.petitions.classList.toggle('hushed', !!this.catching);
     if (this.catching) return;
     // a card must not vanish or shift under a finger that is already pressing
     if (this.pointerDown) return;

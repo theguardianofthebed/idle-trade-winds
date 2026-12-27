@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { bannerPlace, holdAt, menuTabStop, scrollFor, type Block } from '../src/ui/anchor';
 import { almanacHtml } from '../src/ui/almanac';
 import { thinnestStaple } from '../src/sim/economy';
-import { keepInView } from '../src/render/pings';
+import { TAG_TALL, apart, keepInView } from '../src/render/pings';
 import { bindWorld, clock, dayLabel, dayOf, eventHtml, setLang, tx } from '../src/ui/i18n';
 import { coverNow, daysOf, feastWhen, inspectorHtml, portKind } from '../src/ui/inspector';
 import { NEWS, NEWS_IN_MENU } from '../src/ui/news';
@@ -67,6 +67,27 @@ describe('a pennant on the edge of the screen', () => {
     expect(keepInView(10, 300, 200)).toBe(100);
     // with the side panel open the window ends where the panel begins: the name does not run under it
     expect(keepInView(1270, 110, 1280 - 398)).toBe(1280 - 398 - 61);
+  });
+
+  it('pennants on the edge that would lie on one another are set one under the other (2026-12-27)', () => {
+    const clear = (tags: { x: number; wide: number }[], ys: number[]) => {
+      for (let a = 0; a < tags.length; a++) for (let b = a + 1; b < tags.length; b++) {
+        if (Math.abs(tags[a].x - tags[b].x) < (tags[a].wide + tags[b].wide) / 2 + 6) expect(Math.abs(ys[a] - ys[b])).toBeGreaterThanOrEqual(TAG_TALL);
+      }
+    };
+    // two ships out of view the same way: one stays, the other goes under it
+    const two = [{ x: 1380, y: 400, wide: 120 }, { x: 1380, y: 404, wide: 110 }];
+    const y2 = apart(two, 96, 870);
+    expect(y2[0]).toBe(400);
+    clear(two, y2);
+    // those that do not touch are left where they are
+    const far = [{ x: 60, y: 300, wide: 100 }, { x: 1380, y: 300, wide: 100 }, { x: 60, y: 500, wide: 100 }];
+    expect(apart(far, 96, 870)).toEqual([300, 300, 500]);
+    // five piled in the bottom corner stay in the window and clear of each other
+    const five = [0, 1, 2, 3, 4].map((i) => ({ x: 1370, y: 866 + i, wide: 120 }));
+    const y5 = apart(five, 96, 870);
+    clear(five, y5);
+    for (const y of y5) { expect(y).toBeLessThanOrEqual(870); expect(y).toBeGreaterThanOrEqual(96); }
   });
 
   it('is asked for as many times as the player may have ships (read from the source: a page is needed to build them)', () => {
