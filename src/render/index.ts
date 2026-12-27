@@ -7,6 +7,7 @@ import { ResGovernor } from './governor';
 import * as THREE from 'three';
 import { FACTION, PORT, PORTS, WATER, waterAt } from '../sim/data';
 import { OWN_MAX, awaitsWord } from '../sim/fleet';
+import { INFAMY, wantedOf } from '../sim/infamy';
 import type { Selection, Ship, Vec2, World } from '../sim/types';
 import { CameraRig } from './camera';
 import { U, createEnv, updateEnv, type Env } from './env';
@@ -40,6 +41,9 @@ export interface RendererOptions {
   onHover?: (sel: Selection) => void;
   /** small name tag over the selected / hovered ship (default true) */
   shipLabels?: boolean;
+  /** the name the sea has for a wanted pirate captain, in the language of the interface (sim/infamy.ts keeps the
+   *  number, the words are the interface's). Without it the red marker over such a ship bears the ship's name. */
+  wantedName?: (byname: number) => string;
 }
 export interface RenderStats { calls: number; triangles: number; points: number; lines: number; geometries: number; textures: number; pixelRatio: number; /** 1 = full sharpness; lower while the renderer is keeping pace on a slow machine */ resScale?: number }
 export interface WorldRenderer {
@@ -78,6 +82,8 @@ const SEL_COL: Record<string, RGB> = { merchant: rgb('#ffe2a0'), pirate: rgb('#f
 const BLESS = rgb('#ffe9a8');
 const OMEN = rgb('#9a6cff');
 const MINE = rgb('#cfa9ff');
+/** the ring on the water under a pirate with a price on the captain's head */
+const WANTED = rgb('#ff5a48');
 const MINE_ALERT = rgb('#ffc46b');
 
 /** everything that depends on the quality setting */
@@ -222,6 +228,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   const route = { pts: routeBuf, n: 0 };
   const labelShips: { id: string; name: string; kind: string; x: number; y: number; z: number }[] = [];
   const pingShips: PingShip[] = [];
+  const wantedShips: PingShip[] = [];
 
   const rig = new CameraRig(canvas, {
     onClick: (x, y) => { if (opts.onPick) opts.onPick(pick(x, y, false)); },
@@ -233,6 +240,9 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   // (a pennant for every ship the player may have: there were three, from the days of three ships, and the fourth
   //  and fifth sailed with a ring on the water but no name over them and no arrow at the edge of the screen)
   const pings = new Pings(container, OWN_MAX);
+  // (and a red one for each price that can stand at once — a few to spare, for a build that raises the number)
+  const wantedPings = new Pings(container, Math.max(4, INFAMY.atOnce), { cls: 'ltw-wanted', edge: false });
+  wantedPings.onClick = (id) => { if (opts.onPick) opts.onPick({ kind: 'ship', id }); };
   pings.onClick = (id, offscreen) => {
     const sel: Selection = { kind: 'ship', id };
     if (offscreen) focusOn(sel);
@@ -440,6 +450,21 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
         pingShips.push({ id: s.id, name: s.name[lang], x: pose.x, y: pose.y + 4, z: pose.z, alert, selected: chosen });
       }
     }
+    // a pirate with a price on the captain's head: a red ring on the water and the name the sea knows him by.
+    // Not one of the map's switches: there are two of them at most, and the chronicle has just told of them.
+    wantedShips.length = 0;
+    for (let i = 0; i < world.ships.length; i++) {
+      const s = world.ships[i];
+      if (!s.alive || s.kind !== 'pirate') continue;
+      const price = wantedOf(s);
+      if (!price) continue;
+      const pose = ships.pose(s.id);
+      if (!pose) continue;
+      const beat = 0.5 + 0.5 * Math.sin(env.time * 1.7 + i * 1.3);
+      decals.add(pose.x, 1.1, pose.z, pose.r * 1.3 + 2.6 * zoomK + beat * 1.0, WANTED, 0.45 + 0.25 * beat, DECAL_RING, 0.08, 0, 1.2);
+      const chosen = !!selection && selection.kind === 'ship' && selection.id === s.id;
+      wantedShips.push({ id: s.id, name: opts.wantedName?.(price.byname) || s.name[lang], x: pose.x, y: pose.y + pose.r * 2.1, z: pose.z, alert: false, selected: chosen });
+    }
     const mark = (sel: Selection, strong: boolean) => {
       if (!sel) return;
       if (sel.kind === 'ship') {
@@ -465,7 +490,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
             decals.add(ex, 1.2, ez, (5 + 2.4 * zoomK) * (0.4 + 0.3 * Math.sin(env.time * 3)), col, 0.5, DECAL_GLOW, 0.1, 0, 1.2);
           }
         } else decals.add(pose.x, 1.15, pose.z, r, col, 0.6, DECAL_RING, 0.06, 0, 1.1);
-        if (opts.shipLabels !== false && !(overlays.mine && s.own)) labelShips.push({ id: s.id + lang, name: s.name[lang], kind: s.kind, x: pose.x, y: pose.y + 15 * (pose.r / 7), z: pose.z });
+        if (opts.shipLabels !== false && !(overlays.mine && s.own) && !wantedOf(s)) labelShips.push({ id: s.id + lang, name: s.name[lang], kind: s.kind, x: pose.x, y: pose.y + 15 * (pose.r / 7), z: pose.z });
       } else if (sel.kind === 'port') {
         const p = PORT[sel.id];
         const info = stage.info[sel.id];
@@ -506,6 +531,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     labels.update(cam, cssW, cssH, world, labelShips);
     pings.visible = overlays.mine;
     pings.update(cam, cssW, cssH, pingShips);
+    wantedPings.update(cam, cssW, cssH, wantedShips);
 
     // draw
     renderer.info.reset();
@@ -580,7 +606,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       stage.winds.setVisible(overlays.lanes);
       stage.weather.group.visible = overlays.weather;
     },
-    setEdgeRoom(right) { pings.room = Math.max(0, right); pings.pad.r = 26 + pings.room; },
+    setEdgeRoom(right) { pings.room = Math.max(0, right); pings.pad.r = 26 + pings.room; wantedPings.pad.r = pings.pad.r; },
     setLang(l) { lang = l; labels.setLang(l); },
     setPortBadges(b) { badges = b; labels.setBadges(b); },
     screenOf(pos, height = 0) {
@@ -607,6 +633,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       stage.dispose();
       labels.dispose();
       pings.dispose();
+      wantedPings.dispose();
       renderer.dispose();
       canvas.remove();
     },

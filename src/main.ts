@@ -11,7 +11,7 @@ import { ahead, newPace, stepsDue } from './pace';
 import { CATCHUP, daysAsked, daysDone, newRun, sail, type Run } from './catchup';
 import type { Selection, World } from './sim';
 import { App, type AppHost, type RendererLike, type Settings } from './ui/app';
-import { setLang } from './ui/i18n';
+import { bynameOf, setLang } from './ui/i18n';
 import { heldScreenHtml } from './ui/newer';
 import { BUILD } from './version';
 
@@ -31,6 +31,7 @@ interface RenderModule {
     quality?: 'low' | 'medium' | 'high';
     onPick?: (sel: Selection) => void;
     onHover?: (sel: Selection) => void;
+    wantedName?: (byname: number) => string;
   }): Renderer3D;
 }
 
@@ -180,6 +181,7 @@ async function boot() {
           quality: settings.quality,
           onPick: (sel) => app?.pick(sel),
           onHover: (sel) => app?.hover(sel),
+          wantedName: bynameOf,
         });
       }
     } catch (err) {

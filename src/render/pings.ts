@@ -1,6 +1,10 @@
 // Ping markers for the player's own ships: a pulsing ring and a name pennant that
 // stay readable at any zoom, and slide to the edge of the screen (with an arrow)
 // when the ship is out of view. Clicking one selects the ship.
+//
+// A second set of them (index.ts, `{ cls: 'ltw-wanted', edge: false }`) marks the pirates with a price on their
+// heads: red, under the name the sea has for the captain — and only while the ship is in view. A pirate is not the
+// player's business the way a ship of his own is, and gets no arrow at the edge of the window.
 import * as THREE from 'three';
 
 export interface PingShip {
@@ -62,14 +66,21 @@ export class Pings {
   private pings: Ping[] = [];
   private v = new THREE.Vector3();
 
-  /** `max`: as many pennants as the player may have ships (index.ts passes OWN_MAX) */
-  constructor(container: HTMLElement, max: number) {
+  /** a ship out of view is marked on the edge of the window (false: it is not marked at all) */
+  private edge: boolean;
+
+  /**
+   * `max`: as many pennants as the player may have ships (index.ts passes OWN_MAX).
+   * `look.cls`: a class of their own for these markers (labels.css); `look.edge` = false: no marker for a ship out of view.
+   */
+  constructor(container: HTMLElement, max: number, look: { cls?: string; edge?: boolean } = {}) {
+    this.edge = look.edge !== false;
     this.layer = document.createElement('div');
     this.layer.className = 'ltw-pings';
     container.appendChild(this.layer);
     for (let i = 0; i < max; i++) {
       const el = document.createElement('div');
-      el.className = 'ltw-ping';
+      el.className = look.cls ? `ltw-ping ${look.cls}` : 'ltw-ping';
       el.style.display = 'none';
       const ring = document.createElement('i');
       ring.className = 'ltw-ping-ring';
@@ -108,6 +119,10 @@ export class Pings {
       const behind = v.z > 1 || v.z < -1;
       let sx = (v.x * 0.5 + 0.5) * w, sy = (-v.y * 0.5 + 0.5) * h;
       const off = behind || sx < this.pad.l || sx > w - this.pad.r || sy < this.pad.t - 30 || sy > h - this.pad.b;
+      if (off && !this.edge) {
+        if (p.shown) { p.el.style.display = 'none'; p.shown = false; }
+        continue;
+      }
       let angle = 0;
       if (off) {
         const e = edgePlace(v.x, v.y, behind, w, h, this.pad);

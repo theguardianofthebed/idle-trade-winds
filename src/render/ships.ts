@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { TICK } from '../sim/chronicle';
 import { FACTION, PORT } from '../sim/data';
 import { flagHouse } from '../sim/flag';
+import { wantedOf } from '../sim/infamy';
 import type { DesignId, Ship, World } from '../sim/types';
 import { isDesign } from '../sim/yard';
 import { FOG_GLSL, U, swell, type Env } from './env';
@@ -111,13 +112,21 @@ export type Drawn = Exclude<DesignId, 'trader'>;
  * or, for one of the player's ships built to another design than the plain trader's, that design: a broad hauler
  * is a broad ship and a runner a tall-rigged one however far their holds have been widened since (sim/yard.ts).
  * The shape says which design it is, as the shipyard's name for it does; it says no figure.
+ * A pirate with a price on the captain's head (sim/infamy.ts) is 'wanted': the same hull under blood-red sails and
+ * a long red streamer, from the day the price is cried to the day the tale ends — she is no stronger for it.
  */
 export function shipShape(s: Ship): string {
+  if (s.kind === 'pirate' && wantedOf(s)) return WANTED_SHAPE;
   if (s.kind !== 'merchant') return s.kind;
   const d = s.own?.design;
   if (d && d !== 'trader' && isDesign(d)) return d;
   return `merchant${s.capacity < 55 ? 0 : s.capacity < 84 ? 1 : 2}`;
 }
+
+/** the shape of a pirate ship whose captain has a price on his head */
+export const WANTED_SHAPE = 'wanted';
+/** the red such a ship wears on her sails, her streamer and her stern lantern */
+export const WANTED_RED = '#d6322a';
 
 const WOODS = ['#8a5c3c', '#7a5236', '#96684a'];
 const CRATES = ['#b8946a', '#9a7450'];
@@ -244,7 +253,7 @@ function buildDesign(m: Mesher, design: Drawn, factionId: string): { L: number; 
 
 export interface ShipGeo { geo: THREE.BufferGeometry; lantern: [number, number, number]; lanternCol: RGB; len: number }
 
-function buildShip(kind: Ship['kind'], factionId: string, cls: number, design: Drawn | null = null): ShipGeo {
+function buildShip(kind: Ship['kind'], factionId: string, cls: number, design: Drawn | null = null, wanted = false): ShipGeo {
   const f = FACTION[factionId];
   const m = new Mesher();
   m.grad = 0.6;
@@ -309,19 +318,26 @@ function buildShip(kind: Ship['kind'], factionId: string, cls: number, design: D
     const st = hull(m, { L, B, D, K: 1.25, sheer: 0.5, sternRise: 0.5, transom: 0.5, bowPow: 1.05, rake: 1.9 }, rgb('#17131a'), dark, fc, rgb('#4f4038'));
     const sx = -L / 2;
     m.box(sx + 1.9, st[1].dk - 0.1, 0, 2.6, 0.9, B * 1.3, rgb('#3a2e30'), mul3(fc, 0.7));
-    const sail = mix3(fs, rgb('#000000'), 0.05);
+    const red = rgb(WANTED_RED);
+    // (a wanted captain's sails are a scarlet no band's cloth is — the Ember Gulls' own sails are a dark red, and
+    //  a red that was only a little redder could not be told from theirs: seen in the browser, 2026-12-27)
+    const sail = wanted ? red : mix3(fs, rgb('#000000'), 0.05);
     const masts: [number, number][] = [[-2.6, 10.2], [2.9, 9.0]];
     for (const [mx, mh] of masts) {
       // raked mast: stacked segments leaning aft
       for (let i = 0; i < 4; i++) m.box(mx - i * 0.22, D + i * (mh / 4), 0, 0.24, mh / 4 + 0.05, 0.24, rgb('#3a2c28'));
       const top = mx - 0.9;
-      triSail(m, [mx + 2.3, D + 1.3, -0.3], [top, D + mh - 0.2, 0], [mx - 4.4, D + 2.6, 1.5], 1.0, sail, fc);
+      triSail(m, [mx + 2.3, D + 1.3, -0.3], [top, D + mh - 0.2, 0], [mx - 4.4, D + 2.6, 1.5], 1.0, sail, wanted ? mul3(red, 0.8) : fc);
     }
     m.box(L / 2 + 1.2, st[9].dk + 0.45, 0, 3.6, 0.16, 0.16, rgb('#3a2c28'));
     triSail(m, [L / 2 + 2.8, st[9].dk + 0.6, 0], [2.9 - 0.7, D + 8.2, 0], [3.6, D + 1.9, 0.6], 0.6, sail, null);
-    pennant(m, -3.5, D + 10.9, 3.4, 1.0, rgb('#141016'), fc);
+    if (wanted) {
+      // a streamer three times the length of a band's black pennant, on a taller pole: it is what is seen from far off
+      m.box(-3.5, D + 11.6, 0, 0.12, 2.6, 0.12, rgb('#3a2c28'));
+      pennant(m, -3.5, D + 12.9, 10.5, 1.7, mul3(red, 1.15), rgb('#141016'));
+    } else pennant(m, -3.5, D + 10.9, 3.4, 1.0, rgb('#141016'), fc);
     lantern = [sx + 0.4, st[0].dk + 2.0, 0];
-    lanternCol = mix3(fc, rgb('#ffffff'), 0.1);
+    lanternCol = wanted ? rgb('#ff5a48') : mix3(fc, rgb('#ffffff'), 0.1);
     m.box(sx + 0.5, st[0].dk + 0.4, 0, 0.1, 1.3, 0.1, rgb('#3a2c28'));
     m.fx({ glow: 1 }); m.box(sx + 0.5, st[0].dk + 1.7, 0, 0.36, 0.46, 0.36, mul3(lanternCol, 2)); m.fx({});
   } else {
@@ -354,7 +370,7 @@ function buildShip(kind: Ship['kind'], factionId: string, cls: number, design: D
 /** the mesh of one shape (shipShape) in one house's colours */
 export function shipGeo(kind: Ship['kind'], look: string, shape: string): ShipGeo {
   const cls = /^merchant[0-2]$/.test(shape) ? Number(shape.slice(-1)) : 0;
-  return buildShip(kind, look, cls, shape === 'hauler' || shape === 'runner' || shape === 'stout' ? shape : null);
+  return buildShip(kind, look, cls, shape === 'hauler' || shape === 'runner' || shape === 'stout' ? shape : null, shape === WANTED_SHAPE);
 }
 
 // --- wakes -------------------------------------------------------------------------
@@ -554,8 +570,10 @@ export class Ships {
       v.seen = this.frame;
       if (v.gone) continue;
       // one of the player's ships changes its colours when the flag over the fleet changes (sim/flag.ts)
-      if (s.own && s.alive) {
-        const info = this.geoFor(s, flag ?? s.factionId);
+      // … and a pirate hoists red on the day a price is put on the captain's head, and strikes it when a mutiny
+      // puts another at the helm (sim/infamy.ts)
+      if ((s.own || s.kind === 'pirate') && s.alive) {
+        const info = this.geoFor(s, s.own ? flag ?? s.factionId : s.factionId);
         if (info !== v.info) { v.info = info; v.mesh.geometry = info.geo; }
       }
 
