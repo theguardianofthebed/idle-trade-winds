@@ -28,6 +28,7 @@
 // ---------------------------------------------------------------------------
 import { emit } from './chronicle';
 import { DAYS_PER_SEASON, FACTION } from './data';
+import { cameAshore } from './master';
 import { chance } from './rng';
 import { makeCaptain } from './world';
 import type { Captain, Ship, Traits, World } from './types';
@@ -134,6 +135,8 @@ export function dailySuccession(w: World) {
     const years = Math.floor(served / SUCCESSION.year);
     const { heir, kin } = mateOf(w, s);
     handOver(w, s, heir, 'retired', s.portId!);
+    // (the house keeps its old captain in mind: one day it may want a master — master.ts)
+    cameAshore(w, s, old);
     emit(w, {
       type: 'ev.retire', tag: 'crew', weight: 2, ships: [s.id], portId: s.portId!, pos: { ...s.pos }, factions: [s.factionId],
       data: { old: old.name.en, oldKo: old.name.ko, heir: heir.name.en, heirKo: heir.name.ko, age: old.age, years, kin: kin ? 1 : 0 },

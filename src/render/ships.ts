@@ -441,6 +441,8 @@ const MAX_WAKES = 80;
 
 interface View {
   id: string;
+  /** the house whose ship she was when last drawn (a ship sold to another house is drawn anew) */
+  house: string;
   mesh: THREE.Mesh;
   info: ShipGeo;
   x: number; z: number; y: number;
@@ -560,7 +562,7 @@ export class Ships {
         const hs = hashStr(s.id);
         const baseScale = s.kind === 'merchant' ? 0.9 + (clamp(s.capacity, 36, 104) - 36) / 68 * 0.22 : 1;
         v = {
-          id: s.id, mesh, info, x: s.pos.x, z: s.pos.y, y: 0, heading: s.heading,
+          id: s.id, house: s.factionId, mesh, info, x: s.pos.x, z: s.pos.y, y: 0, heading: s.heading,
           slot: hs % BERTH_SLOTS, slotPort: null, sink: -1, gone: false, seen: 0, phase: (hs % 1000) / 1000 * 6.28, baseScale, scale: baseScale,
           spawn: world.t - s.bornT < 1 ? 0 : 1, roll: 0, wakeK: 0,
           fromX: s.pos.x, fromZ: s.pos.y, atX: s.pos.x, atZ: s.pos.y, atT: world.t,
@@ -572,9 +574,11 @@ export class Ships {
       // one of the player's ships changes its colours when the flag over the fleet changes (sim/flag.ts)
       // … and a pirate hoists red on the day a price is put on the captain's head, and strikes it when a mutiny
       // puts another at the helm (sim/infamy.ts)
-      if ((s.own || s.kind === 'pirate') && s.alive) {
+      // … and a merchantman sold with her charter to another house wears that house's colours from that day (sim/master.ts)
+      if ((s.own || s.kind === 'pirate' || s.factionId !== v.house) && s.alive) {
         const info = this.geoFor(s, s.own ? flag ?? s.factionId : s.factionId);
         if (info !== v.info) { v.info = info; v.mesh.geometry = info.geo; }
+        v.house = s.factionId;
       }
 
       // --- where should it appear?

@@ -115,6 +115,10 @@ function variant(key: string, p: Record<string, string | number>, factions?: str
   if (key === 'ev.retire') return key + (p.kin ? '.kin' : '') + (p.years === 1 ? '.one' : '');
   // …the tale of a wanted pirate ends in one of five ways, and the price is now and then a merchantman's (infamy.ts)
   if (key === 'ev.wantedEnd') return `${key}.${WANTED_ENDS[Number(p.how)] ?? 'disbanded'}${p.prize && Number(p.how) === 1 ? '.prize' : ''}`;
+  // …a master who was a captain of the house is told with the ship once commanded; a house that passes another
+  //  names it, one that rises where none stood above the rest does not (master.ts)
+  if (key === 'ev.master' && p.captain) return 'ev.master.captain';
+  if (key === 'ev.houseFirst' && !p.had) return 'ev.houseFirst.none';
   // …a town that has won back the rank a great fire took says so (calamity.ts)
   if (key === 'ev.rankUp' && p.again) return 'ev.rankUp.again';
   // …and a ship of the player's is bailed out by the purse, not by a house
@@ -221,6 +225,7 @@ export function eventHtml(ev: ChronicleEvent): string {
     if (p.oldKo) p.old = p.oldKo;
     if (p.heirKo) p.heir = p.heirKo;
     if (p.captainKo) p.captain = p.captainKo;
+    if (p.helmKo) p.helm = p.helmKo;
   }
   s = s.replace(/\{(\w+)\}/g, (m, k: string) => {
     const sm = /^s(\d)$/.exec(k);
@@ -235,6 +240,8 @@ export function eventHtml(ev: ChronicleEvent): string {
     if ((k === 'rank' || k === 'was') && typeof v === 'number') return esc(DICT[lang]['rank.' + v] ?? DICT.en['rank.' + v] ?? String(v));
     // …and so is a step of patronage
     if (k === 'step' && typeof v === 'number') return esc(DICT[lang]['patron.step.' + v] ?? DICT.en['patron.step.' + v] ?? String(v));
+    // …and the temper of a house's master
+    if (k === 'temper' && typeof v === 'number') return esc(DICT[lang]['master.temper.' + v] ?? DICT.en['master.temper.' + v] ?? String(v));
     // …and the name sailors have for a wanted pirate
     if (k === 'byname' && typeof v === 'number') return esc(bynameOf(v));
     if (typeof v === 'number') return fmt(v);

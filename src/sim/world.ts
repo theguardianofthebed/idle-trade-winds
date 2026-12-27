@@ -4,11 +4,12 @@ import {
   FACTION, FACTIONS, FAMILY_NAMES, GIVEN_NAMES, GOOD_IDS, MARKET_PORTS, PIRATE_EPITHETS, PORT, PORTS, SHIP_ADJ, SHIP_NOUN, WATERS,
 } from './data';
 import { newDaybook } from './daybook';
+import { seatMasters } from './master';
 import { RANK_CAP, RANK_OF_KIND } from './growth';
 import { clamp, gauss, irange, pick, rand, range } from './rng';
 import type { Captain, DaySummary, GoodId, LText, PortState, Ship, ShipKind, Traits, World } from './types';
 
-export const SAVE_VERSION = 25;
+export const SAVE_VERSION = 26;
 
 export function emptyDay(day: number): DaySummary {
   return { day, trades: 0, tradeValue: 0, raids: 0, raidLoot: 0, sunk: 0, storms: 0, headlines: [], avgPrice: {}, merchantWorth: 0, pirateWorth: 0, pop: 0 };
@@ -252,6 +253,8 @@ export function createWorld(seed = 20261203): World {
       w.ships.push(makeShip(w, f.id, home));
     }
   }
+  // (every merchant house has a master from the first day: read off the seed, no die — master.ts)
+  seatMasters(w);
   return w;
 }
 

@@ -10,7 +10,7 @@ import { bars, biMeter, meter, spark } from './charts';
 import { gazetteFleetHtml } from './daybook';
 import { ICON, goodIcon, iconFor } from './icons';
 import { L, clock, dayLabel, dayOf, ent, esc, eventHtml, factionName, fmt, goodChip, t, tx } from './i18n';
-import { dangerLevel, findEvent, orderEnds, portStatusChips, rankLabel, standLevel, wantedChip } from './inspector';
+import { dangerLevel, findEvent, masterChip, orderEnds, portStatusChips, rankLabel, standLevel, wantedChip } from './inspector';
 import { feastCried } from '../sim/feast';
 import { rebuilding } from '../sim/calamity';
 import { leftOf } from '../sim/orders';
@@ -373,7 +373,7 @@ function housesTab(w: World): string {
   out += `<section class="card"><h3>${t('fac.worth')}</h3><ul class="houses">${FS.map((f) => {
     const fs = w.factions[f.id];
     const n = w.ships.filter((s) => s.alive && s.factionId === f.id).length;
-    return `<li data-sel="faction:${f.id}">${crestSvg(f.id, 34)}<div><b>${esc(factionName(f.id))}</b><small>${f.player ? [ownKicker(w, false), `${t('own.ships')} ${n}`].filter(Boolean).join(' · ') : `${t('fkind.' + f.kind)} · ${t('fac.crews')} ${n}`}</small></div>${spark(fs.worth.length > 1 ? fs.worth : [0, 0], 110, 26, f.color)}<b class="num">${fmt(fs.worth[fs.worth.length - 1] ?? fs.treasury)}</b></li>`;
+    return `<li data-sel="faction:${f.id}">${crestSvg(f.id, 34)}<div><b>${esc(factionName(f.id))}</b><small>${f.player ? [ownKicker(w, false), `${t('own.ships')} ${n}`].filter(Boolean).join(' · ') : `${t('fkind.' + f.kind)} · ${t('fac.crews')} ${n}`}</small>${masterChip(w, f.id) ? `<small class="master-line">${masterChip(w, f.id)}</small>` : ''}</div>${spark(fs.worth.length > 1 ? fs.worth : [0, 0], 110, 26, f.color)}<b class="num">${fmt(fs.worth[fs.worth.length - 1] ?? fs.treasury)}</b></li>`;
   }).join('')}</ul></section></div>`;
   return out;
 }

@@ -19,6 +19,7 @@ import { dailyIncidents, dailyPetitions } from './incidents';
 import { dailyOrders } from './orders';
 import { stepMerchant } from './merchants';
 import { dailyInfamy } from './infamy';
+import { dailyMasters } from './master';
 import { pirateDaily, stepPirate } from './pirates';
 import { driftRelations } from './relations';
 import { chance, clamp } from './rng';
@@ -129,6 +130,8 @@ function endOfDay(w: World) {
   dailySuccession(w);
   // (…and last of all a pirate who has won many raids has a price put on his head: no die at all — infamy.ts)
   dailyInfamy(w);
+  // (…and after everything a master of a house may make way, and a charter change hands: no die either — master.ts)
+  dailyMasters(w);
 
   // --- close the day's page
   const today = st.today;

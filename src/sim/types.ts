@@ -423,6 +423,8 @@ export interface Ship {
   captain: Captain;
   /** those who commanded her before, oldest first (succession.ts: written by `handOver`, read by the screen only) */
   former?: FormerCaptain[];
+  /** the house she was bought from, with the charter she sails under, and the day (master.ts: read by the screen only) */
+  boughtFrom?: { house: string; day: number };
   homePortId: string;
   alive: boolean;
   bornT: number;
@@ -633,7 +635,36 @@ export interface FactionState {
   /** ships this house may keep beyond its founding fleet (earned as it and its home harbour grow) */
   charter: number;
   log: number[];
+  /** who leads the house (master.ts — the merchant houses only; no other file of the simulation reads these five) */
+  master?: Master;
+  /** captains of the house come ashore, whom it keeps in mind for when a master is wanted (the last few) */
+  elders?: Elder[];
+  /** the masters before this one, oldest first (the last few) */
+  past?: { name: LText; from: number; to: number; drive: number }[];
+  /** charters sold to other houses, less those bought from them (absent = none either way) */
+  sold?: number;
 }
+
+/** the master of a merchant house (master.ts) */
+export interface Master {
+  name: LText;
+  /** the face: a portrait seed */
+  seed: number;
+  /** age on the day of taking the house (today's: `masterAge`) */
+  age: number;
+  /** the day the house was taken, and the day it will be handed on */
+  since: number;
+  until: number;
+  /** 0..1: how keenly this master means the house to grow (buys charters off the less keen, sells to the keener) */
+  drive: number;
+  /** the ship commanded before coming ashore, when the master is an old captain of the house */
+  ship?: LText;
+  /** how many masters the house had before this one */
+  n: number;
+}
+
+/** a captain of a house come ashore (master.ts) */
+export interface Elder { name: LText; seed: number; age: number; day: number; drive: number; ship: LText }
 
 export type WeatherKind = 'rain' | 'storm' | 'fog';
 
@@ -950,6 +981,9 @@ export interface World {
   petitions: Petition[];
   stats: Stats;
   player: Player;
+  /** the charters the houses buy off one another (master.ts): the next day one may change hands, and the house
+   *  last known as the greatest ('' = none stood above the rest). Absent until the first such day. */
+  charters?: { next: number; first?: string };
 
   /** transient */
   fx: FxEvent[];

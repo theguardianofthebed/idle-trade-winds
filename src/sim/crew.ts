@@ -6,6 +6,7 @@ import { FACTION, FACTIONS, PORT, WATERS, openPorts } from './data';
 import { OWN_OVERDRAFT, dialsOf, settleAshore } from './fleet';
 import { CHARTER_MAX } from './growth';
 import { fell, wantedOf } from './infamy';
+import { granted } from './master';
 import { seaPath } from './nav';
 import { chance, clamp, irange, range } from './rng';
 import { setPath } from './sailing';
@@ -230,10 +231,12 @@ export function dailyCrews(w: World) {
         home.prosperity = clamp(home.prosperity + 0.05, 0, 1);
         emit(w, { type: 'ev.houseWorks', tag: 'faction', weight: 2, portId: home.id, factions: [f.id], pos: PORT[home.id].dock, data: {} });
         fx(w, { kind: 'invest', pos: PORT[home.id].town, portId: home.id });
-      } else if (fs.charter < 2 && fs.treasury > 8000 * (fs.charter + 1) + 3000 && chance(w, 0.04)) {
+      } else if (granted(fs) < 2 && fs.treasury > 8000 * (Math.max(0, granted(fs)) + 1) + 3000 && chance(w, 0.04)) {
         // or on its own fleet: a rich house can buy the right to keep one or two more ships
         // (beyond that, only the growth of its home harbour earns a charter)
-        fs.treasury -= 8000 * (fs.charter + 1);
+        // (what the crown has granted is counted whoever holds the charters now: one sold to another house is not
+        //  handed out again — master.ts)
+        fs.treasury -= 8000 * (Math.max(0, granted(fs)) + 1);
         fs.charter++;
         emit(w, { type: 'ev.charter', tag: 'faction', weight: 2, portId: f.homePortId, factions: [f.id], pos: PORT[f.homePortId].dock, data: { n: f.crews + fs.charter } });
       } else if (fs.treasury > 26000) {

@@ -13,6 +13,7 @@ import { weatherAt } from '../sim/sailing';
 import { cargoUnits, netWorth } from '../sim/world';
 import { SUCCESSION, due, yearsAtHelm } from '../sim/succession';
 import { wantedOf } from '../sim/infamy';
+import { MASTER, boughtOf, drivesOf, fleetOf, masterAge, masterOf, pastMasters, temperOf, yearsKept } from '../sim/master';
 import type { ChronicleEvent, Decision, GoodId, PortOrder, PortState, Selection, Ship, Traits, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
@@ -223,7 +224,10 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   if (s.stats.worth.length > 2) status += `<h5>${t('insp.worth')}</h5><div class="spark-row">${spark(s.stats.worth, 250, 36, f.color)}<b>${fmt(netWorth(w, s))}</b></div>`;
   out += blk(t('insp.status'), status);
 
-  out += blk(t('insp.traits'), traitsHtml(s.captain.traits) + (due(w, s) ? `<p class="note">${t('insp.ashoreSoon')}</p>` : ''));
+  // (a merchantman sold with her charter to another house says whose she was: sim/master.ts)
+  const bought = s.alive && !s.own && s.kind === 'merchant' ? boughtOf(s) : undefined;
+  const boughtNote = bought ? `<p class="note bought">${t('insp.bought', { day: bought.day + 1, house: ent('faction', s.factionId), from: ent('faction', bought.house) })}</p>` : '';
+  out += blk(t('insp.traits'), traitsHtml(s.captain.traits) + (due(w, s) ? `<p class="note">${t('insp.ashoreSoon')}</p>` : '') + boughtNote);
   if (s.former?.length) out += blk(t('insp.former'), formerHtml(s), 'blk-former');
 
   // --- learned
@@ -600,12 +604,58 @@ function factionInspector(w: World, id: string, ui: FleetUi): string {
   return out;
 }
 
+const capFirst = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
+/** the few words for a master in a list: name and temper ('' for a house that has none) */
+export function masterChip(w: World, id: string): string {
+  const m = masterOf(w, id);
+  return m ? `${esc(L(m.name))} · ${t('fac.master.temper.' + temperOf(m.drive))}` : '';
+}
+
+/** who leads a house — name, face, years, temper and what it means — and the ships the house may keep (sim/master.ts) */
+export function masterHtml(w: World, id: string): string {
+  const m = masterOf(w, id);
+  if (!m) return '';
+  const f = FACTION[id];
+  const age = masterAge(w, m);
+  const years = yearsKept(w, m);
+  const temper = temperOf(m.drive);
+  // (the face is drawn as a captain's is: the brow is the master's drive)
+  const face = portraitSvg({ name: m.name, title: m.name, portraitSeed: m.seed, age, traits: { bold: m.drive, greed: 0.5, cunning: 0.5, honor: 0.5, wander: 0.5 } }, id, 'merchant', 60);
+  const whence = m.ship ? t('fac.master.captain', { helm: esc(L(m.ship)) }) : t('fac.master.clerk');
+  let out = `<div class="master"><div class="master-face">${face}</div><div class="master-id"><b>${esc(L(m.name))}</b><small>${t(years > 1 ? 'fac.master.line' : years ? 'fac.master.line.one' : 'fac.master.line.new', { age, years })}</small><small>${whence}</small><span class="flag ${['', '', 'gold'][temper]}">${capFirst(t('fac.master.temper.' + temper))}</span></div></div>`;
+  out += `<p>${t('fac.master.how.' + temper)}</p>`;
+  // (whom this master would deal with as the four stand today: the rule turns on how far apart two masters lie,
+  //  not on what each is called)
+  if (MASTER.year) {
+    const all = drivesOf(w);
+    const names = (ids: string[]) => ids.map((o) => ent('faction', o)).join(' · ');
+    const lower = all.filter((o) => o.id !== id && m.drive - o.drive >= MASTER.edge).map((o) => o.id);
+    const higher = all.filter((o) => o.id !== id && o.drive - m.drive >= MASTER.edge).map((o) => o.id);
+    if (lower.length) out += `<p class="note">${t('fac.master.buys', { houses: names(lower) })}</p>`;
+    if (higher.length) out += `<p class="note">${t('fac.master.sells', { houses: names(higher) })}</p>`;
+    if (!lower.length && !higher.length) out += `<p class="note">${t('fac.master.peers')}</p>`;
+  }
+  out += `<div class="bar-row master-fleet"><span>${t('fac.fleet')}</span><b>${t('fac.fleet.line', { n: fleetOf(w, id), crews: f.crews, charter: w.factions[id].charter })}</b></div>`;
+  // (what the master's temper cannot do just now: a house with no charter has none to sell, one with them all buys no more)
+  const held = w.factions[id].charter;
+  if (held < 1) out += `<p class="note">${t('fac.fleet.none')}</p>`;
+  else if (held >= MASTER.most) out += `<p class="note">${t('fac.fleet.full', { charter: held })}</p>`;
+  const past = pastMasters(w, id);
+  const year = MASTER.year || 96;
+  if (past.length) out += `<h5>${t('fac.past')}</h5><ul class="former">${[...past].reverse().map((p) => `<li><span><b>${esc(L(p.name))}</b> · ${t('fac.master.temper.' + temperOf(p.drive))}</span><small>${t('fac.past.row', { to: p.to + 1, years: Math.max(1, Math.floor((p.to - p.from) / year)) })}</small></li>`).join('')}</ul>`;
+  if (MASTER.year) out += `<p class="note">${t('fac.master.rule', { most: MASTER.most, years: Math.floor(MASTER.from / year) + 1 })}</p>`;
+  return out;
+}
+
 /** a house's wealth and its crews */
 function houseBlocks(w: World, id: string): string {
   const f = FACTION[id];
   const fs = w.factions[id];
   const crews = w.ships.filter((s) => s.alive && s.factionId === id);
   let out = '';
+  // (who leads the house, and the ships it may keep: sim/master.ts)
+  if (masterHtml(w, id)) out += blk(t('fac.master'), masterHtml(w, id), 'blk-master');
   out += blk(t('fac.worth'), `<div class="stats"><div class="stat"><span>${t('fac.treasury')}</span><b>${fmt(fs.treasury)}</b></div><div class="stat"><span>${t('fac.crews')}</span><b>${crews.length}</b></div></div><div class="spark-row">${spark(fs.worth, 250, 36, f.color)}</div>${fs.respawnAt.length ? `<p class="note">${t('fac.replacing', { n: fs.respawnAt.length })}</p>` : ''}`);
   out += blk(t('fac.crews'), `<ul class="here">${crews.map((s) => `<li class="k-${s.kind}">${ent('ship', s.id)}<small>${esc(L(s.captain.name))} · ${tx(s.decision?.key ?? 'goal.none', s.decision?.params ?? {})}</small></li>`).join('')}</ul>`);
   return out;

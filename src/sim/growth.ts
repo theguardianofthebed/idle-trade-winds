@@ -26,6 +26,7 @@ import { DAYS_PER_SEASON, FACTION, GOOD, GOOD_IDS, PORT, openPorts } from './dat
 import { mending, oldName, rebuilt, risen } from './calamity';
 import { CONS_BASE, PROD_BASE, RANK_CAP } from './economy';
 import { feastCried, feastDay, herald } from './feast';
+import { granted } from './master';
 
 export { RANK_CAP };
 import { chance, clamp, gauss, pick } from './rng';
@@ -150,7 +151,7 @@ function promote(w: World, port: PortState) {
   const f = def.homeFaction ? FACTION[def.homeFaction] : undefined;
   if (f && f.kind === 'merchant' && !again) {
     const fs = w.factions[f.id];
-    if (fs.charter < CHARTER_MAX) {
+    if (granted(fs) < CHARTER_MAX) {
       fs.charter++;
       emit(w, { type: 'ev.charter', tag: 'faction', weight: 2, portId: port.id, factions: [f.id], pos: def.dock, data: { n: f.crews + fs.charter } });
     }
@@ -178,7 +179,10 @@ export function demote(w: World, port: PortState, quiet = false, keep = false) {
   port.rise = 0;
   if (!quiet) emit(w, { type: 'ev.rankDown', tag: 'port', weight: 3, portId: port.id, pos: def.dock, data: { rank: port.rank } });
   const f = def.homeFaction ? FACTION[def.homeFaction] : undefined;
-  if (!keep && f && f.kind === 'merchant' && w.factions[f.id].charter > 0) w.factions[f.id].charter--;
+  // (what the rank had earned the house is taken back — of what the crown granted it, not of what it has bought
+  //  off another house: master.ts `granted`. Found in review: a house holding only bought charters lost them, went
+  //  below nothing granted, and was then paid by the crown to take a charter)
+  if (!keep && f && f.kind === 'merchant' && w.factions[f.id].charter > 0 && granted(w.factions[f.id]) > 0) w.factions[f.id].charter--;
 }
 
 /**

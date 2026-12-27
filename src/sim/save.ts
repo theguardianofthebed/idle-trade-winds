@@ -11,6 +11,7 @@ import { standingFeuds } from './relations';
 import { openShipBook } from './shipbook';
 import { SUCCESSION, ashoreAt, hadMutiny } from './succession';
 import { countAfresh } from './infamy';
+import { seatMasters } from './master';
 import type { World } from './types';
 
 export function serialize(w: World): string {
@@ -251,6 +252,13 @@ function upgradeFrom24(w: World) {
   w.version = 25;
 }
 
+/** version 25 → 26: the houses have masters, and buy charters off one another (master.ts). An old world's houses are
+ *  given masters who have kept them some years; the first charter may change hands a season from today. */
+function upgradeFrom25(w: World) {
+  seatMasters(w, true);
+  w.version = 26;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -277,6 +285,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 22) upgradeFrom22(w);
     if (w.version === 23) upgradeFrom23(w);
     if (w.version === 24) upgradeFrom24(w);
+    if (w.version === 25) upgradeFrom25(w);
     if (w.version !== SAVE_VERSION) return null;
     // (a save can be written by anybody: a journal that is not one is put right before anything reads it)
     w.player.journal = soundJournal(w.player.journal);
