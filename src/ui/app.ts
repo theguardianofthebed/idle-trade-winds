@@ -23,6 +23,7 @@ import { cardOnContinue, catchingHtml, catchingParts, newsCardHtml, seenAfter, s
 import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, helpLines, liveDecision, newFleetUi, retireAsk, type FleetUi } from './fleet';
 import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
+import { tieCtx, tieHtml, tieOf } from './ties';
 import { ICON } from './icons';
 import { L, bindWorld, clock, dayOf, ent, esc, eventHtml, factionName, fmt, getLang, ownFounded, setLang, t, tx, type Lang } from './i18n';
 import { dangerLevel, feastWhen, findEvent, inspectorHtml, portKind, portStatusChips, wantedChip } from './inspector';
@@ -1357,10 +1358,12 @@ export class App {
     this.last.feedLang = getLang();
     this.set('feedChips', this.el.feedChips, filterChips(this.feedFilter, 'feed'));
     const rows: string[] = [];
+    // (what of the sea's news concerns the player's own ships says so: ties.ts)
+    const near = tieCtx(w);
     for (let i = w.chronicle.length - 1; i >= 0 && rows.length < 36; i--) {
       const e = w.chronicle[i];
       if (!passes(e, this.feedFilter)) continue;
-      const row = headlineRow(e, dayOf(e.t) !== dayOf(w.t));
+      const row = headlineRow(e, dayOf(e.t) !== dayOf(w.t), tieOf(w, e, near));
       const cls = (e.id > prevMax ? ' fresh' : '') + (e.factions?.includes(OWN_FACTION) ? ' mine' : '');
       rows.push(cls ? row.replace('class="log-row', 'class="log-row' + cls) : row);
     }
@@ -1409,7 +1412,7 @@ export class App {
       return;
     }
     this.bannerEv = next;
-    this.el.banner.innerHTML = `<button class="banner-card tag-${next.tag}" data-act="banner"><span class="b-ico">${ICON[next.tag === 'piracy' ? 'skull' : next.tag === 'weather' ? 'storm' : next.tag === 'faction' ? 'faction' : 'spark']}</span><span class="b-txt">${eventHtml(next).replace(/<a /g, '<span ').replace(/<\/a>/g, '</span>').replace(/data-sel="[^"]*"/g, '')}</span></button>`;
+    this.el.banner.innerHTML = `<button class="banner-card tag-${next.tag}" data-act="banner"><span class="b-ico">${ICON[next.tag === 'piracy' ? 'skull' : next.tag === 'weather' ? 'storm' : next.tag === 'faction' ? 'faction' : 'spark']}</span><span class="b-txt">${eventHtml(next).replace(/<a /g, '<span ').replace(/<\/a>/g, '</span>').replace(/data-sel="[^"]*"/g, '')}${tieHtml(tieOf(this.w, next))}</span></button>`;
     this.placeBanner();
     this.el.banner.classList.remove('open');
     void this.el.banner.offsetWidth;

@@ -1,6 +1,6 @@
 // The Almanac: the whole Reach at a glance — trade, crews, waters, houses,
 // harbours and the full chronicle.
-import { FACTION, FACTIONS, GOOD, GOODS, ISLANDS, PORT, PORTS, WATERS, WORLD_BOUNDS, openPorts, waterAt } from '../sim/data';
+import { FACTION, FACTIONS, GOOD, GOODS, ISLANDS, PORT, PORTS, WATERS, WORLD_BOUNDS, openPorts, waterAt, OWN_FACTION } from '../sim/data';
 import { portNeeds } from '../sim/economy';
 import { portPath } from '../sim/nav';
 import { allied, feuding } from '../sim/relations';
@@ -18,6 +18,7 @@ import { leftOf } from '../sim/orders';
 import { liveDecision, shownFactions } from './fleet';
 import { ownKicker } from './flag';
 import { crestSvg } from './portrait';
+import { tieCtx, tieHtml, tieOf, tiesOf, type Tie } from './ties';
 
 export type AlmTab = 'glance' | 'trade' | 'crews' | 'waters' | 'houses' | 'ports' | 'chronicle';
 export const ALM_TABS: AlmTab[] = ['glance', 'trade', 'crews', 'waters', 'houses', 'ports', 'chronicle'];
@@ -112,8 +113,8 @@ function tile(label: string, a: number, b: number, c: number, tone = ''): string
   return `<div class="tile ${tone}"><span class="tile-l">${label}</span><b>${fmt(a)}</b><small>${t('alm.yesterday')} ${fmt(b)} · ${t('alm.week')} ${fmt(c)}</small></div>`;
 }
 
-export function headlineRow(e: ChronicleEvent, withDay = true): string {
-  return `<li class="log-row w${e.weight}" data-ev="${e.id}"><span class="log-ico tag-${e.tag}">${iconFor(e.type, e.tag)}</span>${withDay ? `<span class="log-day">${dayLabel(e.t)}</span>` : `<span class="log-day">${clock(e.t)}</span>`}<span class="log-txt">${eventHtml(e)}</span></li>`;
+export function headlineRow(e: ChronicleEvent, withDay = true, tie: Tie | null = null): string {
+  return `<li class="log-row w${e.weight}${tie ? ' near' : ''}" data-ev="${e.id}"><span class="log-ico tag-${e.tag}">${iconFor(e.type, e.tag)}</span>${withDay ? `<span class="log-day">${dayLabel(e.t)}</span>` : `<span class="log-day">${clock(e.t)}</span>`}<span class="log-txt">${eventHtml(e)}${tieHtml(tie)}</span></li>`;
 }
 
 export function superlatives(w: World): string {
@@ -241,10 +242,11 @@ function glanceTab(w: World, sel: { kind: string; id: string } | null): string {
   </div>`;
   out += superlatives(w);
   const heads: ChronicleEvent[] = [];
+  const near = tieCtx(w);
   for (let i = w.chronicle.length - 1; i >= 0 && heads.length < 12; i--) if (w.chronicle[i].weight >= 2 && w.chronicle[i].type !== 'ev.petition') heads.push(w.chronicle[i]);
   out += `<div class="glance-grid">
     <section class="card"><h3>${t('alm.map')}</h3><div class="chart-wrap">${chartSvg(w, sel)}</div><p class="hint">${t('alm.map.hint')}</p></section>
-    <div class="glance-side">${seaBrief(w)}<section class="card"><h3>${t('alm.headlines')}</h3>${heads.length ? `<ul class="log big">${heads.map((e) => headlineRow(e)).join('')}</ul>` : `<p class="muted">${t('ui.noEvents')}</p>`}</section></div>
+    <div class="glance-side">${seaBrief(w)}<section class="card"><h3>${t('alm.headlines')}</h3>${heads.length ? `<ul class="log big">${heads.map((e) => headlineRow(e, true, tieOf(w, e, near))).join('')}</ul>` : `<p class="muted">${t('ui.noEvents')}</p>`}</section></div>
   </div>
   <p class="totals">${t('alm.totals', { trades: fmt(w.stats.totals.trades), raids: fmt(w.stats.totals.raids), sunk: fmt(w.stats.totals.sunk), captures: fmt(w.stats.totals.captures) })}</p>`;
   return out;
@@ -417,6 +419,7 @@ function daySummaryLine(d: DaySummary | undefined): string {
 
 function chronicleTab(w: World, f: ChronFilter): string {
   let out = filterChips(f, 'alm');
+  const near = tieCtx(w);
   const byDay = new Map<number, ChronicleEvent[]>();
   let n = 0;
   for (let i = w.chronicle.length - 1; i >= 0 && n < 260; i--) {
@@ -432,7 +435,7 @@ function chronicleTab(w: World, f: ChronFilter): string {
   out += `<div class="timeline">`;
   for (const [d, evs] of byDay) {
     const sum = d === today ? w.stats.today : w.stats.days.find((x) => x.day === d);
-    out += `<section class="tl-day"><header><h3>${t('ui.day', { n: d + 1 })}</h3><small>${t('season.' + (Math.floor(d / 24) % 4))}${d === today ? ' · ' + t('alm.today') : ''}</small><p>${daySummaryLine(sum)}</p></header><ul class="log big">${evs.map((e) => headlineRow(e, false)).join('')}</ul></section>`;
+    out += `<section class="tl-day"><header><h3>${t('ui.day', { n: d + 1 })}</h3><small>${t('season.' + (Math.floor(d / 24) % 4))}${d === today ? ' · ' + t('alm.today') : ''}</small><p>${daySummaryLine(sum)}</p></header><ul class="log big">${evs.map((e) => headlineRow(e, false, tieOf(w, e, near))).join('')}</ul></section>`;
   }
   return out + `</div>`;
 }
@@ -453,10 +456,15 @@ export function almanacHtml(w: World, tab: AlmTab, sel: { kind: string; id: stri
 export function gazetteHtml(w: World): string {
   const d = w.stats.days[w.stats.days.length - 1];
   if (!d) return '';
-  const heads = d.headlines.map((id) => findEvent(w, id)).filter((e): e is ChronicleEvent => !!e && e.type !== 'ev.petition').sort((a, b) => b.weight - a.weight).slice(0, 4);
+  // (of two headlines of the same weight the one that concerns the player's own ships comes first, and says why: ties.ts)
+  const all = d.headlines.map((id) => findEvent(w, id)).filter((e): e is ChronicleEvent => !!e && e.type !== 'ev.petition');
+  const ties = tiesOf(w, all);
+  // (the player's own news before either: a voyage's loss fell off the four lines for a festival at home — found in review)
+  const mine = (e: ChronicleEvent) => (e.factions?.includes(OWN_FACTION) ? 2 : ties[e.id] ? 1 : 0);
+  const heads = all.sort((a, b) => b.weight - a.weight || mine(b) - mine(a)).slice(0, 4);
   return `<header><span class="gz-ico">${ICON.book}</span><div><h3>${t('gazette.title')}</h3><small>${t('gazette.sub', { n: d.day + 1 })}</small></div><button class="x" data-act="gazette-close" title="${t('ui.close')}">${ICON.close}</button></header>
   ${gazetteFleetHtml(w)}<p class="gz-line">${daySummaryLine(d) || t('alm.quietDay')}</p>
-  ${heads.length ? `<ul class="log">${heads.map((e) => headlineRow(e, false)).join('')}</ul>` : `<p class="muted">${t('alm.quietDay')}</p>`}
+  ${heads.length ? `<ul class="log">${heads.map((e) => headlineRow(e, false, ties[e.id])).join('')}</ul>` : `<p class="muted">${t('alm.quietDay')}</p>`}
   <div class="gz-foot"><button class="link" data-act="almanac">${t('gazette.open')} →</button><button class="link quiet" data-act="gazette-off">${t('gazette.off')}</button></div>`;
 }
 

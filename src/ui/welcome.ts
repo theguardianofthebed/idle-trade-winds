@@ -16,9 +16,10 @@ import { lastDays, type DaybookSpan } from '../sim/daybook';
 import { OWN_MAX, ownShips, purse } from '../sim/fleet';
 import type { ChronicleEvent, World } from '../sim/types';
 import { ICON } from './icons';
-import { BOOK_WEEK, awayEvents, awayNextHtml, foldedHtml, markNow, nextHullHtml, tallyBody, type AwayMark } from './daybook';
+import { BOOK_WEEK, awayEvents, awayNextHtml, foldedHtml, markNow, nearRows, nearSea, nextHullHtml, tallyBody, type AwayMark } from './daybook';
 import { shipLine } from './fleet';
 import { dayLabel, ent, esc, eventHtml, fmt, t } from './i18n';
+import type { Tie } from './ties';
 import { NEWS, NEWS_IN_MENU, NEWS_LATEST, NEWS_ON_CARD, cardNewsHtml, newsJumpHtml, newsListHtml, unseenNews, type NewsItem } from './news';
 
 /** how things stood when the world was taken up again: written on the card once, whatever the sea does afterwards */
@@ -29,8 +30,14 @@ export interface Stood {
   span: DaybookSpan | null;
   /** what was of note in those days */
   evs: ChronicleEvent[];
+  /** what happened on the sea in those days that concerns the player's own ships, and how (ties.ts) */
+  sea?: ChronicleEvent[];
+  ties?: Record<number, Tie>;
 }
-export const standNow = (w: World): Stood => ({ day: Math.floor(w.t / 24) + 1, span: lastDays(w, BOOK_WEEK), evs: awayEvents(w, w.t - BOOK_WEEK * 24) });
+export function standNow(w: World): Stood {
+  const near = nearSea(w, w.t - BOOK_WEEK * 24);
+  return { day: Math.floor(w.t / 24) + 1, span: lastDays(w, BOOK_WEEK), evs: awayEvents(w, w.t - BOOK_WEEK * 24), sea: near.evs, ties: near.ties };
+}
 
 export interface WelcomeOpts {
   /** real time since this world was last saved, in milliseconds (null: not known) */
@@ -186,6 +193,8 @@ export function welcomeHtml(w: World, o: WelcomeOpts = {}): string {
       out += `<h4 class="bk-h">${t('back.events')}</h4><ul class="log">${open.map(row).join('')}</ul>`;
       if (rest.length) out += `<details class="wb-more"><summary>${esc(t('back.events.more', { n: rest.length }))}</summary><ul class="log">${rest.map(row).join('')}</ul></details>`;
     }
+    // (the card tells nothing else of the sea: only what of those days is near the player's own ships, with the reason)
+    if (stood.sea?.length) out += `<h4 class="bk-h">${t('back.sea')}</h4><ul class="log">${nearRows(stood.sea, stood.ties ?? {})}</ul>`;
   }
   out += cardNewsHtml(o.news ?? [], o.moreNews ?? 0);
   out += `<div class="gz-foot">${fleet ? `<button class="link" data-act="away-fleet">${t('away.open')} →</button>` : '<span></span>'}<button class="link quiet" data-act="away-off">${t('away.off')}</button></div>`;

@@ -973,6 +973,12 @@ b.rel1, b.rel2 { color: var(--good); }
 .ent.mine { --ent: var(--mine-hi); }
 .fleet-list .k-mine { border-color: var(--mine); }
 .fleet-list .alert { border-color: var(--amber); }
+/* news of the sea that is close to the player's own ships: a few words after the sentence say how (ties.ts) */
+.tie-near { display: block; margin-top: 2px; color: var(--mine-hi); font-size: 11px; font-weight: 500; letter-spacing: 0.01em; }
+.tie-near::before { content: '◆ '; font-size: 8px; vertical-align: 1px; color: var(--mine); }
+.log-row.near:not(.w3):not(.mine) { border-left-color: rgba(190, 150, 255, 0.55); }
+.banner-card .tie-near { display: inline; margin: 0 0 0 8px; font-size: 12px; white-space: nowrap; }
+.aw-ships li small.aw-route { flex: 1 0 100%; max-width: 100%; min-width: 0; text-align: left; white-space: normal; color: #93a3b5; font-size: 11px; }
 .log-row.mine { border-left-color: var(--mine); background: linear-gradient(90deg, rgba(190, 150, 255, 0.1), transparent 70%); }
 .pickbar { position: absolute; top: 132px; left: 50%; transform: translate(-50%, -10px); opacity: 0; pointer-events: none !important; transition: opacity 0.3s, transform 0.3s var(--ease); z-index: 5; }
 .pickbar.open { opacity: 1; transform: translate(-50%, 0); pointer-events: auto !important; }

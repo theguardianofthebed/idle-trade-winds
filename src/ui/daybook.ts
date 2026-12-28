@@ -11,6 +11,7 @@ import { ICON } from './icons';
 import { dayLabel, ent, esc, eventHtml, fmt, portName, t } from './i18n';
 import { cardNewsHtml, newsJumpHtml, type NewsItem } from './news';
 import { NEXT, nextUpHtml } from './nextup';
+import { tieHtml, tiesOf, type Tie } from './ties';
 
 /** how many days the fleet's panel looks back over */
 export const BOOK_WEEK = 7;
@@ -45,6 +46,11 @@ export interface AwayMark {
    *  written (null: none that can be told) — a card written again later must not look for it in logbooks that have
    *  since let those days go */
   best?: BestVoyage | null;
+  /** on the later of a card's two marks: which of the sea's events of the days between them concern the player's
+   *  ships, and how (ties.ts) — as it was when the card was first written, for the same reason */
+  ties?: Record<number, Tie>;
+  /** on the later of a card's two marks: the run each ship mostly sailed on those days (null: none to speak of) */
+  routes?: Record<string, MainRoute | null>;
 }
 export function markNow(w: World): AwayMark {
   const byShip: Record<string, ShipTally> = {};
@@ -86,6 +92,40 @@ export function bestVoyage(w: World, fromDay: number, toDay: number, gone = fals
   }
   return best;
 }
+/** the two harbours a ship mostly sailed between, and how many of its voyages that was */
+export interface MainRoute { a: string; b: string; n: number; of: number }
+/** when a run counts as the one a ship "mostly" sailed: at least this many voyages in all, and MORE than this share of
+ *  them on it (exactly half is not "mostly": two of four against two of four was told of whichever came first by name —
+ *  found in review) */
+export const ROUTE = { voyages: 3, share: 0.5 };
+/**
+ * The run a ship mostly sailed between two hours — the same two harbours, either way — or null when there is none to
+ * speak of, or when it cannot be told truly (a logbook that has already let go of voyages of those days). From the
+ * ship's logbook, which only the telling reads.
+ */
+export function mainRoute(w: World, shipId: string, sinceT: number, untilT: number): MainRoute | null {
+  const s = ownShips(w).find((x) => x.id === shipId);
+  if (!s) return null;
+  const log = logbookOf(s);
+  if (log.length >= LOGBOOK.kept && log[log.length - 1].t > sinceT) return null;
+  const runs = new Map<string, number>();
+  let of = 0;
+  // (by the hour, as the ship's count of voyages on the same line is: the two must speak of the same voyages)
+  for (const v of log) {
+    if (v.t <= sinceT || v.t > untilT) continue;
+    of++;
+    const key = v.from < v.to ? `${v.from}|${v.to}` : `${v.to}|${v.from}`;
+    runs.set(key, (runs.get(key) ?? 0) + 1);
+  }
+  if (of < ROUTE.voyages) return null;
+  let top = '';
+  let n = 0;
+  for (const [key, k] of runs) if (k > n) { top = key; n = k; }
+  if (n <= of * ROUTE.share) return null;
+  const [a, b] = top.split('|');
+  return { a, b, n, of };
+}
+
 const bestLine = (b: BestVoyage | null) => (b ? t('book.best', { ship: '§', from: esc(portName(b.from)), to: esc(portName(b.to)), gold: gold(b.profit) }).replace('§', ent('ship', b.ship)) : '');
 
 /** the voyages of a count, in a line */
@@ -207,8 +247,8 @@ export function awayEventsFolded(w: World, sinceT: number, untilT: number): { op
 
 /** does a press on this event lead anywhere? (a lean year is of the whole sea: there is no place to show — app.ts, focusEvent) */
 export const leadsSomewhere = (e: ChronicleEvent) => !!(e.pos || e.portId || e.waterId || e.ships?.length || e.factions?.length);
-const evRow = (e: ChronicleEvent) => `<li class="log-row w${e.weight}${leadsSomewhere(e) ? `" data-ev="${e.id}` : ' still'}"><span class="log-day">${dayLabel(e.t)}</span><span class="log-txt">${eventHtml(e)}</span></li>`;
-const moreRows = (rest: ChronicleEvent[]) => (rest.length ? `<details class="wb-more"><summary>${esc(t('back.events.more', { n: rest.length }))}</summary><ul class="log">${rest.map(evRow).join('')}</ul></details>` : '');
+const evRow = (e: ChronicleEvent, tie?: Tie | null) => `<li class="log-row w${e.weight}${tie ? ' near' : ''}${leadsSomewhere(e) ? `" data-ev="${e.id}` : ' still'}"><span class="log-day">${dayLabel(e.t)}</span><span class="log-txt">${eventHtml(e)}${tieHtml(tie)}</span></li>`;
+const moreRows = (rest: ChronicleEvent[]) => (rest.length ? `<details class="wb-more"><summary>${esc(t('back.events.more', { n: rest.length }))}</summary><ul class="log">${rest.map((e) => evRow(e)).join('')}</ul></details>` : '');
 
 /**
  * Ship by ship: what each of the player's ships did between two marks — its voyages and what they made, and what
@@ -225,6 +265,8 @@ export function awayShipsHtml(w: World, mark: AwayMark, back: AwayMark): string 
   const all = tallyBetween(mark.tally, back.tally);
   let voyagesLeft = all.voyages;
   let profitLeft = all.profit;
+  // (where each ship mostly sailed: found once, when the card is first written — the logbooks move on)
+  const routes = (back.routes ??= Object.fromEntries(now.map((id) => [id, mainRoute(w, id, mark.t, back.t)])));
   const week = (n: number, profit: number) => t((profit < 0 ? 'sb.row.week.loss' : 'sb.row.week') + (n === 1 ? '.one' : ''), { n, gold: gold(Math.abs(profit)) });
   for (const id of now) {
     const before = mark.byShip[id];
@@ -238,7 +280,9 @@ export function awayShipsHtml(w: World, mark: AwayMark, back: AwayMark): string 
     if (tl.storms > 0) befell.push(t('book.storms', { n: tl.storms }));
     if (tl.crew > 0) befell.push(t('book.crew', { n: tl.crew }));
     if (tl.spared > 0) befell.push(t('book.spared', { n: tl.spared }));
-    rows.push(`<li class="k-merchant${tl.profit < -0.5 ? ' drain' : ''}">${ent('ship', id)}<small>${voyages}</small>${befell.length ? `<small class="aw-befell">${befell.join(' · ')}</small>` : ''}</li>`);
+    const run = routes[id];
+    const route = run ? `<small class="aw-route">${esc(t('away.ship.route', { a: portName(run.a), b: portName(run.b) }))}</small>` : '';
+    rows.push(`<li class="k-merchant${tl.profit < -0.5 ? ' drain' : ''}">${ent('ship', id)}<small>${voyages}</small>${route}${befell.length ? `<small class="aw-befell">${befell.join(' · ')}</small>` : ''}</li>`);
   }
   for (const id of gone) {
     // (paid off by the player's own hand, or lost: the graveyard knows which)
@@ -268,26 +312,47 @@ const storyKind = (type: string) => (type.startsWith('ev.sunk.') ? 'ev.sunk' : t
 /** how many the card tells outright, how many more it keeps folded, and how many of one kind among each */
 export const SEA_TOLD = { open: 3, more: 5 };
 
-/**
- * The sea's story between two hours, for one who was away: `open` to be told outright, `rest` to open at a press.
- * Nothing of the player's own ships (those are told above), no petitions. No two of the same kind are told outright
- * (five mutinies are not the story of a fortnight), and at most two of a kind in all. Each list in the order things
- * happened. Reads the chronicle and nothing else.
- */
-export function seaEvents(w: World, sinceT: number, untilT = Infinity): { open: ChronicleEvent[]; rest: ChronicleEvent[] } {
-  // (the end of a hunt is told once: the capture, sinking, mutiny or breaking-up it ended in is the same news)
+/** what of the chronicle between two hours belongs to the sea's story at all: nothing of the player's own ships
+ *  (those are told above), no petitions, and the end of a hunt only once (the capture, sinking, mutiny or breaking-up
+ *  it ended in is the same news) */
+export function seaStory(w: World, sinceT: number, untilT = Infinity): ChronicleEvent[] {
   const ended = new Set(w.chronicle.filter((e) => e.type === 'ev.wantedEnd' && e.ships?.length).map((e) => `${e.t}|${e.ships![0]}`));
   const again = (e: ChronicleEvent) => /^ev\.(captured|sunk\.|mutiny|disband)/.test(e.type) && !!e.ships?.some((id) => ended.has(`${e.t}|${id}`));
-  const ranked = w.chronicle
-    .filter((e) => e.t > sinceT && e.t <= untilT && SEA_STORY[storyKind(e.type)] != null && !e.factions?.includes(OWN_FACTION) && !again(e))
-    .sort((a, b) => SEA_STORY[storyKind(b.type)] - SEA_STORY[storyKind(a.type)] || b.weight - a.weight || b.t - a.t);
+  return w.chronicle.filter((e) => e.t > sinceT && e.t <= untilT && SEA_STORY[storyKind(e.type)] != null && !e.factions?.includes(OWN_FACTION) && !again(e));
+}
+/**
+ * How much nearer the top a thing stands for being close to the player's ships (`lift`, on the scale of SEA_STORY),
+ * and how much of a story it must be to count as theirs to know at all (`floor` — the fate of a pirate that set upon
+ * them always does). A lift and not the first place: a festival in a ship's home port is told before a house's new
+ * master somewhere else, but not before a great fire — and new works on a quay stay small news wherever they are
+ * built (with five home ports, some sponsored harbours and a flag, half the harbours of the sea are "near").
+ */
+export const NEAR = { lift: 3, floor: 4 };
+const isNear = (e: ChronicleEvent, ties: Record<number, Tie>) => !!ties[e.id] && (ties[e.id].kind === 'raider' || SEA_STORY[storyKind(e.type)] >= NEAR.floor);
+const storyRank = (e: ChronicleEvent, ties: Record<number, Tie>) => SEA_STORY[storyKind(e.type)] + (isNear(e, ties) ? NEAR.lift : 0);
+const storyOrder = (ties: Record<number, Tie>) => (a: ChronicleEvent, b: ChronicleEvent) => storyRank(b, ties) - storyRank(a, ties) || b.weight - a.weight || b.t - a.t;
+
+/**
+ * The sea's story between two hours, for one who was away: `open` to be told outright, `rest` to open at a press.
+ * What concerns the player's own ships (`ties` — ties.ts) stands nearer the top (NEAR). No two of the same kind are
+ * told outright (five mutinies are not the story of a fortnight), and at most two of a kind in all.
+ * Each list in the order things happened. Reads the chronicle and nothing else.
+ */
+export function seaEvents(w: World, sinceT: number, untilT = Infinity, ties: Record<number, Tie> = {}): { open: ChronicleEvent[]; rest: ChronicleEvent[] } {
+  const ranked = seaStory(w, sinceT, untilT).sort(storyOrder(ties));
   const open: ChronicleEvent[] = [];
   const rest: ChronicleEvent[] = [];
   const had: Record<string, number> = {};
+  // One place among those told outright is kept for the sea's own greatest story, if there is one: with five home
+  // ports and a flag, twenty days always hold three things that are "near" — and a lean year fell off the card
+  // altogether (found in review). What is near obeys the limit of a kind like everything else.
+  const far = ranked.some((e) => !isNear(e, ties));
+  let nearOpen = 0;
   for (const e of ranked) {
     const k = storyKind(e.type);
     const n = had[k] ?? 0;
-    if (n === 0 && open.length < SEA_TOLD.open) open.push(e);
+    const near = isNear(e, ties);
+    if (n === 0 && open.length < SEA_TOLD.open && !(near && far && nearOpen >= SEA_TOLD.open - 1)) { open.push(e); if (near) nearOpen++; }
     else if (n < 2 && rest.length < SEA_TOLD.more) rest.push(e);
     else continue;
     had[k] = n + 1;
@@ -295,6 +360,24 @@ export function seaEvents(w: World, sinceT: number, untilT = Infinity): { open: 
   const byTime = (a: ChronicleEvent, b: ChronicleEvent) => a.t - b.t;
   return { open: open.sort(byTime), rest: rest.sort(byTime) };
 }
+
+/** how many of the sea's events that concern the player's ships the card of a stored world tells of */
+export const NEAR_TOLD = 3;
+/**
+ * Of the sea's story between two hours only what concerns the player's own ships, with the reason for each: the
+ * weightiest few, in the order they happened. (For the card that meets a player taking up a stored world: it tells
+ * nothing else of the sea, but a fire in a ship's home port four days ago is theirs to know.)
+ */
+export function nearSea(w: World, sinceT: number, untilT = Infinity, limit = NEAR_TOLD): { evs: ChronicleEvent[]; ties: Record<number, Tie> } {
+  const all = seaStory(w, sinceT, untilT);
+  const found = tiesOf(w, all);
+  const evs = all.filter((e) => isNear(e, found)).sort(storyOrder(found)).slice(0, limit).sort((a, b) => a.t - b.t);
+  const ties: Record<number, Tie> = {};
+  for (const e of evs) ties[e.id] = found[e.id];
+  return { evs, ties };
+}
+/** those events as rows, each with its reason */
+export const nearRows = (evs: ChronicleEvent[], ties: Record<number, Tie>) => evs.map((e) => evRow(e, ties[e.id])).join('');
 
 /** the sea's count between two marks, in a line ('' if the marks hold none, or nothing was counted) */
 export function seaCountLine(mark: AwayMark, back: AwayMark): string {
@@ -311,17 +394,24 @@ export function seaCountLine(mark: AwayMark, back: AwayMark): string {
 /**
  * "Meanwhile on the sea": the sea's count and its story between two marks ('' if there is nothing of either). After a
  * long absence (AWAY_LONG.days) the weightiest are told outright; after a short one the card keeps to the count and
- * folds all of them away — a card for two days must not be as long as one for twenty.
+ * folds them away — a card for two days must not be as long as one for twenty — but for what concerns the player's
+ * own ships, which is told outright after any absence. What is close to them is found once, when the card is first
+ * written, and kept on the later mark (`back.ties`): the ships and their harbours move on.
  */
 export function awaySeaHtml(w: World, mark: AwayMark, back: AwayMark): string {
+  const ties = (back.ties ??= tiesOf(w, seaStory(w, mark.t, back.t)));
   const count = seaCountLine(mark, back);
-  const { open, rest } = seaEvents(w, mark.t, back.t);
+  const { open, rest } = seaEvents(w, mark.t, back.t, ties);
   if (!count && !open.length) return '';
   let out = `<h4 class="bk-h">${t('away.sea')}</h4>${count}`;
   if (!open.length) return out;
-  if (Math.floor(back.t / 24) - Math.floor(mark.t / 24) >= AWAY_LONG.days) return out + `<ul class="log">${open.map(evRow).join('')}</ul>${moreRows(rest)}`;
-  const all = [...open, ...rest].sort((a, b) => a.t - b.t);
-  return out + `<details class="wb-more"><summary>${esc(t('away.sea.fold', { n: all.length }))}</summary><ul class="log">${all.map(evRow).join('')}</ul></details>`;
+  const row = (e: ChronicleEvent) => evRow(e, ties[e.id]);
+  const fold = (evs: ChronicleEvent[], key: string) => (evs.length ? `<details class="wb-more"><summary>${esc(t(key, { n: evs.length }))}</summary><ul class="log">${evs.map(row).join('')}</ul></details>` : '');
+  if (Math.floor(back.t / 24) - Math.floor(mark.t / 24) >= AWAY_LONG.days) return out + `<ul class="log">${open.map(row).join('')}</ul>${fold(rest, 'back.events.more')}`;
+  // (of those `open` holds — no more than a few — what is near the ships; everything else, nearer or not, at a press)
+  const near = open.filter((e) => isNear(e, ties));
+  if (near.length) out += `<ul class="log">${near.map(row).join('')}</ul>`;
+  return out + fold([...open.filter((e) => !isNear(e, ties)), ...rest].sort((a, b) => a.t - b.t), near.length ? 'away.sea.fold.more' : 'away.sea.fold');
 }
 
 /**
@@ -393,7 +483,7 @@ export function awayHtml(w: World, mark: AwayMark, back: AwayMark = markNow(w), 
   // (new sections stand below "worth a look now", and what is long is folded: the card must not grow past the window)
   out += awayShipsHtml(w, mark, back);
   const evs = awayEventsFolded(w, mark.t, back.t);
-  if (evs.open.length) out += `<h4 class="bk-h">${t('away.events')}</h4><ul class="log">${evs.open.map(evRow).join('')}</ul>${moreRows(evs.rest)}`;
+  if (evs.open.length) out += `<h4 class="bk-h">${t('away.events')}</h4><ul class="log">${evs.open.map((e) => evRow(e)).join('')}</ul>${moreRows(evs.rest)}`;
   out += awaySeaHtml(w, mark, back);
   if (news) out += cardNewsHtml(news.items, news.more);
   out += `<div class="gz-foot"><button class="link" data-act="away-fleet">${t('away.open')} →</button><button class="link quiet" data-act="away-off">${t('away.off')}</button></div>`;

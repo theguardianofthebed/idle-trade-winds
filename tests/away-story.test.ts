@@ -395,7 +395,8 @@ describe('while you were away: found in review', () => {
     const other = w.ships.find((x) => x.kind === 'merchant' && !x.own)!;
     const from = markNow(w);
     w.t += 2;
-    const fest = emit(w, { type: 'ev.festival', tag: 'port' as ChronicleEvent['tag'], weight: 2, portId: 'auremar', factions: [other.factionId], data: {} });
+    // (in a harbour that is no ship's home: what is close to the ships is told outright after any absence — tests/ties.test.ts)
+    const fest = emit(w, { type: 'ev.festival', tag: 'port' as ChronicleEvent['tag'], weight: 2, portId: 'saffron', factions: [other.factionId], data: {} });
     const lean = emit(w, { type: 'ev.leanEnd', tag: 'weather', weight: 2, data: { good: 'grain' } });
     say(w, 'en');
     const short = markNow(w);

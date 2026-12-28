@@ -141,7 +141,8 @@ describe('welcome back', () => {
       const evs = awayEvents(w, w.t - BOOK_WEEK * 24);
       expect(evs.length).toBeGreaterThan(0);
       for (const e of evs) { expect(e.t).toBeGreaterThan(w.t - BOOK_WEEK * 24); expect(html).toContain(`data-ev="${e.id}"`); }
-      expect(html.split('data-ev="').length - 1).toBe(evs.length);
+      // (and below them, what happened on the sea in those days that is close to the ships: tests/ties.test.ts)
+      expect(html.split('data-ev="').length - 1).toBe(evs.length + (standNow(w).sea?.length ?? 0));
       expect(text).toContain(dict['back.events']);
     }
   }, 30000);
