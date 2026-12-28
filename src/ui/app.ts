@@ -13,7 +13,7 @@ import { tradeOutlook } from '../sim/merchants';
 import { FLAG, canFound, canJoin, flagHouse, hasFlag } from '../sim/flag';
 import { patronStep } from '../sim/patron';
 import { feastIn } from '../sim/feast';
-import { rebuilding } from '../sim/calamity';
+import { stillBuilding } from '../sim/calamity';
 import { orderAt } from '../sim/orders';
 import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { foundingOpen } from './flag';
@@ -340,6 +340,9 @@ export class App {
     };
     this.last = {};
     this.lastFeedId = -1;
+    // the ✕ of the side panel floats over its text: once the panel is scrolled the words run under it, so it stands
+    // back (styles.css: .insp.scrolled) until the pointer or the keyboard comes to it
+    this.el.inspBody.addEventListener('scroll', () => this.el.insp.classList.toggle('scrolled', this.el.inspBody.scrollTop > 12), { passive: true });
     // how tall the stack of petitions stands just now: the ledger and the cards above it end where it begins, and a
     // notice said beside an open panel is lifted over it (styles.css: --pet-h)
     this.petSize?.disconnect();
@@ -838,6 +841,7 @@ export class App {
   private setFilter(f: ChronFilter, v: string) {
     if (v === 'all') f.tags.clear();
     else if (v === 'notable') f.notable = !f.notable;
+    else if (v === 'grand') f.grand = !f.grand;
     else if (f.tags.has(v)) f.tags.delete(v);
     else f.tags.add(v);
     if (f === this.feedFilter) { this.lastFeedId = -1; this.renderFeed(); }
@@ -1507,7 +1511,7 @@ export class App {
       const order = orderAt(w, p.id);
       if (inc.some((i) => i.kind === 'unrest')) out[p.id] = { text: t('port.status.unrest'), tone: 'bad' };
       // (a town lately burnt: the first weeks, while it is the talk of the sea — calamity.ts)
-      else if (rebuilding(w, st)) out[p.id] = { text: t('port.status.fire'), tone: 'bad' };
+      else if (stillBuilding(w, st)) out[p.id] = { text: t('port.status.fire'), tone: 'bad' };
       else if (order && order.why !== 'feast') out[p.id] = { text: t('port.status.order', { good: L(GOOD[order.good].name) }), tone: 'info' };
       else if (short) out[p.id] = { text: t('port.status.shortage', { good: L(GOOD[short.good!].name) }), tone: 'bad' };
       // (the order for a feast's table comes of no shortage: a town short of something says that first)

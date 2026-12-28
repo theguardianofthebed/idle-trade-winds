@@ -220,6 +220,32 @@ const afloatOf = (w: World, houseId: string) => w.ships.filter((s) => s.alive &&
 /** the drives of the masters, keenest first (ties: the order of the houses) */
 export const drivesOf = (w: World) => LED.filter((f) => w.factions[f.id]?.master).map((f) => ({ id: f.id, drive: w.factions[f.id].master!.drive })).sort((a, b) => b.drive - a.drive);
 
+/** what a charter would cost this house today: dearer for each it already holds */
+export const charterPrice = (w: World, houseId: string) => MASTER.price + MASTER.dearer * (w.factions[houseId]?.charter ?? 0);
+
+/**
+ * Whom this house's master could deal with as the four stand today, by `charterDay`'s own conditions (the screen
+ * asks: it used to go by the tempers alone, and four windows spoke of sales none of which could be made).
+ * `milder` · `keener`: the houses whose masters lie `edge` or more below · above this one. `from`: those of the
+ * milder that hold a charter to sell. `to`: those of the keener that may still buy. Reads only.
+ */
+export function dealsOf(w: World, houseId: string) {
+  const all = drivesOf(w);
+  const me = all.find((o) => o.id === houseId);
+  const fs = w.factions[houseId];
+  const price = charterPrice(w, houseId);
+  const milder = me ? all.filter((o) => o.id !== houseId && me.drive - o.drive >= MASTER.edge).map((o) => o.id) : [];
+  const keener = me ? all.filter((o) => o.id !== houseId && o.drive - me.drive >= MASTER.edge).map((o) => o.id) : [];
+  return {
+    milder, keener, price,
+    from: milder.filter((o) => w.factions[o].charter >= 1),
+    to: keener.filter((o) => w.factions[o].charter < MASTER.most),
+    full: fs.charter >= MASTER.most,
+    bare: fs.charter < 1,
+    poor: fs.treasury < price + MASTER.keep,
+  };
+}
+
 /** the house that may keep more ships than any other, if there is one */
 function greatest(w: World): string | undefined {
   const by = LED.map((f) => ({ id: f.id, n: fleetOf(w, f.id) })).sort((a, b) => b.n - a.n);
@@ -239,7 +265,7 @@ function charterDay(w: World, day: number) {
   for (const b of by) {
     const fb = w.factions[b.id];
     if (fb.charter >= MASTER.most) continue;
-    const price = MASTER.price + MASTER.dearer * fb.charter;
+    const price = charterPrice(w, b.id);
     if (fb.treasury < price + MASTER.keep) continue;
     for (let i = by.length - 1; i >= 0; i--) {
       const sl = by[i];

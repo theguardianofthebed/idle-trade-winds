@@ -132,6 +132,7 @@ small { font-size: 0.82em; color: var(--muted); }
 /* the side panel's text scrolls under its ✕: a dark disc keeps the cross legible over whatever passes beneath */
 .insp > .x { background: rgba(12, 22, 38, 0.82); box-shadow: 0 0 0 1px var(--line-soft); }
 .insp > .x:hover { background: rgba(30, 44, 66, 0.95); }
+.insp.scrolled > .x:not(:hover):not(:focus-visible) { opacity: 0.38; }
 .ent { color: var(--ent, var(--cream)); cursor: pointer; text-decoration: none; border-bottom: 1px dotted color-mix(in srgb, var(--ent, var(--cream)) 55%, transparent); transition: color 0.15s, border-color 0.15s, text-shadow 0.15s; white-space: nowrap; }
 .ent:hover { color: #fff; border-bottom-color: #fff; text-shadow: 0 0 10px var(--ent, var(--gold)); }
 .ent-port { --ent: #ffe2a6; }
@@ -654,6 +655,8 @@ b.rel1, b.rel2 { color: var(--good); }
 .tbl td.doing { color: #a9b8c9; font-size: 12px; max-width: 320px; }
 .tbl td.doing .ent { font-weight: 400; }
 .tbl small.cap { display: block; }
+.here small i.bought { font-style: normal; color: var(--gold); }
+.tbl small.helm { display: block; color: var(--muted); font-size: 10.5px; white-space: nowrap; }
 .tbl .gname { margin-left: 5px; }
 .tbl td.goods .gico { width: 16px; height: 16px; margin-right: 3px; }
 .tbl td.status { display: flex; flex-wrap: wrap; gap: 4px; border-top: 1px solid var(--line-soft); }

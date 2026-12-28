@@ -117,6 +117,14 @@ export function timberOwed(port: PortState): { left: number; of: number } | null
 /** the crates of timber this town's fire asked for in all (null: never burnt, or burnt before timber was asked) */
 export const timberAsked = (port: PortState): number | null => port.fire?.wood0 ?? null;
 
+/** the crates of timber the builders would take off this town's shelf today (0: not building, or the shelf is down
+ *  to what the town keeps back). The screen counts it into how long the timber lasts; `dailyMend` takes it. */
+export function mendDraw(port: PortState): number {
+  const f = port.fire;
+  if (!f || !((f.wood ?? 0) > 0)) return 0;
+  return Math.max(0, Math.min(CALAMITY.saw, port.stock[WOOD] - CALAMITY.keep, f.wood!));
+}
+
 /** has the town put back what its fire burnt? (true of a town that never burnt, and of a fire that asked for no timber) */
 export const rebuilt = (port: PortState): boolean => !((port.fire?.wood ?? 0) > 0);
 
@@ -130,7 +138,7 @@ export const rebuilt = (port: PortState): boolean => !((port.fire?.wood ?? 0) > 
 export function dailyMend(w: World, port: PortState) {
   const f = port.fire;
   if (!f || !((f.wood ?? 0) > 0)) return;
-  const shelf = Math.max(0, Math.min(CALAMITY.saw, port.stock[WOOD] - CALAMITY.keep, f.wood!));
+  const shelf = mendDraw(port);
   if (shelf > 0) {
     port.stock[WOOD] -= shelf;
     refreshPrices(port);
@@ -160,6 +168,11 @@ export function dailyMend(w: World, port: PortState) {
 export function rebuilding(w: World, port: PortState): boolean {
   return !!port.fire && w.t < port.fire.t + 24 * CALAMITY.days;
 }
+
+/** is the town still seen to be building again? The first weeks after the fire, and for as long as timber is still
+ *  to go in (the chip and the mark on the map: a town 32 days after its fire read "all calm" over "96 crates still
+ *  to go in"). The screen only — no rule asks this. */
+export const stillBuilding = (w: World, port: PortState): boolean => rebuilding(w, port) || !!timberOwed(port);
 
 /** hour of the last great fire anywhere (0 in a sea that has had none) */
 function lastFire(w: World): number {

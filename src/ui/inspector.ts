@@ -2,7 +2,7 @@
 import { FACTION, GOOD, GOODS, GOOD_IDS, PORT, WATER, WATERS, waterAt } from '../sim/data';
 import { CONS_BASE, consRate, larderRoom, makes, portNeeds, prodRate, tariffFor, thinnestStaple } from '../sim/economy';
 import { RANK_MAX, SEATS, rankOutlook, riseDays, seatFor } from '../sim/growth';
-import { fireOf, mending, rebuilding, timberAsked, timberOwed } from '../sim/calamity';
+import { fireOf, mending, mendDraw, rebuilding, stillBuilding, timberAsked, timberOwed } from '../sim/calamity';
 import { allied } from '../sim/relations';
 import { settleOutlook } from '../sim/settle';
 import { FEAST, feastIn } from '../sim/feast';
@@ -12,8 +12,8 @@ import { DEEDS, canDeed, type DeedId } from '../sim/player';
 import { weatherAt } from '../sim/sailing';
 import { cargoUnits, netWorth } from '../sim/world';
 import { SUCCESSION, due, yearsAtHelm } from '../sim/succession';
-import { wantedOf } from '../sim/infamy';
-import { MASTER, boughtOf, drivesOf, fleetOf, masterAge, masterOf, pastMasters, temperOf, yearsKept } from '../sim/master';
+import { raidsOf, wantedOf } from '../sim/infamy';
+import { MASTER, boughtOf, dealsOf, fleetOf, masterAge, masterOf, pastMasters, temperOf, yearsKept } from '../sim/master';
 import type { ChronicleEvent, Decision, GoodId, PortOrder, PortState, Selection, Ship, Traits, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
@@ -145,7 +145,8 @@ export function helmLine(w: World, s: Ship): string {
 export function formerHtml(s: Ship): string {
   if (!s.former?.length) return '';
   const row = (c: NonNullable<Ship['former']>[number]) => {
-    const p: Record<string, string | number> = { from: c.from + 1, to: c.to + 1, age: c.age };
+    // (day numbers as every other line writes them: a number went through `tx` with a comma, through `t` without)
+    const p: Record<string, string | number> = { from: String(c.from + 1), to: String(c.to + 1), age: c.age };
     const said = c.how === 'retired' && c.port ? tx('insp.former.retired', { ...p, port: c.port }) : t('insp.former.mutiny', p);
     return `<li><span>${esc(L(c.title))} <b>${esc(L(c.name))}</b></span><small>${said}</small></li>`;
   };
@@ -261,7 +262,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   // --- record / ledger
   let rec = '';
   if (s.kind === 'merchant') rec += `<p class="note">${t('insp.record.merchant', { trips: fmt(s.stats.trips), profit: fmt(s.stats.profit), attacked: s.stats.attacked, escaped: s.stats.escaped })}</p>`;
-  else if (s.kind === 'pirate') rec += `<p class="note">${t('insp.record.pirate', { won: s.stats.raidsWon, lost: s.stats.raidsLost, loot: fmt(s.stats.loot) })}</p>`;
+  else if (s.kind === 'pirate') rec += `<p class="note">${t('insp.record.pirate', { won: s.stats.raidsWon, lost: s.stats.raidsLost, loot: fmt(s.stats.loot) })}${raidsOf(s) !== s.stats.raidsWon ? ` <span title="${esc(t('alm.raids.helm.tip'))}">(${t('alm.raids.helm', { n: raidsOf(s) })})</span>` : ''}</p>`;
   else rec += `<p class="note">${t('insp.record.warden', { captures: s.stats.captures })}</p>`;
   // (a ship of the player's with a logbook tells its voyages there, and more fully)
   if (s.merchant && !(s.own && s.alive && s.own.logbook?.length)) {
@@ -299,7 +300,7 @@ export function portStatusChips(w: World, portId: string): string {
   if (port.festivalUntil > w.t) chips.push(`<span class="flag good">${ICON.lantern}${t('port.status.festival')}</span>`);
   const feast = feastIn(w, port);
   if (feast !== null) chips.push(`<span class="flag good">${ICON.lantern}${feastWhen(feast)}</span>`);
-  if (rebuilding(w, port)) chips.push(`<span class="flag bad">${t('port.status.fire')}</span>`);
+  if (stillBuilding(w, port)) chips.push(`<span class="flag bad">${t('port.status.fire')}</span>`);
   for (const inc of w.incidents) {
     if (inc.portId !== portId) continue;
     if (inc.kind === 'blight') chips.push(`<span class="flag bad">${t('port.status.blight', { good: L(GOOD[inc.good!].name) })}</span>`);
@@ -388,7 +389,9 @@ export function portKind(w: World, portId: string): string {
  * said to have 1.6, 2.5 and "3" days of grain within one scroll.)
  */
 export function coverNow(w: World, port: PortState, g: GoodId): number {
-  const cons = consRate(w, port, g);
+  // (a town building again after a great fire also saws timber off the shelf every day: by what its people burn alone
+  //  the panel said "8.0 days" of a shelf the builders would empty in one)
+  const cons = consRate(w, port, g) + (g === 'timber' ? mendDraw(port) : 0);
   return cons > 0.01 ? port.stock[g] / cons : 30;
 }
 /** a count of days as the panel writes it: tenths while there are fewer than ten, whole days from there */
@@ -628,23 +631,29 @@ export function masterHtml(w: World, id: string): string {
   // (whom this master would deal with as the four stand today: the rule turns on how far apart two masters lie,
   //  not on what each is called)
   if (MASTER.year) {
-    const all = drivesOf(w);
     const names = (ids: string[]) => ids.map((o) => ent('faction', o)).join(' · ');
-    const lower = all.filter((o) => o.id !== id && m.drive - o.drive >= MASTER.edge).map((o) => o.id);
-    const higher = all.filter((o) => o.id !== id && o.drive - m.drive >= MASTER.edge).map((o) => o.id);
-    if (lower.length) out += `<p class="note">${t('fac.master.buys', { houses: names(lower) })}</p>`;
-    if (higher.length) out += `<p class="note">${t('fac.master.sells', { houses: names(higher) })}</p>`;
-    if (!lower.length && !higher.length) out += `<p class="note">${t('fac.master.peers')}</p>`;
+    // (only what could really be done today: a house that holds every charter it will buy, a house with none left
+    //  to sell and a chest too thin to pay are said as such — the windows used to speak of sales nobody could make)
+    const d = dealsOf(w, id);
+    const held = w.factions[id].charter;
+    if (d.milder.length) {
+      const key = d.full ? 'fac.master.buys.full' : !d.from.length ? 'fac.master.buys.bare' : d.poor ? 'fac.master.buys.poor' : 'fac.master.buys';
+      out += `<p class="note">${t(key, { houses: names(d.full || !d.from.length ? d.milder : d.from), price: fmt(d.price), keep: fmt(MASTER.keep), charter: held })}</p>`;
+    }
+    if (d.keener.length) {
+      const key = d.bare ? 'fac.master.sells.bare' : !d.to.length ? 'fac.master.sells.full' : 'fac.master.sells';
+      out += `<p class="note">${t(key, { houses: names(d.bare || !d.to.length ? d.keener : d.to) })}</p>`;
+    }
+    if (!d.milder.length && !d.keener.length) out += `<p class="note">${t('fac.master.peers')}</p>`;
+    // (and what no line above has said: a house with no keener master to sell to, or no milder one to buy from)
+    if (held < 1 && !d.keener.length) out += `<p class="note">${t('fac.fleet.none')}</p>`;
+    else if (held >= MASTER.most && !d.milder.length) out += `<p class="note">${t('fac.fleet.full', { charter: held })}</p>`;
   }
   out += `<div class="bar-row master-fleet"><span>${t('fac.fleet')}</span><b>${t('fac.fleet.line', { n: fleetOf(w, id), crews: f.crews, charter: w.factions[id].charter })}</b></div>`;
-  // (what the master's temper cannot do just now: a house with no charter has none to sell, one with them all buys no more)
-  const held = w.factions[id].charter;
-  if (held < 1) out += `<p class="note">${t('fac.fleet.none')}</p>`;
-  else if (held >= MASTER.most) out += `<p class="note">${t('fac.fleet.full', { charter: held })}</p>`;
   const past = pastMasters(w, id);
   const year = MASTER.year || 96;
-  if (past.length) out += `<h5>${t('fac.past')}</h5><ul class="former">${[...past].reverse().map((p) => `<li><span><b>${esc(L(p.name))}</b> · ${t('fac.master.temper.' + temperOf(p.drive))}</span><small>${t('fac.past.row', { to: p.to + 1, years: Math.max(1, Math.floor((p.to - p.from) / year)) })}</small></li>`).join('')}</ul>`;
-  if (MASTER.year) out += `<p class="note">${t('fac.master.rule', { most: MASTER.most, years: Math.floor(MASTER.from / year) + 1 })}</p>`;
+  if (past.length) out += `<h5>${t('fac.past')}</h5><ul class="former">${[...past].reverse().map((p) => `<li><span><b>${esc(L(p.name))}</b> · ${t('fac.master.temper.' + temperOf(p.drive))}</span><small>${p.from < 0 ? t('fac.past.row.first', { to: p.to + 1 }) : t('fac.past.row', { to: p.to + 1, years: Math.max(1, Math.floor((p.to - p.from) / year)) })}</small></li>`).join('')}</ul>`;
+  if (MASTER.year) out += `<p class="note">${t('fac.master.rule', { most: MASTER.most, years: Math.floor(MASTER.from / year) + 1, price: fmt(MASTER.price), dearer: fmt(MASTER.dearer) })}</p>`;
   return out;
 }
 
@@ -656,8 +665,8 @@ function houseBlocks(w: World, id: string): string {
   let out = '';
   // (who leads the house, and the ships it may keep: sim/master.ts)
   if (masterHtml(w, id)) out += blk(t('fac.master'), masterHtml(w, id), 'blk-master');
-  out += blk(t('fac.worth'), `<div class="stats"><div class="stat"><span>${t('fac.treasury')}</span><b>${fmt(fs.treasury)}</b></div><div class="stat"><span>${t('fac.crews')}</span><b>${crews.length}</b></div></div><div class="spark-row">${spark(fs.worth, 250, 36, f.color)}</div>${fs.respawnAt.length ? `<p class="note">${t('fac.replacing', { n: fs.respawnAt.length })}</p>` : ''}`);
-  out += blk(t('fac.crews'), `<ul class="here">${crews.map((s) => `<li class="k-${s.kind}">${ent('ship', s.id)}<small>${esc(L(s.captain.name))} · ${tx(s.decision?.key ?? 'goal.none', s.decision?.params ?? {})}</small></li>`).join('')}</ul>`);
+  out += blk(t('fac.worth'), `<div class="stats"><div class="stat"><span>${t('fac.treasury')}</span><b>${fmt(fs.treasury)}</b></div><div class="stat"><span>${t('fac.afloat')}</span><b>${crews.length}</b></div></div><div class="spark-row">${spark(fs.worth, 250, 36, f.color)}</div>${fs.respawnAt.length ? `<p class="note">${t('fac.replacing', { n: fs.respawnAt.length })}</p>` : ''}`);
+  out += blk(t('fac.crews'), `<ul class="here">${crews.map((s) => `<li class="k-${s.kind}">${ent('ship', s.id)}<small>${esc(L(s.captain.name))}${boughtOf(s) ? ` · <i class="bought">${t('fac.crews.bought')}</i>` : ''} · ${tx(s.decision?.key ?? 'goal.none', s.decision?.params ?? {})}</small></li>`).join('')}</ul>`);
   return out;
 }
 

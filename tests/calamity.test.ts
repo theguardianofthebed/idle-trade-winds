@@ -543,6 +543,10 @@ describe('what the player is shown of it', () => {
       expect(read(almanacHtml(w, 'glance', null, null as never)), lang).toContain(dict['port.status.fire']);
       // the mark goes when the town is no longer the talk of the sea; the line under "growth" stays until it is back
       w.t += 24 * CALAMITY.days;
+      // (… and has put back the last of its timber: 32 days after its fire a town read "all calm" over "96 crates
+      //  still to go in" — polishing night, 2026-12-28)
+      if (town.fire!.wood) expect(read(portStatusChips(w, 'tidewick')), lang).toContain(dict['port.status.fire']);
+      town.fire!.wood = 0;
       expect(read(portStatusChips(w, 'tidewick')), lang).not.toContain(dict['port.status.fire']);
       expect(read(inspectorHtml(w, { kind: 'port', id: 'tidewick' }, false)), lang).toContain(lead('port.growth.fire.seat'));
       town.rank = 4;

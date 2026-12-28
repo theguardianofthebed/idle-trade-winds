@@ -302,7 +302,7 @@ describe('the banner of a great event', () => {
         const leftOfThings = win - 14 - PANEL - (card ? card + 14 : 0);
         expect(rightOfBanner).toBeLessThanOrEqual(leftOfThings - 12 + 1e-9);
         expect(at.centre - at.max / 2).toBeGreaterThanOrEqual(LEFT + 12 - 1e-9);
-        expect(at.max).toBeGreaterThanOrEqual(260);
+        expect(at.max).toBeGreaterThanOrEqual(220);
       }
     }
     expect(bannerPlace(1440, LEFT, true, 350, PANEL)).toEqual({ centre: 652 - 317 / 2, max: 317 });
@@ -310,7 +310,14 @@ describe('the banner of a great event', () => {
 
   it('keeps its old place where there is no room at all', () => {
     expect(bannerPlace(1000, LEFT, true, 350, PANEL)).toBeNull();
-    expect(bannerPlace(1000, LEFT, true, 0, PANEL)).toBeNull();
+    expect(bannerPlace(960, LEFT, true, 0, PANEL)).toBeNull();
+  });
+
+  it('at 1280 wide it still finds its place beside the side panel and the dawn ledger (the news of a house comes at the minute the ledger opens)', () => {
+    // (as measured in the window: the ledger from 518 to 868, the panel beside it)
+    const at = bannerPlace(1280, 254, true, 350, PANEL);
+    expect(at).not.toBeNull();
+    expect(at!.centre + at!.max / 2).toBeLessThanOrEqual(518 - 12 + 14);
   });
 });
 
@@ -323,5 +330,27 @@ describe('Tab in the open menu', () => {
     expect(menuTabStop(9, 3, false)).toBeNull(); // in the middle the browser moves it, and it stays inside
     expect(menuTabStop(9, 3, true)).toBeNull();
     expect(menuTabStop(0, -1, false)).toBeNull();
+  });
+});
+
+describe('the almanac says whose prizes a pirate ship\'s count is (polishing night, 2026-12-28)', () => {
+  it('a ship whose crew has changed captains shows the prizes of the captain she has now beside her own; another shows one number', () => {
+    for (const [lang, dict] of [['ko', ko], ['en', en]] as const) {
+      setLang(lang);
+      const w = createWorld(7);
+      bindWorld(w);
+      const pirates = Object.values(w.ships).filter((s) => s.alive && s.kind === 'pirate');
+      expect(pirates.length).toBeGreaterThan(1);
+      const [a, b] = pirates;
+      a.stats.raidsWon = 22;
+      a.pirate!.helmRaids = 15;
+      b.stats.raidsWon = 21;
+      const html = almanacHtml(w, 'crews', null, null as never);
+      const helm = dict['alm.raids.helm'].replace('{n}', '7');
+      expect(read(html), lang).toContain(helm);
+      expect(html.split('class="helm"').length - 1, lang).toBe(1);
+      expect(html, lang).toContain(dict['alm.raids.helm.tip'].slice(0, 12));
+    }
+    setLang('ko');
   });
 });

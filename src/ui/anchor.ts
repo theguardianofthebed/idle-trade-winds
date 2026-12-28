@@ -56,7 +56,9 @@ export function bannerPlace(win: number, leftEnd: number, panel: boolean, card: 
   if (win / 2 + BEST / 2 <= right) return { centre: win / 2, max: BEST };
   const left = leftEnd + gap;
   const room = right - left;
-  if (room < 260) return null;
+  // (220: at 1280 wide, with the side panel and the dawn ledger both open, 252 are left — and the news of a house
+  //  comes at the very minute the ledger opens: the banner lay under it with eight words showing)
+  if (room < 220) return null;
   const max = Math.min(BEST, room);
   return { centre: right - max / 2, max };
 }

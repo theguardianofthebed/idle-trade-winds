@@ -4,7 +4,7 @@
 // few a day; it cannot rise again until the last is in; and in its first weeks it puts up a bounty for timber.
 // (What that comes to over 3,000 days is measured by scripts/firecheck.ts.)
 import { afterEach, describe, expect, it } from 'vitest';
-import { CALAMITY, burn, dailyMend, mending, rebuilt, timberOwed } from '../src/sim/calamity';
+import { CALAMITY, burn, dailyMend, mendDraw, mending, rebuilt, timberOwed } from '../src/sim/calamity';
 import { openPorts } from '../src/sim/data';
 import { RANK_CAP, refreshPrices } from '../src/sim/economy';
 import { dailyGrowth, rankOutlook, worksCost, worksNeeded } from '../src/sim/growth';
@@ -15,7 +15,8 @@ import { SAVE_VERSION, createWorld } from '../src/sim/world';
 import { almanacHtml } from '../src/ui/almanac';
 import { seaEvents } from '../src/ui/daybook';
 import { bindWorld, eventHtml, setLang } from '../src/ui/i18n';
-import { inspectorHtml, portOrderHtml } from '../src/ui/inspector';
+import { coverNow, inspectorHtml, portOrderHtml } from '../src/ui/inspector';
+import { consRate } from '../src/sim/economy';
 import { en } from '../src/ui/lang/en';
 import { ko } from '../src/ui/lang/ko';
 import { NEWS } from '../src/ui/news';
@@ -395,5 +396,33 @@ describe('the save', () => {
     expect(mending(opened.ports[p.id])).toBe(true);
     expect(rebuilt(opened.ports[p.id])).toBe(true);
     expect(timberOwed(opened.ports[p.id])).toBeNull();
+  });
+});
+
+describe('how long a rebuilding town\'s timber lasts counts what the builders take (polishing night, 2026-12-28)', () => {
+  it('the panel\'s days of timber are the shelf over what the people burn and the builders saw, and what `dailyMend` takes is what was counted', () => {
+    const { w, p } = burnt(11, 'tidewick', 40);
+    const eaten = consRate(w, p, 'timber');
+    expect(mendDraw(p)).toBe(CALAMITY.saw);
+    expect(coverNow(w, p, 'timber')).toBeCloseTo(40 / (eaten + CALAMITY.saw), 9);
+    // (by the people's own burning alone the panel said several times as long)
+    if (eaten > 0.01) expect(coverNow(w, p, 'timber')).toBeLessThan(40 / eaten);
+    const draw = mendDraw(p);
+    dailyMend(w, p);
+    expect(p.stock.timber).toBeCloseTo(40 - draw, 9);
+  });
+  it('a town that never burnt, one that has rebuilt, and a shelf down to what the town keeps back are counted as before', () => {
+    const w = createWorld(11);
+    const q = w.ports.tidewick;
+    expect(mendDraw(q)).toBe(0);
+    const { w: w2, p } = burnt(11, 'tidewick', CALAMITY.keep);
+    expect(mendDraw(p)).toBe(0);
+    const eaten = consRate(w2, p, 'timber');
+    if (eaten > 0.01) expect(coverNow(w2, p, 'timber')).toBeCloseTo(CALAMITY.keep / eaten, 9);
+    p.fire!.wood = 0;
+    p.stock.timber = 40;
+    expect(mendDraw(p)).toBe(0);
+    // (other goods are never touched)
+    expect(coverNow(w2, p, 'grain')).toBeCloseTo(consRate(w2, p, 'grain') > 0.01 ? p.stock.grain / consRate(w2, p, 'grain') : 30, 9);
   });
 });

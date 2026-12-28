@@ -9,12 +9,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { FACTION, FACTIONS, OWN_FACTION } from '../src/sim/data';
 import { FLAG, flagHouse, flagShare, joinHouse } from '../src/sim/flag';
 import { demote } from '../src/sim/growth';
-import { LED, MASTER, boughtOf, cameAshore, dailyMasters, driveOf, drivesOf, fleetOf, granted, masterAge, masterOf, pastMasters, seatMasters, temperOf, yearsKept } from '../src/sim/master';
+import { LED, MASTER, boughtOf, cameAshore, charterPrice, dailyMasters, dealsOf, driveOf, drivesOf, fleetOf, granted, masterAge, masterOf, pastMasters, seatMasters, temperOf, yearsKept } from '../src/sim/master';
 import { deserialize, serialize } from '../src/sim/save';
 import { advance } from '../src/sim/sim';
 import { SUCCESSION, dailySuccession } from '../src/sim/succession';
 import { SAVE_VERSION, createWorld } from '../src/sim/world';
 import { seaEvents } from '../src/ui/daybook';
+import { almanacHtml, isGrand, passes } from '../src/ui/almanac';
 import { bindWorld, eventHtml, setLang } from '../src/ui/i18n';
 import { inspectorHtml, masterChip, masterHtml } from '../src/ui/inspector';
 import { en } from '../src/ui/lang/en';
@@ -726,9 +727,14 @@ describe('what the player is told', () => {
   });
 
   it('the game says what is new', () => {
-    const item = NEWS[NEWS.length - 1];
+    const at = NEWS.findIndex((x) => x.id === 'masters');
+    const item = NEWS[at];
     expect(item.id).toBe('masters');
-    expect(item.n).toBe(NEWS[NEWS.length - 2].n + 1);
+    expect(item.n).toBe(NEWS[at - 1].n + 1);
+    // (and the polishing night after it)
+    const last = NEWS[NEWS.length - 1];
+    expect(last.n).toBe(NEWS.length);
+    for (const dict of [ko, en]) expect(dict['news.' + last.id + '.how' as keyof typeof dict]).not.toMatch(/선단|fleet/i);
     for (const dict of [ko, en]) {
       expect(dict['news.masters']).toBeTruthy();
       expect(dict['news.masters.how']).toContain('{master}');
@@ -739,5 +745,161 @@ describe('what the player is told', () => {
   it('the drives are listed keenest first', () => {
     const w = sea([0.3, 0.9, 0.5, 0.1]);
     expect(drivesOf(w).map((d) => d.id)).toEqual(['freesails', 'saffron', 'compact', 'lowwater']);
+  });
+});
+
+// The polishing night of 2026-12-28: a play-tester on a 2,300-day sea found four house windows speaking of sales
+// none of which could be made (a buyer holding every charter it will buy, a seller holding none), a wrong particle
+// after "(58세)", masters called "even-handed" who went on to buy four charters, and the fire of the capital gone
+// from the almanac's chronicle within a fortnight.
+describe('the master block says only what could be done today', () => {
+  // (every note but the last, which is the rule itself)
+  const notes = (w: World, id: string) => [...masterHtml(w, id).matchAll(/<p class="note">(.*?)<\/p>/g)].map((x) => read(x[1])).slice(0, -1);
+  // (the words that tell the lines apart, in each tongue — and each is in the line it stands for)
+  const MARK = {
+    ko: { buys: '사 올 수 있습니다(지금 값', full: '쥐고 있어 더 사지 않습니다', bare: '팔 헌장이 남아 있지 않습니다', poor: '금고가 모자랍니다', sells: '값을 치르면 헌장을 내줍니다', sellsBare: '내줄 헌장이 없습니다', sellsFull: '그쪽은 헌장을 이미 다 쥐고' },
+    en: { buys: 'may buy a charter there', full: 'charters already, and buys no more', bare: 'no charter left there', poor: 'the chest is short', sells: 'are let have a charter', sellsBare: 'no charter to let go', sellsFull: 'hold every charter they will buy' },
+  } as const;
+  it('the marks are the lines’ own words', () => {
+    for (const [lang, dict] of [['ko', ko], ['en', en]] as const) {
+      const m = MARK[lang];
+      const pairs: [string, string][] = [['fac.master.buys', m.buys], ['fac.master.buys.full', m.full], ['fac.master.buys.bare', m.bare], ['fac.master.buys.poor', m.poor], ['fac.master.sells', m.sells], ['fac.master.sells.bare', m.sellsBare], ['fac.master.sells.full', m.sellsFull]];
+      for (const [key, mark] of pairs) expect(dict[key], key).toContain(mark);
+    }
+  });
+  it('`dealsOf` agrees with the day a charter is sold: the pair it names is the pair that deals', () => {
+    for (const seed of [11, 12, 13]) {
+      const w = sea([0.9, 0.5, 0.5, 0.1], seed);
+      const d = dealsOf(w, 'compact');
+      expect(d.from).toContain('lowwater');
+      expect(d.full || d.poor).toBe(false);
+      expect(d.price).toBe(charterPrice(w, 'compact'));
+      // (every ship of the seller lies in harbour, clear of debt: the sale is made today)
+      for (const s of fleet(w, 'lowwater')) { s.portId ??= s.homePortId; s.debt = 0; }
+      dailyMasters(w);
+      const [sale] = told(w, 'ev.charterSold');
+      if (sale) {
+        expect(sale.factions).toEqual(['compact', 'lowwater']);
+        expect(sale.data!.gold).toBe(d.price);
+      }
+    }
+  });
+
+  it('a house holding every charter it will buy, one with none to sell, and a thin chest are said as such — in both tongues', () => {
+    for (const lang of ['ko', 'en'] as const) {
+      setLang(lang);
+      const m = MARK[lang];
+      const kin = lang === 'ko' ? '낮은물 일가' : 'Lowwater Kin';
+      // the keenest house is full
+      let w = sea();
+      bindWorld(w);
+      w.factions.compact.charter = KEPT.most;
+      expect(dealsOf(w, 'compact').full).toBe(true);
+      let said = notes(w, 'compact').join(' ');
+      expect(said, lang).toContain(m.full);
+      expect(said, lang).not.toContain(m.buys);
+      // … and the mildest is not told the full house will pay for its charter (the two in the middle still may)
+      expect(notes(w, 'lowwater').join(' '), lang).not.toContain(lang === 'ko' ? '금빛 맹약' : 'Gilded Compact');
+      expect(notes(w, 'lowwater').join(' '), lang).toContain(m.sells);
+      // the mildest holds no charter: nobody is told they may buy there, and it says so itself
+      w = sea();
+      bindWorld(w);
+      w.factions.lowwater.charter = 0;
+      // (the two in the middle still hold theirs: the keenest is told of them, and no longer of the Kin)
+      said = notes(w, 'compact').join(' ');
+      expect(said, lang).toContain(m.buys);
+      expect(said, lang).not.toContain(kin);
+      w.factions.freesails.charter = 0;
+      w.factions.saffron.charter = 0;
+      said = notes(w, 'compact').join(' ');
+      expect(said, lang).toContain(kin);
+      expect(said, lang).toContain(m.bare);
+      expect(said, lang).not.toContain(m.buys);
+      expect(notes(w, 'lowwater').join(' '), lang).toContain(m.sellsBare);
+      // a chest that cannot pay and keep what it must
+      w = sea();
+      bindWorld(w);
+      w.factions.compact.treasury = charterPrice(w, 'compact') + KEPT.keep - 1;
+      expect(notes(w, 'compact').join(' '), lang).toContain(m.poor);
+      w.factions.compact.treasury += 1;
+      said = notes(w, 'compact').join(' ');
+      expect(said, lang).toContain(m.buys);
+      expect(notes(w, 'lowwater').join(' '), lang).toContain(m.sells);
+      // (the price it would pay today is on the line)
+      expect(said, lang).toContain(charterPrice(w, 'compact').toLocaleString('en-US'));
+      for (const id of HOUSES) expect(masterHtml(w, id), lang).not.toMatch(/\{\w+\}|\[[^\]]*\/[^\]]*\]|undefined|NaN/);
+    }
+    setLang('ko');
+  });
+
+  it('the rule names the price, and speaks of the distance between two masters rather than of their names', () => {
+    const w = sea();
+    bindWorld(w);
+    for (const lang of ['ko', 'en'] as const) {
+      setLang(lang);
+      const page = read(masterHtml(w, 'saffron'));
+      expect(page, lang).toContain(KEPT.price.toLocaleString('en-US'));
+      expect(page, lang).toContain(KEPT.dearer.toLocaleString('en-US'));
+    }
+    setLang('ko');
+    expect(ko['news.masters.how']).not.toContain('야심 찬 상단주는 조심스러운 상단에게서');
+    expect(en['news.masters.how']).not.toContain('an ambitious one buys');
+  });
+
+  it('a new master’s age is said before the name, so the particle falls on the name', () => {
+    setLang('ko');
+    const w = sea();
+    bindWorld(w);
+    for (const key of ['ev.master', 'ev.master.captain'] as const) {
+      expect(ko[key]).not.toMatch(/세\)\[이\/가\]/);
+      expect(ko[key]).toContain('{age}세의 {heir}[이/가]');
+    }
+  });
+
+  it('a master who led the house before the sea began is not given a count of years beside a day number', () => {
+    setLang('ko');
+    const w = sea();
+    bindWorld(w);
+    const fs = w.factions.compact;
+    fs.past = [{ name: fs.master!.name, from: -400, to: 1140, drive: 0.2 }, { name: fs.master!.name, from: 1140, to: 1140 + 96 * 5, drive: 0.5 }];
+    const page = read(masterHtml(w, 'compact'));
+    expect(page).toContain(ko['fac.past.row.first'].replace('{to}', '1141'));
+    expect(page).toContain(ko['fac.past.row'].replace('{to}', String(1140 + 96 * 5 + 1)).replace('{years}', '5'));
+  });
+
+  it('a bought ship is marked in her new house’s list', () => {
+    setLang('ko');
+    const w = sea();
+    bindWorld(w);
+    const s = fleet(w, 'compact')[0];
+    const before = inspectorHtml(w, { kind: 'faction', id: 'compact' }, false);
+    expect(before).not.toContain(ko['fac.crews.bought']);
+    s.boughtFrom = { house: 'lowwater', day: 500 };
+    expect(inspectorHtml(w, { kind: 'faction', id: 'compact' }, false).split(ko['fac.crews.bought']).length - 1).toBe(1);
+  });
+});
+
+describe('the almanac’s chronicle can be read for what changed the sea', () => {
+  it('"great events" keeps the heaviest lines and a sold charter, and reaches past the days the notable lines fill', () => {
+    setLang('ko');
+    const w = createWorld(11);
+    bindWorld(w);
+    advance(w, 24 * 100);
+    const mk = (type: string, weight: number, t: number) => ({ ...w.chronicle[0], id: 900000 + t, type, weight, t, tag: 'faction', factions: ['compact', 'lowwater'], ships: [], data: { gold: 6000, n: 6, m: 5 } });
+    const sold = mk('ev.charterSold', 2, 30);
+    expect(isGrand(sold as never)).toBe(true);
+    expect(isGrand({ ...sold, type: 'ev.trade' } as never)).toBe(false);
+    expect(isGrand({ ...sold, type: 'ev.trade', weight: 3 } as never)).toBe(true);
+    expect(passes(sold as never, { tags: new Set(), notable: true, grand: true })).toBe(true);
+    expect(passes({ ...sold, type: 'ev.trade' } as never, { tags: new Set(), notable: true, grand: true })).toBe(false);
+    // an old sale at the very front of a long chronicle: lost under "notable", found under "great events"
+    w.chronicle.unshift(sold as never);
+    const notable = w.chronicle.filter((e) => e.weight >= 2).length;
+    expect(notable).toBeGreaterThan(260);
+    expect(read(almanacHtml(w, 'chronicle', null, { tags: new Set(), notable: true }))).not.toContain('헌장 한 장');
+    const grand = almanacHtml(w, 'chronicle', null, { tags: new Set(), notable: true, grand: true });
+    expect(grand).toContain('data-filter="grand"');
+    expect(read(grand)).toContain('헌장 한 장');
+    expect(read(grand)).toContain('6,000');
   });
 });
