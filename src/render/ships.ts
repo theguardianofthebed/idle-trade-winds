@@ -101,6 +101,22 @@ function pennant(m: Mesher, x: number, y: number, len: number, wid: number, col:
   }
 }
 
+/**
+ * A long streamer: it hangs — sagging more the farther from the pole — narrows to a point, and its far end is moved
+ * most by the wind. (Drawn as a long `pennant` it stood out stiff as a spar: all of its length was sway, so that
+ * every part of it moved as one.)
+ */
+function streamer(m: Mesher, x: number, y: number, len: number, wid: number, col: RGB, col2?: RGB) {
+  const n = 10;
+  const at = (u: number) => ({ x: x - u * len * 0.42, top: y - len * 0.2 * u * u, w: Math.max(0.1, wid * Math.pow(1 - u, 0.8)), s: Math.pow(u, 1.4) * len * 0.5 });
+  for (let i = 0; i < n; i++) {
+    const a = at(i / n), b = at((i + 1) / n);
+    const c = col2 && i % 3 === 2 ? col2 : col;
+    m.tri(a.x, a.top, 0, b.x, b.top, 0, a.x, a.top - a.w, 0, c, c, c, 1, 1, 1, a.s, b.s, a.s);
+    m.tri(b.x, b.top, 0, b.x, b.top - b.w, 0, a.x, a.top - a.w, 0, c, c, c, 1, 1, 1, b.s, b.s, a.s);
+  }
+}
+
 const MAST = rgb('#6b5240');
 const WARMWIN = mul3(rgb('#ffcf7a'), 1.6);
 
@@ -334,7 +350,7 @@ function buildShip(kind: Ship['kind'], factionId: string, cls: number, design: D
     if (wanted) {
       // a streamer three times the length of a band's black pennant, on a taller pole: it is what is seen from far off
       m.box(-3.5, D + 11.6, 0, 0.12, 2.6, 0.12, rgb('#3a2c28'));
-      pennant(m, -3.5, D + 12.9, 10.5, 1.7, mul3(red, 1.15), rgb('#141016'));
+      streamer(m, -3.5, D + 12.9, 13, 1.7, mul3(red, 1.15), rgb('#141016'));
     } else pennant(m, -3.5, D + 10.9, 3.4, 1.0, rgb('#141016'), fc);
     lantern = [sx + 0.4, st[0].dk + 2.0, 0];
     lanternCol = wanted ? rgb('#ff5a48') : mix3(fc, rgb('#ffffff'), 0.1);

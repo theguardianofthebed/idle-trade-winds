@@ -65,6 +65,7 @@ export const U = {
   uVegTint: { value: new THREE.Vector4(1, 1, 1, 0) },
   uNoise: { value: null as THREE.Texture | null },
   uFlash: { value: new THREE.Vector4(0, 0, 1, 0) }, // lightning: x, z, radius, intensity
+  uScorch: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, // towns a great fire has charred: x, z, reach, how black (ruins.ts)
   uPx: { value: 1000 }, // pixels per world unit at distance 1 (drawing-buffer height / (2 tan(fov/2)))
   uPr: { value: 1 }, // device pixel ratio in use
 };

@@ -13,6 +13,7 @@ import { CameraRig } from './camera';
 import { U, createEnv, updateEnv, type Env } from './env';
 import { Fx } from './fx';
 import { Garlands } from './garland';
+import { Ruins } from './ruins';
 import { buildTerrain, makeShapes, makeShoreTexture, type Shape } from './islands';
 import './labels.css';
 import { Pings, type PingShip } from './pings';
@@ -93,6 +94,8 @@ class Stage {
   shore: THREE.DataTexture;
   shapes: Shape[];
   worldMat: THREE.ShaderMaterial;
+  /** the land and its towns: the same, but a great fire can char it (worldmat.ts) */
+  landMat: THREE.ShaderMaterial;
   islands: THREE.Mesh[] = [];
   /** per harbour: the extra quarters shown at 1, 2, 3 ranks above its founding size */
   growth: Record<string, (THREE.Mesh | null)[]> = {};
@@ -104,6 +107,7 @@ class Stage {
   pillar: Pillar; pillarHover: Pillar;
   fx: Fx;
   garlands: Garlands;
+  ruins: Ruins;
   info: Record<string, PortInfo> = {};
   post: Post;
 
@@ -114,6 +118,7 @@ class Stage {
     this.shapes = makeShapes();
     this.shore = makeShoreTexture(this.shapes, quality === 'low' ? 1024 : 1536);
     this.worldMat = makeWorldMaterial();
+    this.landMat = makeWorldMaterial(true);
     this.sky = new Sky();
     this.sea = new Sea(this.shore, quality);
     this.weather = new Weather(quality);
@@ -140,7 +145,7 @@ class Stage {
         this.info[sh.port.id] = buildTown(tm, sh, sinks, q.detail, quarters);
         const hidden = (g: Mesher) => {
           if (!g.count) return null;
-          const gm = new THREE.Mesh(g.build(), this.worldMat);
+          const gm = new THREE.Mesh(g.build(), this.landMat);
           gm.matrixAutoUpdate = false;
           gm.visible = false;
           this.islands.push(gm);
@@ -154,7 +159,7 @@ class Stage {
         }
       }
       else if (sh.R > 22) this.gulls.add(sh.cx, sh.def.height * 0.8 + 6, sh.cz, sh.R * 0.9, quality === 'low' ? 1 : 3);
-      const mesh = new THREE.Mesh(m.build(), this.worldMat);
+      const mesh = new THREE.Mesh(m.build(), this.landMat);
       mesh.matrixAutoUpdate = false;
       this.islands.push(mesh);
       this.scene.add(mesh);
@@ -170,8 +175,10 @@ class Stage {
     this.fx.heightAt = (x, z) => this.heightAt(x, z);
     this.garlands = new Garlands(this.worldMat);
     this.garlands.heightAt = (x, z) => this.heightAt(x, z);
+    this.ruins = new Ruins(this.worldMat);
+    this.ruins.heightAt = (x, z) => this.heightAt(x, z);
     this.scene.add(this.sky.mesh, this.sea.mesh, this.ships.group, this.ships.wake, this.decals.mesh, this.winds.group, this.weather.group);
-    this.scene.add(this.garlands.group, this.lights.points, this.garlands.glow.points, this.ships.lanterns.points, this.ambient.build(), this.gulls.build(), this.particles.points, this.pillar.mesh, this.pillarHover.mesh);
+    this.scene.add(this.garlands.group, this.ruins.group, this.lights.points, this.garlands.glow.points, this.ships.lanterns.points, this.ambient.build(), this.gulls.build(), this.particles.points, this.pillar.mesh, this.pillarHover.mesh);
     if (beacon) {
       const b = beacon as [number, number, number];
       this.beam = new Beam(b[0], b[1], b[2]);
@@ -191,8 +198,9 @@ class Stage {
   dispose() {
     for (const m of this.islands) m.geometry.dispose();
     this.worldMat.dispose();
+    this.landMat.dispose();
     this.sky.dispose(); this.sea.dispose(); this.ships.dispose(); this.weather.dispose(); this.winds.dispose();
-    this.lights.dispose(); this.garlands.dispose(); this.ambient.dispose(); this.gulls.dispose(); this.particles.dispose(); this.decals.dispose();
+    this.lights.dispose(); this.garlands.dispose(); this.ruins.dispose(); this.ambient.dispose(); this.gulls.dispose(); this.particles.dispose(); this.decals.dispose();
     this.beam?.dispose(); this.pillar.dispose(); this.pillarHover.dispose();
     this.noise.dispose(); this.shore.dispose();
     this.post.dispose();
@@ -350,6 +358,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       stage.winds.reset();
       stage.fx.reset();
       stage.garlands.reset();
+      stage.ruins.reset();
       stage.particles.clear();
       slowTimer = 10;
     }
@@ -404,6 +413,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     fxq.length = 0;
     stage.fx.update(animDt, world, env, decals);
     stage.garlands.update(world);
+    stage.ruins.update(world);
     stage.particles.update(animDt, env.windX * env.windSpeed, env.windZ * env.windSpeed, env.time);
 
     // hover from the pointer

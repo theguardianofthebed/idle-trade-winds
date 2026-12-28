@@ -58,6 +58,9 @@ uniform vec4 uVegTint;
 uniform vec4 uWind;
 uniform vec4 uFlash;
 uniform sampler2D uNoise;
+#ifdef SCORCH
+uniform vec4 uScorch[2];
+#endif
 ${FOG_GLSL}
 void main() {
   vec3 N = normalize(vNormal);
@@ -75,9 +78,31 @@ void main() {
 
   float glow = vAux.x;
   float lamp = vAux.z;
+  // (a lit window is a window whatever is done to its light below: found in review — a half-charred window lost its
+  // dark day glass and glowed faintly at noon)
+  float win = step(0.5, vAux.x);
+#ifdef SCORCH
+  // a town a great fire has burnt: roofs, walls and ground charred in patches, and no lamp lit in them. The patches
+  // are the same from one look to the next (the noise is fixed to the ground) and close up as the town builds again
+  float soot = 0.0;
+  for (int i = 0; i < 2; i++) {
+    float d = length(vWorld.xz - uScorch[i].xy);
+    soot = max(soot, uScorch[i].w * smoothstep(uScorch[i].z, uScorch[i].z * 0.6, d));
+  }
+  if (soot > 0.0) {
+    float patchy = texture2D(uNoise, vWorld.xz * 0.031 + vec2(0.37, 0.11)).r * 0.75 + texture2D(uNoise, vWorld.xz * 0.13).g * 0.25;
+    float edge = 1.02 - soot * 0.72;
+    float burnt = smoothstep(edge, edge + 0.12, patchy);
+    // (ash lies lighter than what stood upright: a flat face is grey, a wall is black)
+    vec3 ash = mix(vec3(0.05, 0.045, 0.047), vec3(0.2, 0.19, 0.185), smoothstep(0.6, 0.95, N.y) * 0.6) * (0.75 + grain * 0.5);
+    albedo = mix(albedo, ash + albedo * 0.1, burnt * 0.9);
+    glow *= 1.0 - burnt;
+    lamp *= 1.0 - burnt;
+  }
+#endif
   // lit windows look like dark glass by day
   vec3 dayGlass = vec3(0.07, 0.11, 0.18);
-  vec3 surf = mix(albedo, mix(dayGlass, albedo * 0.6, uNight), step(0.5, glow));
+  vec3 surf = mix(albedo, mix(dayGlass, albedo * 0.6, uNight), win);
 
   float ndl = dot(N, uSunDir);
   // soft two-step ramp: a broad wrapped falloff plus a gentle terminator
@@ -99,8 +124,8 @@ void main() {
 
   // town lights
   float flick = 0.92 + 0.08 * sin(uTime * 7.0 + vWorld.x * 3.7 + vWorld.z * 2.3);
-  col += albedo * step(0.5, glow) * glow * uNight * 2.6 * flick;
-  col += albedo * (1.0 - step(0.5, glow)) * glow * (0.35 + uNight * 1.6);      // faint always-on glow (lava, pools)
+  col += albedo * win * glow * uNight * 2.6 * flick;
+  col += albedo * (1.0 - win) * glow * (0.35 + uNight * 1.6);      // faint always-on glow (lava, pools)
   col += surf * vec3(1.0, 0.62, 0.3) * lamp * uNight * 0.9;
 
   // weather: first the shadow of the clouds overhead (lamps and lava keep their own light)
@@ -115,8 +140,13 @@ void main() {
 }
 `;
 
-export function makeWorldMaterial(): THREE.ShaderMaterial {
+/**
+ * `scorch`: the material of the land and the towns on it, which a great fire can char (ruins.ts sets `uScorch`).
+ * Ships, festival strings and scaffolds are drawn with the plain one — a ship at the quay of a burnt town is not burnt.
+ */
+export function makeWorldMaterial(scorch = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
+    defines: scorch ? { SCORCH: 1 } : {},
     vertexShader: VERT,
     fragmentShader: FRAG,
     side: THREE.DoubleSide,
@@ -124,7 +154,7 @@ export function makeWorldMaterial(): THREE.ShaderMaterial {
       uTime: U.uTime, uWind: U.uWind, uCells: U.uCells, uCellKind: U.uCellKind, uCloudShift: U.uCloudShift,
       uSunDir: U.uSunDir, uSunCol: U.uSunCol, uSkyAmb: U.uSkyAmb, uGroundAmb: U.uGroundAmb,
       uNight: U.uNight, uOvercast: U.uOvercast, uVegTint: U.uVegTint, uFlash: U.uFlash, uNoise: U.uNoise,
-      uFogCol: U.uFogCol, uGlowCol: U.uGlowCol, uFog: U.uFog, uSunTrue: U.uSunTrue,
+      uFogCol: U.uFogCol, uGlowCol: U.uGlowCol, uFog: U.uFog, uSunTrue: U.uSunTrue, uScorch: U.uScorch,
     },
   });
 }
