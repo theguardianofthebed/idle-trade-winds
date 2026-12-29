@@ -120,7 +120,9 @@ function variant(key: string, p: Record<string, string | number>, factions?: str
   if (key === 'ev.master' && p.captain) return 'ev.master.captain';
   if (key === 'ev.houseFirst' && !p.had) return 'ev.houseFirst.none';
   // …a town that has won back the rank a great fire took says so (calamity.ts)
-  if (key === 'ev.rankUp' && p.again) return 'ev.rankUp.again';
+  if (key === 'ev.rankUp' && p.again) return p.relief ? 'ev.rankUp.again.relief' : 'ev.rankUp.again';
+  // …and a gift to a town that is winning back what a fire took says what it does there (calamity.ts)
+  if ((key === 'ev.own.sponsor' || key === 'ev.own.patron' || key === 'ev.own.pledge') && p.relief) return key + '.relief';
   // …and a ship of the player's is bailed out by the purse, not by a house
   if (key === 'ev.bailout' && factions?.[0] === OWN_FACTION) return 'ev.bailout.own';
   return key;

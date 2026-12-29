@@ -549,8 +549,9 @@ export interface PortState {
   /** the great fire this town has had (calamity.ts — nothing else reads it): the hour it burnt, the rank it held then,
    *  and the hour it won that rank back (not yet, while this is missing). Since 2026-12-26 (second turn) also the
    *  timber its rebuilding takes: `wood` crates still to be put in of `wood0`, whether it has cried its order for
-   *  them, and the hour the last crate went in. A fire from before that has none of these, and nothing to put in. */
-  fire?: { t: number; rank: number; back?: number; wood?: number; wood0?: number; cried?: boolean; built?: number };
+   *  them, and the hour the last crate went in. A fire from before that has none of these, and nothing to put in.
+   *  `gifts`: the patron's gifts it has been given while winning its rank back (they bring its people home sooner). */
+  fire?: { t: number; rank: number; back?: number; wood?: number; wood0?: number; cried?: boolean; built?: number; gifts?: number };
   /** the hour before which this harbour puts up no new order (it has had one of late: orders.ts) */
   orderRestUntil?: number;
   /** the hour the festival this town has cried is to begin, while one is cried and not yet begun (feast.ts) */

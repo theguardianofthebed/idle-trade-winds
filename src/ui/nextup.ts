@@ -10,6 +10,7 @@
 // line for each kind of thing, the most pressing first. A player with nothing to see to is told so — that the ships
 // are getting on by themselves is what an idle game is for.
 import { BOON, FAVOR_DAILY, blessed, informed } from '../sim/boon';
+import { rebuilding, reliefGifts, reliefOpen } from '../sim/calamity';
 import { bailNeed } from '../sim/crew';
 import { OWN_FACTION, PORT } from '../sim/data';
 import { OWN_MAX, OWN_OVERDRAFT, awaitsWord, canLaunch, canSponsor, cheapestHull, inTheRed, launchCost, ownShips, purse } from '../sim/fleet';
@@ -23,7 +24,7 @@ import { foundingOpen } from './flag';
 import { ICON } from './icons';
 import { L, esc, fmt, portName, t } from './i18n';
 
-export type NudgeKind = 'debt' | 'await' | 'hurt' | 'storm' | 'afloat' | 'hull' | 'found' | 'favor' | 'pledge' | 'patron';
+export type NudgeKind = 'debt' | 'await' | 'hurt' | 'storm' | 'afloat' | 'hull' | 'found' | 'favor' | 'pledge' | 'relief' | 'patron';
 
 /** one thing worth a look */
 export interface Nudge {
@@ -251,6 +252,21 @@ export function nextUp(w: World): Nudge[] {
     out.push({ kind: 'hull', tone: 'good', key: 'next.hull', params: { n: mine.length + 1, gold: fmt(cheapestHull(w)) }, port: yardPort(w), yard: true });
   }
 
+  // a harbour of the player's own (a ship's home, one the fleet is patron of, a home of the flag's house) has burnt,
+  // and a gift now would bring its people home sooner (calamity.ts). Said in the weeks the town is spoken of as
+  // rebuilding and until the first gift: after that the player knows, and the harbour's own panel goes on saying it.
+  const kin = new Set<string>(flagHouse(w) ? houseHomes(flagHouse(w)!) : []);
+  const burnt = ports
+    .filter((p) => reliefOpen(p) && rebuilding(w, p) && !reliefGifts(p) && canSponsor(w, p.id).ok)
+    .map((p) => ({ p, ships: mine.filter((s) => s.homePortId === p.id) }))
+    .filter((x) => x.ships.length > 0 || patronStep(x.p, OWN_FACTION) > 0 || kin.has(x.p.id))
+    .sort((a, b) => b.ships.length - a.ships.length || a.p.id.localeCompare(b.p.id));
+  if (burnt.length) {
+    const b = burnt[0];
+    const key = b.ships.length ? 'next.relief.home' : patronStep(b.p, OWN_FACTION) > 0 ? 'next.relief.patron' : 'next.relief.kin';
+    out.push({ kind: 'relief', tone: '', key, params: { port: portName(b.p.id), ship: b.ships.length ? shipName(b.ships[0]) : '', sponsor: t('own.sponsor') }, port: b.p.id });
+  }
+
   // a patron's step about to slip that one more gift would hold (a pledged step is the purse's own care)
   const fading = ports
     .filter((p) => patronStep(p, OWN_FACTION) > 0 && !patronPledge(p, OWN_FACTION) && slipping(p.id) && canSponsor(w, p.id).ok)
@@ -287,7 +303,7 @@ export function nextUp(w: World): Nudge[] {
 
 /** the picture beside each kind of line */
 const NUDGE_ICON: Record<NudgeKind, string> = {
-  debt: ICON.coin, await: ICON.lantern, hurt: ICON.storm, storm: ICON.storm, afloat: ICON.ship, hull: ICON.ship, found: ICON.faction, favor: ICON.spark, pledge: ICON.port, patron: ICON.port,
+  debt: ICON.coin, await: ICON.lantern, hurt: ICON.storm, storm: ICON.storm, afloat: ICON.ship, hull: ICON.ship, found: ICON.faction, favor: ICON.spark, pledge: ICON.port, relief: ICON.port, patron: ICON.port,
 };
 
 /**

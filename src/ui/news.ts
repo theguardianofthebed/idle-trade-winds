@@ -66,6 +66,7 @@ export const NEWS: NewsItem[] = [
   { n: 38, day: '2026-12-28', id: 'polish4', say: { almanac: 'ui.almanac', chronicle: 'alm.chronicle', grand: 'ui.grand', master: 'fac.master' } },
   { n: 39, day: '2026-12-28', id: 'ruins', say: { growth: 'port.growth' } },
   { n: 40, day: '2026-12-29', id: 'near', say: { chronicle: 'ui.chronicle', gazette: 'gazette.title', away: 'away.title', sea: 'away.sea', back: 'back.title', by: 'away.byShip' } },
+  { n: 41, day: '2026-12-29', id: 'relief', say: { sponsor: 'own.sponsor', growth: 'port.growth', next: 'next.title' } },
 ];
 
 /** the highest number there is: what a player who has seen everything has seen */

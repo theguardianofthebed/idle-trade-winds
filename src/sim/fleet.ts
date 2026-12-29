@@ -13,6 +13,7 @@
 //  - they are never left idle for good: a ship told to hold, or to await
 //    orders, takes up its own trade again after a few days.
 // ---------------------------------------------------------------------------
+import { relieve, reliefGifts, reliefOpen } from './calamity';
 import { bury, emit, fx } from './chronicle';
 import { note } from './daybook';
 import { OWN_FACTION, PORT, openPorts } from './data';
@@ -481,7 +482,8 @@ export function canSponsor(w: World, portId: string): { ok: boolean; why?: strin
   // (not the pirates' free anchorage: the Keeper's gold does not go to them)
   if (!def || !port || def.hidden || port.vacant || def.kind === 'haven') return { ok: false, why: 'own.badPort' };
   // (a harbour remembers only so much: a gift that would not all be remembered is not taken)
-  if (patronGifts(port, OWN_FACTION) > PATRON.cap - 1) return { ok: false, why: 'own.patronFull' };
+  // (… but a burnt town takes what brings its people home, even from a patron it can remember no more of: calamity.ts)
+  if (patronGifts(port, OWN_FACTION) > PATRON.cap - 1 && !reliefOpen(port)) return { ok: false, why: 'own.patronFull' };
   if (purse(w) < giftSize(port)) return { ok: false, why: 'own.noGold' };
   return { ok: true };
 }
@@ -513,13 +515,15 @@ export function sponsor(w: World, portId: string, held = 0): boolean {
     emit(w, { type: 'ev.patronWorks', tag: 'port', weight: 2, portId, factions: [OWN_FACTION], pos: PORT[portId].dock, data: { gold: Math.round(price) } });
   }
   port.prosperity = clamp(port.prosperity + 0.02, 0, 1);
+  // (a town winning back what a great fire took: the gift brings its people home sooner — calamity.ts)
+  const relief = relieve(port) ? reliefGifts(port) : 0;
   const step = patronStep(port, OWN_FACTION);
   // (a pledge follows the patron up: who has promised to keep a step and then climbs higher keeps the higher one)
   if (mine.keep) mine.keep = Math.max(mine.keep, step);
   const rose = step > before;
   emit(w, {
     type: rose ? 'ev.own.patron' : held ? 'ev.own.pledge' : 'ev.own.sponsor', tag: 'player', weight: rose ? 2 : 1, portId, factions: [OWN_FACTION], pos: PORT[portId].dock,
-    data: { gold, step },
+    data: relief ? { gold, step, relief } : { gold, step },
   });
   fx(w, { kind: 'invest', pos: PORT[portId].town, portId });
   return true;

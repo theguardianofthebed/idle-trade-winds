@@ -2,7 +2,7 @@
 import { FACTION, GOOD, GOODS, GOOD_IDS, PORT, WATER, WATERS, waterAt } from '../sim/data';
 import { CONS_BASE, consRate, larderRoom, makes, portNeeds, prodRate, tariffFor, thinnestStaple } from '../sim/economy';
 import { RANK_MAX, SEATS, rankOutlook, riseDays, seatFor } from '../sim/growth';
-import { fireOf, mending, mendDraw, rebuilding, stillBuilding, timberAsked, timberOwed } from '../sim/calamity';
+import { fireOf, mending, mendDraw, peopleBack, rebuilding, relief, reliefGifts, stillBuilding, timberAsked, timberOwed } from '../sim/calamity';
 import { allied } from '../sim/relations';
 import { settleOutlook } from '../sim/settle';
 import { FEAST, feastIn } from '../sim/feast';
@@ -340,6 +340,7 @@ function growthHtml(w: World, port: PortState): string {
   // (the timber a burnt town builds again with: a fifth condition, for as long as it is winning its rank back)
   const asked = timberAsked(port);
   const wood = fire && mending(port) && asked !== null ? { of: asked, left: timberOwed(port)?.left ?? 0 } : null;
+  if (fire && mending(port) && reliefGifts(port) > 0 && !peopleBack(port)) note += `<p class="note growth-relief">${t('port.growth.relief', { n: reliefGifts(port), pct: Math.round((relief(port) - 1) * 100) })}</p>`;
   let out = note + `<p class="growth-now">${t('port.growth.now', { rank: t('rank.' + o.rank) })}${top ? '' : ' ' + t('port.growth.next', { rank: t('rank.' + (o.rank + 1)) })}</p>`;
   if (!top) {
     out += `<ul class="checks">

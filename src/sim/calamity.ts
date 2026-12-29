@@ -37,6 +37,20 @@
 //     rank below the one it began with, and none twice within `spare` days;
 //   - ships are not touched — not a hull, not a hold, not a purse — nor anything of the player's (patronage, a
 //     flag, a home harbour's welcome). It is the town's misfortune, and trade's opportunity;
+//
+// A patron's gift brings the people home (2026-12-29). Measured before this was written (scripts/reliefcheck.ts, six
+// towns burnt on day 700): a burnt town was back in 108 days whether the player gave it nothing, one gift or kept
+// the first seat there for 6,200 gold (108 / 109 / 112, chance ±3) — it waits some 62 days for its people and then
+// its rank's own days of rising, and gold in the chest hastens neither. The one misfortune of the sea that may strike
+// the player's own home harbour was the one the purse could do nothing about. Now every gift given while the town is
+// winning its rank back (`reliefMost` of them at the most, whoever gives) makes its people return that much faster
+// (`relief`): by the town's ordinary rules of growth — the larder still has to feed them — and never past the
+// last crate of timber, which the rise waits for as before. Once the people are back a gift is a gift like any
+// other (`peopleBack`); and a burnt town takes these gifts even from a patron whose standing is full (fleet.ts:
+// canSponsor — found in review: the most devoted patron was the one turned away, for four weeks).
+// What it came to (scripts/reliefcheck.ts, 20 fires on three seas): back after 108 days with nothing, 91 with one
+// gift, 77 with three; no unrest in any.
+//
 //   - other files ask `fireOf` / `rebuilding` / `mending` / `risen` / `oldName` / `timberOwed` / `rebuilt`; none
 //     reads `port.fire` (`timberAsked` for the screen).
 // ---------------------------------------------------------------------------
@@ -90,7 +104,15 @@ export const CALAMITY = {
   chest: 0.25,
   /** … standing this many days (longer than an order for a bare shelf: the need does not pass in a week) */
   cryDays: 10,
+  /** a patron's gift while the town is winning its rank back: its people return this much faster for each gift
+   *  (0 = a gift does nothing for a burnt town, as until 2026-12-29) … */
+  relief: 0.4,
+  /** … for this many gifts at the most (the fourth is a gift like any other) */
+  reliefMost: 3,
 };
+
+/** the share of its rank's room a town must have filled to rise (growth.ts: rankOutlook asks the same) */
+const FULL = 0.92;
 
 /** what a burnt town builds with */
 const WOOD = 'timber' as const;
@@ -106,6 +128,32 @@ export function mending(port: PortState): boolean {
 
 /** the share of a rank's trade a rise asks of this town: less than all of it while it is winning back what a fire took */
 export const oldName = (port: PortState): number => (mending(port) ? CALAMITY.name : 1);
+
+/** the gifts that count toward bringing this town's people home: given since its fire, while it was winning its rank back */
+export const reliefGifts = (port: PortState): number => (mending(port) ? Math.min(CALAMITY.reliefMost, port.fire!.gifts ?? 0) : 0);
+
+/** how much faster than otherwise people come to this town (economy.ts multiplies what growth it has by this): more
+ *  than 1 only in a town that is winning back what a fire took and has been given gifts since */
+export const relief = (port: PortState): number => 1 + CALAMITY.relief * reliefGifts(port);
+
+/** the gifts this town was given while it won its rank back (for the line that tells of its return: growth.ts) */
+export const giftsTold = (port: PortState): number => port.fire?.gifts ?? 0;
+
+/** would a gift given today still hasten this town's people? (the screen asks, to say so before the gift is given) */
+export const reliefOpen = (port: PortState): boolean =>
+  CALAMITY.relief > 0 && mending(port) && (port.fire!.gifts ?? 0) < CALAMITY.reliefMost && !peopleBack(port);
+
+/** has a burnt town the people its next rise asks for again? (from then on a gift hastens nothing, and is not
+ *  counted or told as if it did — found in review: a town waiting only on timber was told its people "come home
+ *  the sooner") */
+export const peopleBack = (port: PortState): boolean => port.pop >= RANK_CAP[port.rank] * FULL;
+
+/** a patron has given this town a gift (fleet.ts: sponsor). True if it counts toward bringing its people home. */
+export function relieve(port: PortState): boolean {
+  if (!reliefOpen(port)) return false;
+  port.fire!.gifts = (port.fire!.gifts ?? 0) + 1;
+  return true;
+}
 
 /** the timber a burnt town is putting back: crates still to go in, and of how many — null for a town that has
  *  none to put in (never burnt, burnt before timber was asked, or done) */

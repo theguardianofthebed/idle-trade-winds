@@ -487,7 +487,7 @@ describe('what a great fire is, is settled in one place', () => {
     const readers = readdirSync(dir).filter((f) => f.endsWith('.ts') && /\.fire\b|\bfire\?:/.test(readFileSync(join(dir, f), 'utf8')));
     expect(readers.sort()).toEqual(['calamity.ts', 'types.ts']);
     const users = readdirSync(dir).filter((f) => f.endsWith('.ts') && /from '\.\/calamity'/.test(readFileSync(join(dir, f), 'utf8')));
-    expect(users.sort()).toEqual(['growth.ts', 'incidents.ts', 'sim.ts']);
+    expect(users.sort()).toEqual(['economy.ts', 'fleet.ts', 'growth.ts', 'incidents.ts', 'sim.ts']);
     // (the screen asks `fireOf` / `rebuilding`, like everybody else)
     for (const d of ['ui', 'render']) {
       const at = join(__dirname, '..', 'src', d);

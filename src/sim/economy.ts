@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
 // Port economy: stock, price, production, appetite — and how they adapt.
 // ---------------------------------------------------------------------------
+import { relief } from './calamity';
 import { emit } from './chronicle';
 import { DAYS_PER_SEASON, FRONTIER_PORTS, GOOD, GOOD_IDS, GOODS, MARKET_PORTS, PORT, openPorts } from './data';
 import { patronStep } from './patron';
@@ -270,7 +271,8 @@ export function dailyPort(w: World, port: PortState) {
   // ...and as far as its rank allows: a village cannot hold a city's people until it has become a town (growth.ts)
   const cap = RANK_CAP[port.rank];
   const room = clamp((cap - port.pop) / (cap * 0.25), 0, 1);
-  const growth = Math.max(0, port.prosperity - 0.45) * GROWTH.rate * room * larder - Math.max(0, 0.45 - port.prosperity) * 0.004 - hunger * hunger * 0.02 - port.unrest * 0.003;
+  // (a town a great fire emptied, and which a patron has given to since, sees its people home sooner: calamity.ts)
+  const growth = Math.max(0, port.prosperity - 0.45) * GROWTH.rate * room * larder * relief(port) - Math.max(0, 0.45 - port.prosperity) * 0.004 - hunger * hunger * 0.02 - port.unrest * 0.003;
   // a town that has lost its rank empties gradually, not overnight
   if (port.pop > cap) port.pop = Math.max(cap, port.pop * 0.99);
   else port.pop = clamp(port.pop * (1 + growth), Math.min(def.pop * 0.6, cap), cap);

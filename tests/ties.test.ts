@@ -167,9 +167,9 @@ describe('what of the sea’s news is close to the player’s ships', () => {
     expect(ko['tie.raider']).toContain('덮친');
     expect(en['tie.raider']).toContain('set upon');
     // the entry of "what is new" that tells of it, with the names it borrows
-    const item = NEWS[NEWS.length - 1];
+    const item = NEWS.find((x) => x.id === 'near')!;
     expect(item.id).toBe('near');
-    expect(item.n).toBe(NEWS[NEWS.length - 2].n + 1);
+    expect(item.n).toBe(NEWS[NEWS.indexOf(item) - 1].n + 1);
     for (const key of Object.values(item.say ?? {})) { expect(ko[key]).toBeTruthy(); expect(en[key]).toBeTruthy(); }
   });
 });

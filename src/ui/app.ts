@@ -13,7 +13,7 @@ import { tradeOutlook } from '../sim/merchants';
 import { FLAG, canFound, canJoin, flagHouse, hasFlag } from '../sim/flag';
 import { patronStep } from '../sim/patron';
 import { feastIn } from '../sim/feast';
-import { stillBuilding } from '../sim/calamity';
+import { reliefOpen, stillBuilding } from '../sim/calamity';
 import { orderAt } from '../sim/orders';
 import type { DesignId, OwnDial, OwnPreset, OwnRules } from '../sim/types';
 import { foundingOpen } from './flag';
@@ -1235,11 +1235,13 @@ export class App {
         const can = canSponsor(w, portId);
         if (!can.ok) { this.toast(t(can.why ?? 'own.badPort'), 'bad'); return; }
         const before = patronStep(w.ports[portId], OWN_FACTION);
+        const helps = reliefOpen(w.ports[portId]);
         if (this.issue({ do: 'sponsor', port: portId }).ok) {
           // a gift that lifts the fleet a step is greeted more warmly than one that only keeps its place
           const step = patronStep(w.ports[portId], OWN_FACTION);
           const port = L(PORT[portId].name);
-          this.toast(step > before ? t('own.patron.toast', { port, step: t('patron.step.' + step) }) : t('own.sponsored.toast', { port }), 'good');
+          // (a gift to a burnt town is greeted for what it does there: calamity.ts)
+          this.toast(helps ? t('own.relief.toast', { port }) : step > before ? t('own.patron.toast', { port, step: t('patron.step.' + step) }) : t('own.sponsored.toast', { port }), 'good');
         }
         break;
       }

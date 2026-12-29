@@ -1,5 +1,6 @@
 // The player's own ships in the interface: the little dock on the left, the
 // orders block in a ship's panel, and the fleet lines in harbour and house panels.
+import { CALAMITY, mending, peopleBack, relief, reliefGifts, reliefOpen } from '../sim/calamity';
 import { BOON, FAVOR_DAILY, blessed, informed } from '../sim/boon';
 import { FACTIONS, OWN_FACTION, PORT } from '../sim/data';
 import { AWAIT_HOURS, awaitsWord, DIALS, HULL_PRICE, FIRST_FAVOR, IDLE_HOURS, OWN_FLOAT, OWN_MAX, RULE_IDS, STRATEGY_IDS, canLaunch, strategyOdd, canOrderSail, canSponsor, cheapestHull, hullAfterLoss, inTheRed, launchCost, ownShips, purse, sponsorCost, type Pay } from '../sim/fleet';
@@ -445,7 +446,7 @@ function perkLine(step: number, kin = false, dues = 0): string {
 /** a pledge the purse cannot pay for is only worth a warning when the step is lost or about to be */
 const PLEDGE_WARN_DAYS = NEXT.fadeDays;
 
-function patronHtml(w: World, portId: string): string {
+export function patronHtml(w: World, portId: string): string {
   const port = w.ports[portId];
   const step = patronStep(port, OWN_FACTION);
   const can = canSponsor(w, portId);
@@ -459,6 +460,14 @@ function patronHtml(w: World, portId: string): string {
     // (said only when it matters: the step is already lost, or will be within days)
     if (can.why === 'own.noGold' && (keep > step || daysToFade(port, OWN_FACTION) <= PLEDGE_WARN_DAYS)) out += `<p class="note own-red">${t('own.patron.kept.short')}</p>`;
   } else if (step) out += `<p class="patron-fade">${esc(fadeLine(port, 'own.patron.fade'))}</p>`;
+  // a town winning back what a great fire took: what a gift does there now, and what the gifts given have done
+  if (mending(port) && CALAMITY.relief > 0) {
+    const n = reliefGifts(port);
+    const faster = Math.round((relief(port) - 1) * 100);
+    const key = reliefOpen(port) ? (n ? 'own.patron.relief.more' : 'own.patron.relief') : peopleBack(port) ? (n ? 'own.patron.relief.done' : '') : 'own.patron.relief.full';
+    if (key) out += `<p class="note patron-relief">${t(key, { n, most: CALAMITY.reliefMost, left: CALAMITY.reliefMost - n, pct: faster, each: Math.round(CALAMITY.relief * 100), growth: t('port.growth') })}</p>`;
+    if (reliefOpen(port) && patronGifts(port, OWN_FACTION) > PATRON.cap - 1) out += `<p class="note patron-relief">${t('own.patron.relief.cap', { most: CALAMITY.reliefMost - n })}</p>`;
+  }
   // the harbour's books: what the gifts have come to, so the player can judge whether this patronage pays
   if (patronGiven(port, OWN_FACTION) > 0) out += `<p class="patron-books"><span>${t('own.patron.given', { gold: gold(patronGiven(port, OWN_FACTION)) })}</span><span>${t('own.patron.gain', { gold: gold(patronGain(port, OWN_FACTION)) })}</span></p>`;
   // at a home of the flag's house the flag already gives part of this: say so, and mark what a gift would really add

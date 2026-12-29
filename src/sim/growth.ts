@@ -23,7 +23,7 @@
 //   generous captain, the crown, or the watcher).
 import { emit, fx } from './chronicle';
 import { DAYS_PER_SEASON, FACTION, GOOD, GOOD_IDS, PORT, openPorts } from './data';
-import { mending, oldName, rebuilt, risen } from './calamity';
+import { giftsTold, mending, oldName, rebuilt, risen } from './calamity';
 import { CONS_BASE, PROD_BASE, RANK_CAP } from './economy';
 import { feastCried, feastDay, herald } from './feast';
 import { granted } from './master';
@@ -91,7 +91,7 @@ export interface RankOutlook {
 /** where a harbour stands on the way to its next rank (also what the inspector shows) */
 export function rankOutlook(port: PortState): RankOutlook {
   const cap = RANK_CAP[port.rank];
-  const needPop = cap * 0.92;
+  const needPop = cap * 0.92; // (calamity.ts FULL says the same: tests/relief.test.ts holds them together)
   const needWorks = worksNeeded(port.rank);
   // (a town winning back the rank a great fire took is asked a little less trade than a newcomer: calamity.ts)
   const needTrade = TRADE_NEEDED[port.rank] * oldName(port);
@@ -134,7 +134,8 @@ function promote(w: World, port: PortState) {
   port.prosperity = clamp(port.prosperity + 0.06, 0, 1);
   // (a town that has won back the rank a great fire took says so, and how long it was: calamity.ts)
   const again = risen(w, port);
-  emit(w, { type: 'ev.rankUp', tag: 'port', weight: 3, portId: port.id, pos: def.dock, data: again ? { rank: port.rank, again } : { rank: port.rank } });
+  const helped = again ? giftsTold(port) : 0;
+  emit(w, { type: 'ev.rankUp', tag: 'port', weight: 3, portId: port.id, pos: def.dock, data: again ? (helped ? { rank: port.rank, again, relief: helped } : { rank: port.rank, again }) : { rank: port.rank } });
   fx(w, { kind: 'festival', pos: def.town, portId: port.id });
   // a bigger town opens a workshop for something it has long had to buy dear
   if (Object.keys(port.crafts).length < port.rank - port.rank0) {
