@@ -4,6 +4,7 @@ import { PORTS, WATERS } from '../sim/data';
 import type { World } from '../sim/types';
 import type { PortInfo } from './towns';
 import { clamp } from './util';
+import type { Box } from './pings';
 
 export type Lang = 'en' | 'ko';
 
@@ -13,7 +14,12 @@ interface Item {
   lastX: number; lastY: number; lastO: number;
   fadeNear: number; fadeFar: number;
   shown: boolean;
+  /** how wide and tall it is drawn (0 = to be measured: its words have changed) */
+  wide: number; tall: number;
 }
+
+/** a harbour's name fainter than this is not kept clear of (it is fading out with distance) */
+const BOX_FAINT = 0.35;
 
 const KIND_FAR: Record<string, number> = { capital: 5200, major: 4200, minor: 3400, village: 2500, haven: 3000, lair: 2100 };
 
@@ -45,7 +51,7 @@ export class Labels {
       el.className = 'ltw-label ' + cls;
       el.style.opacity = '0';
       this.layer.appendChild(el);
-      return { el, x: 0, y: 0, z: 0, lastX: -9999, lastY: -9999, lastO: -1, fadeNear: 0, fadeFar: 1e9, shown: false };
+      return { el, x: 0, y: 0, z: 0, lastX: -9999, lastY: -9999, lastO: -1, fadeNear: 0, fadeFar: 1e9, shown: false, wide: 0, tall: 0 };
     };
     for (const w of WATERS) {
       const it = mk('ltw-water-label') as Item & { name: HTMLSpanElement; bar: HTMLSpanElement };
@@ -80,7 +86,7 @@ export class Labels {
 
   setLang(lang: Lang) {
     this.lang = lang;
-    for (const p of PORTS) this.ports.get(p.id)!.name.textContent = p.name[lang];
+    for (const p of PORTS) { const it = this.ports.get(p.id)!; it.name.textContent = p.name[lang]; it.wide = 0; }
     for (const w of WATERS) this.waters.get(w.id)!.name.textContent = w.name[lang];
     for (const s of this.ships) s.id = null;
   }
@@ -89,7 +95,7 @@ export class Labels {
     for (const [id, it] of this.ports) {
       const v = b[id];
       const text = v ? v.text : '';
-      if (it.badge.textContent !== text) it.badge.textContent = text;
+      if (it.badge.textContent !== text) { it.badge.textContent = text; it.wide = 0; }
       const tone = v?.tone ?? '';
       if (it.badge.dataset.tone !== tone) it.badge.dataset.tone = tone;
     }
@@ -133,7 +139,7 @@ export class Labels {
       it.el.classList.toggle('ltw-hover', hov && !sel);
       // an empty shore has no name on the sea until someone lives there (unless you are looking right at it)
       const vacant = !!world.ports[id]?.vacant;
-      it.el.classList.toggle('ltw-vacant', vacant);
+      if (it.el.classList.contains('ltw-vacant') !== vacant) { it.el.classList.toggle('ltw-vacant', vacant); it.wide = 0; } // (its badge comes and goes)
       this.place(it, camera, w, h, this.showPorts && (vacant ? sel || hov : sel || !this.hidden.has(id)), -4);
     }
     for (const [id, it] of this.waters) {
@@ -153,6 +159,21 @@ export class Labels {
       }
       this.place(it, camera, w, h, !!s, -6);
     }
+  }
+
+  /**
+   * Where the names of the harbours now stand in the window — what the pennants of the player's ships keep clear of
+   * (pings.ts: a ship lies long at a quay, and its pennant used to lie on the harbour's name). A name is measured
+   * once for its words: reading a width makes the page lay itself out.
+   */
+  portBoxes(out: Box[] = []): Box[] {
+    for (const it of this.ports.values()) {
+      if (!it.shown || it.lastO < BOX_FAINT) continue;
+      if (!it.wide) { it.wide = it.el.offsetWidth || 90; it.tall = it.el.offsetHeight || 22; }
+      // (drawn centred over its point: place())
+      out.push({ x0: it.lastX - it.wide / 2, x1: it.lastX + it.wide / 2, y0: it.lastY - it.tall, y1: it.lastY });
+    }
+    return out;
   }
 
   dispose() { this.layer.remove(); }

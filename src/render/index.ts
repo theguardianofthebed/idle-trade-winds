@@ -16,7 +16,7 @@ import { Garlands } from './garland';
 import { Ruins } from './ruins';
 import { buildTerrain, makeShapes, makeShoreTexture, type Shape } from './islands';
 import './labels.css';
-import { Pings, seaAim, type EdgeRoom, type PingShip } from './pings';
+import { Pings, seaAim, type Box, type EdgeRoom, type PingShip } from './pings';
 import { Labels } from './labels';
 import { Beam, DECAL_GLOW, DECAL_RING, DECAL_SELECT, Decals, Gulls, Pillar } from './life';
 import { Ambient, GlowPoints, Particles } from './points';
@@ -242,6 +242,9 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   const pingShips: PingShip[] = [];
   let edgeRoom: EdgeRoom = {};
   const wantedShips: PingShip[] = [];
+  const keepClear: Box[] = [];
+  /** where over the water the pennant of one of the player's ships is pinned, and what is left over the masthead for the swell */
+  const PING_DECK = 4, PING_SWELL = 1.2;
 
   const rig = new CameraRig(canvas, {
     onClick: (x, y) => { if (opts.onPick) opts.onPick(pick(x, y, false)); },
@@ -254,7 +257,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   //  and fifth sailed with a ring on the water but no name over them and no arrow at the edge of the screen)
   const pings = new Pings(container, OWN_MAX);
   // (and a red one for each price that can stand at once — a few to spare, for a build that raises the number)
-  const wantedPings = new Pings(container, Math.max(4, INFAMY.atOnce), { cls: 'ltw-wanted', edge: false });
+  const wantedPings = new Pings(container, Math.max(4, INFAMY.atOnce), { cls: 'ltw-wanted', edge: false, lift: 8, hang: false });
   wantedPings.onClick = (id) => { if (opts.onPick) opts.onPick({ kind: 'ship', id }); };
   pings.onClick = (id, offscreen) => {
     const sel: Selection = { kind: 'ship', id };
@@ -473,7 +476,9 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
         const beat = 0.5 + 0.5 * Math.sin(env.time * 2.4 + i * 2.1);
         decals.add(pose.x, 1.1, pose.z, pose.r * 1.3 + 2.6 * zoomK + beat * 1.2, alert ? MINE_ALERT : MINE, 0.5 + 0.25 * beat, DECAL_RING, 0.08, 0, 1.2);
         const chosen = !!selection && selection.kind === 'ship' && selection.id === s.id;
-        pingShips.push({ id: s.id, name: s.name[lang], x: pose.x, y: pose.y + 4, z: pose.z, alert, selected: chosen });
+        // (the pennant does not ride the swell with its ship: one that rose and fell beside a harbour's name stepped
+        //  over the name and back with every wave — it stands at a height of its own, the masthead's with room for the swell)
+        pingShips.push({ id: s.id, name: s.name[lang], x: pose.x, y: PING_DECK, z: pose.z, alert, selected: chosen, top: pose.top + PING_SWELL });
       }
     }
     // a pirate with a price on the captain's head: a red ring on the water and the name the sea knows him by.
@@ -489,7 +494,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       const beat = 0.5 + 0.5 * Math.sin(env.time * 1.7 + i * 1.3);
       decals.add(pose.x, 1.1, pose.z, pose.r * 1.3 + 2.6 * zoomK + beat * 1.0, WANTED, 0.45 + 0.25 * beat, DECAL_RING, 0.08, 0, 1.2);
       const chosen = !!selection && selection.kind === 'ship' && selection.id === s.id;
-      wantedShips.push({ id: s.id, name: opts.wantedName?.(price.byname) || s.name[lang], x: pose.x, y: pose.y + pose.r * 2.1, z: pose.z, alert: false, selected: chosen });
+      wantedShips.push({ id: s.id, name: opts.wantedName?.(price.byname) || s.name[lang], x: pose.x, y: pose.r * 2.1, z: pose.z, alert: false, selected: chosen });
     }
     const mark = (sel: Selection, strong: boolean) => {
       if (!sel) return;
@@ -555,9 +560,13 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     labels.showPorts = overlays.labels;
     labels.showWaters = overlays.danger;
     labels.update(cam, cssW, cssH, world, labelShips);
+    // (the pennants keep clear of the harbours' names, and those of the player's ships of the red ones besides)
+    keepClear.length = 0;
+    if (overlays.labels) labels.portBoxes(keepClear);
+    wantedPings.update(cam, cssW, cssH, wantedShips, keepClear);
+    wantedPings.boxes(keepClear);
     pings.visible = overlays.mine;
-    pings.update(cam, cssW, cssH, pingShips);
-    wantedPings.update(cam, cssW, cssH, wantedShips);
+    pings.update(cam, cssW, cssH, pingShips, keepClear);
 
     // draw
     renderer.info.reset();

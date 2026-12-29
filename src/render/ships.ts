@@ -267,7 +267,7 @@ function buildDesign(m: Mesher, design: Drawn, factionId: string): { L: number; 
   return { L, lantern: sternLantern(m, sx, sdk + 0.3) };
 }
 
-export interface ShipGeo { geo: THREE.BufferGeometry; lantern: [number, number, number]; lanternCol: RGB; len: number }
+export interface ShipGeo { geo: THREE.BufferGeometry; lantern: [number, number, number]; lanternCol: RGB; len: number; /** how high the tallest thing aboard stands over the water, in the model's own measure (the name pennant floats over it: pings.ts) */ top: number }
 
 function buildShip(kind: Ship['kind'], factionId: string, cls: number, design: Drawn | null = null, wanted = false): ShipGeo {
   const f = FACTION[factionId];
@@ -380,7 +380,10 @@ function buildShip(kind: Ship['kind'], factionId: string, cls: number, design: D
     m.box(sx + 0.5, st[0].dk + 0.4, 0, 0.1, 1.4, 0.1, gold);
     m.fx({ glow: 1 }); m.box(sx + 0.5, st[0].dk + 1.8, 0, 0.36, 0.46, 0.36, mul3(lanternCol, 1.8)); m.fx({});
   }
-  return { geo: m.build(), lantern, lanternCol, len: L };
+  const geo = m.build();
+  geo.computeBoundingBox();
+  const top = geo.boundingBox ? Math.max(0, geo.boundingBox.max.y) : L;
+  return { geo, lantern, lanternCol, len: L, top };
 }
 
 /** the mesh of one shape (shipShape) in one house's colours */
@@ -478,7 +481,7 @@ interface View {
   wakeK: number;
 }
 
-export interface ShipPose { x: number; y: number; z: number; r: number; heading: number }
+export interface ShipPose { x: number; y: number; z: number; r: number; heading: number; /** the masthead: so far over `y` */ top: number }
 
 export class Ships {
   group = new THREE.Group();
@@ -547,7 +550,7 @@ export class Ships {
   pose(id: string): ShipPose | null {
     const v = this.views.get(id);
     if (!v || v.gone) return null;
-    return { x: v.x, y: v.y, z: v.z, r: v.info.len * 0.5 * v.scale, heading: v.heading };
+    return { x: v.x, y: v.y, z: v.z, r: v.info.len * 0.5 * v.scale, heading: v.heading, top: v.info.top * v.scale };
   }
   forEachPose(fn: (id: string, x: number, y: number, z: number, r: number) => void) {
     for (const v of this.views.values()) if (!v.gone && v.sink < 0) fn(v.id, v.x, v.y, v.z, v.info.len * 0.5 * v.scale);
