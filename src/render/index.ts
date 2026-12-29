@@ -16,7 +16,7 @@ import { Garlands } from './garland';
 import { Ruins } from './ruins';
 import { buildTerrain, makeShapes, makeShoreTexture, type Shape } from './islands';
 import './labels.css';
-import { Pings, type PingShip } from './pings';
+import { Pings, seaAim, type EdgeRoom, type PingShip } from './pings';
 import { Labels } from './labels';
 import { Beam, DECAL_GLOW, DECAL_RING, DECAL_SELECT, Decals, Gulls, Pillar } from './life';
 import { Ambient, GlowPoints, Particles } from './points';
@@ -57,8 +57,12 @@ export interface WorldRenderer {
   focusOn(target: Vec2 | Selection, opts?: { distance?: number; instant?: boolean }): void;
   follow(shipId: string | null): void;
   setOverlays(o: Partial<Overlays>): void;
-  /** so many pixels on the right of the window are under a panel: the pennants of ships out of view keep clear of it */
-  setEdgeRoom(right: number): void;
+  /**
+   * What of the window lies under the interface (a bare number: so many pixels on the right, under the side panel):
+   * the pennants of ships out of view keep clear of it, and the NEXT flight or follow sets its thing in the middle
+   * of the sea that is left (tell of the room before flying). Telling of it moves nothing — not even a followed ship.
+   */
+  setEdgeRoom(room: number | EdgeRoom): void;
   setLang(lang: Lang): void;
   setPortBadges(b: Record<string, { text: string; tone?: 'good' | 'warn' | 'bad' | 'info' }>): void;
   screenOf(pos: Vec2, height?: number): { x: number; y: number; visible: boolean };
@@ -236,6 +240,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   const route = { pts: routeBuf, n: 0 };
   const labelShips: { id: string; name: string; kind: string; x: number; y: number; z: number }[] = [];
   const pingShips: PingShip[] = [];
+  let edgeRoom: EdgeRoom = {};
   const wantedShips: PingShip[] = [];
 
   const rig = new CameraRig(canvas, {
@@ -253,8 +258,9 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   wantedPings.onClick = (id) => { if (opts.onPick) opts.onPick({ kind: 'ship', id }); };
   pings.onClick = (id, offscreen) => {
     const sel: Selection = { kind: 'ship', id };
-    if (offscreen) focusOn(sel);
+    // (the choice first: it opens the side panel, and the flight is aimed at the sea that is left beside it)
     if (opts.onPick) opts.onPick(sel);
+    if (offscreen) focusOn(sel);
   };
   let badges: Record<string, { text: string; tone?: string }> = {};
   wire();
@@ -334,6 +340,15 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
   const governor = new ResGovernor();
 
   // --- layout ------------------------------------------------------------------
+  /**
+   * Where a thing flown to is to stand: the middle of the sea the interface leaves to be seen (pings.ts: seaAim).
+   * Taken when a flight or a follow begins (focusOn · follow) from the room known then — so whoever opens a panel
+   * and flies tells of the room first. Not taken again while a ship is followed: a card opening must not slide the view.
+   */
+  function aim() {
+    const a = seaAim(cssW, cssH, edgeRoom);
+    rig.aimX = a.x; rig.aimY = a.y; rig.viewH = cssH;
+  }
   function resize() {
     cssW = Math.max(1, container.clientWidth);
     cssH = Math.max(1, container.clientHeight);
@@ -342,6 +357,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
     renderer.setSize(cssW, cssH, false);
     stage.post.setSize(cssW, cssH, pixelRatio);
     rig.setAspect(cssW / cssH);
+    rig.viewH = cssH;
   }
   const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { if (!disposed) resize(); }) : null;
   ro?.observe(container);
@@ -593,6 +609,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       }
     } else { x = target.x; z = target.y; }
     if (followId && !('kind' in target && target.kind === 'ship' && target.id === followId)) { followId = null; rig.following = false; }
+    aim();
     rig.flyTo(x, z, dist, !!o.instant);
   }
 
@@ -607,6 +624,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       rig.following = !!id;
       if (id) {
         const pose = stage.ships.pose(id);
+        aim();
         if (pose) rig.flyTo(pose.x, pose.z, Math.min(rig.gdist, 360));
       }
     },
@@ -616,7 +634,12 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       stage.winds.setVisible(overlays.lanes);
       stage.weather.group.visible = overlays.weather;
     },
-    setEdgeRoom(right) { pings.room = Math.max(0, right); pings.pad.r = 26 + pings.room; wantedPings.pad.r = pings.pad.r; },
+    setEdgeRoom(room) {
+      edgeRoom = typeof room === 'number' ? { right: room } : room;
+      pings.setRoom(edgeRoom);
+      wantedPings.setRoom(edgeRoom);
+      // (the aim of the view is not touched here: focusOn and follow take it when they begin)
+    },
     setLang(l) { lang = l; labels.setLang(l); },
     setPortBadges(b) { badges = b; labels.setBadges(b); },
     screenOf(pos, height = 0) {

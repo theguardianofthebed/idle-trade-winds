@@ -783,6 +783,16 @@ b.rel1, b.rel2 { color: var(--good); }
 /* (the almanac is a panel, and without the blur its sheet let the ship list and the chronicle show through the tables) */
 .q-low .almanac { background: linear-gradient(180deg, rgb(16, 28, 46), rgb(9, 17, 30)); }
 .petitions.hushed { display: none; }
+/* a short window with a card over the petitions: the stack is folded into one bar (app.ts: foldPets) */
+.pet-fold { display: none; align-items: center; gap: 8px; padding: 7px 12px 7px 10px; font-size: 12.5px; color: var(--gold); cursor: pointer; text-align: left; border-color: rgba(255, 226, 166, 0.5); }
+.pet-fold svg { width: 16px; height: 16px; flex: none; }
+.pet-fold b { font-family: var(--ltw-font-display); font-weight: 600; }
+.pet-fold small { margin-left: auto; color: var(--muted); font-size: 11px; }
+.pet-fold:hover, .pet-fold:focus-visible { color: var(--gold-hi); border-color: rgba(255, 226, 166, 0.8); }
+.petitions.folded > .pet-fold { display: flex; }
+/* come back by themselves, the buttons stand where the bar was: no pointer for a moment (anchor.ts: PETS_SETTLE_MS) */
+.petitions.settling button { pointer-events: none; }
+.petitions.folded > :not(.pet-fold) { display: none; }
 .q-low .overlay.menu { backdrop-filter: none; }
 
 /* harbour standing: what it is, and what it lacks to rise */

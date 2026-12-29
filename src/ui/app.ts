@@ -21,23 +21,24 @@ import { awayHtml, awayNextHtml, markNow, wasAway, type AwayMark } from './daybo
 import { NEWS_LATEST } from './news';
 import { cardOnContinue, catchingHtml, catchingParts, newsCardHtml, seenAfter, seenAtFirst, takeOver, welcomeHtml, welcomeHullHtml, welcomeNowHtml, type Card } from './welcome';
 import { FACE_PAGES, awaiting, faceChoices, fleetDockHtml, helpLines, liveDecision, newFleetUi, retireAsk, type FleetUi } from './fleet';
-import type { ChronicleEvent, FxEvent, Selection, Vec2, World } from '../sim/types';
+import type { ChronicleEvent, FxEvent, Petition, Selection, Vec2, World } from '../sim/types';
 import { ALM_TABS, almanacHtml, filterChips, gazetteHtml, headlineRow, passes, type AlmTab, type ChronFilter } from './almanac';
 import { tieCtx, tieHtml, tieOf } from './ties';
 import { ICON } from './icons';
 import { L, bindWorld, clock, dayOf, ent, esc, eventHtml, factionName, fmt, getLang, ownFounded, setLang, t, tx, type Lang } from './i18n';
 import { dangerLevel, feastWhen, findEvent, inspectorHtml, portKind, portStatusChips, wantedChip } from './inspector';
-import { bannerPlace, holdAt, menuTabStop, scrollFor, type Block } from './anchor';
+import { PETS_FOLD_UNDER, bannerPlace, foldPetitions, petsSettling, holdAt, menuTabStop, scrollFor, type Block } from './anchor';
+import type { Box, EdgeRoom } from '../render/pings';
 import { Sound, type Sky } from './audio';
 import { parseSeed, type SlotMeta } from '../saves';
-import { syncPetitions } from './petitions';
+import { petitionExpiry, syncPetitions } from './petitions';
 import { BUILD } from '../version';
 import { versionLine } from './newer';
 
 /** the part of the 3D renderer the interface talks to */
 export interface RendererLike {
   setSelection(sel: Selection): void;
-  setEdgeRoom(right: number): void;
+  setEdgeRoom(room: number | EdgeRoom): void;
   setHover(sel: Selection): void;
   focusOn(target: Vec2 | Selection, opts?: { distance?: number; instant?: boolean }): void;
   follow(shipId: string | null): void;
@@ -120,6 +121,8 @@ export interface AppHost {
 export const SPEEDS = [1, 3, 8, 24];
 /** how much of the right of the window the side panel takes while it is open (styles.css: .insp — its width and the gap beside it) */
 const INSP_WIDE = 398;
+/** what the cards and the petitions stand off from the right of the window while the side panel is open (styles.css: .has-insp .petitions) */
+const BESIDE_PANEL = INSP_WIDE + 14;
 /** game hours per real second at speed 1 (one day a minute) */
 export const BASE_RATE = 0.4;
 
@@ -154,6 +157,17 @@ export class App {
   /** the speed the game slowed itself down from when a ship began to wait for an order (null: it did not, or the player has set a speed since) */
   private slowedFrom: number | null = null;
   private petSize: ResizeObserver | null = null;
+  private edgeSize: ResizeObserver | null = null;
+  /** the pieces of the interface that lie over the sea are measured again: now (`soon`) and once they have slid into place (`late`); < 0: not due */
+  private edgeDue = { soon: -1, late: -1 };
+  /** the card under which the player unfolded the petitions in a short window (null: none): they stay unfolded
+   *  while THAT card is up — another card, coming in its place, folds them again if it must */
+  private petsUnfoldedUnder: object | null = null;
+  /** the dawn ledger that is up (a new one each morning: this.petsUnfoldedUnder) */
+  private ledgerUp: object = {};
+  /** when the petitions last unfolded by themselves (anchor.ts: petsSettling) */
+  private petsSettleAt: number | null = null;
+  private lastCardUp: object | null = null;
   /** did the player do anything while the game stood slowed for a waiting ship? */
   private answered = false;
   /** the last such wait ended with no word from the player: the game does not slow itself again until they do something */
@@ -337,7 +351,7 @@ export class App {
       feed: q('.feed'), feedChips: q('.feed-chips'), feedList: q('.feed-list'), insp: q('.insp'), inspBody: q('.insp-body'),
       petitions: q('.petitions'), gazette: q('.gazette'), away: q('.awaycard'), toasts: q('.toasts'), tip: q('.tip'), almanac: q('.almanac'), almBody: q('.alm-body'),
       menu: q('.overlay.menu'), intro: q('.overlay.intro'), banner: q('.banner'), speeds: q('.speeds'), toggles: q('.toggles'),
-      dock: q('.fleet-dock'), pickbar: q('.pickbar'), slots: q('.slots'), guide: q('.guide'),
+      dock: q('.fleet-dock'), top: q('.topbar'), pickbar: q('.pickbar'), slots: q('.slots'), guide: q('.guide'),
     };
     this.last = {};
     this.lastFeedId = -1;
@@ -351,6 +365,10 @@ export class App {
       const pets = this.el.petitions, ui = this.el.ui;
       this.petSize = new ResizeObserver(() => ui.style.setProperty('--pet-h', `${pets.offsetHeight}px`));
       this.petSize.observe(pets);
+      // (and what lies over the sea is measured again when any of it changes its size: this.seaRoom)
+      this.edgeSize?.disconnect();
+      this.edgeSize = new ResizeObserver(() => this.edgesSoon());
+      for (const k of ['toggles', 'dock', 'feed', 'petitions', 'gazette', 'away'] as const) this.edgeSize.observe(this.el[k]);
     }
   }
 
@@ -359,6 +377,7 @@ export class App {
     const root = this.root;
     root.addEventListener('pointerdown', () => { this.pointerDown = true; this.dialByKey = false; });
     window.addEventListener('pointerup', () => (this.pointerDown = false));
+    window.addEventListener('resize', () => this.edgesSoon(), { passive: true });
     window.addEventListener('pointermove', (e) => {
       this.mouse.x = e.clientX;
       this.mouse.y = e.clientY;
@@ -560,6 +579,7 @@ export class App {
       case 'news-jump': this.el.away.querySelector('.nw-h')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); break;
       case 'away-off': this.setNotify('away', false); this.toast(t('away.off.done'), ''); break;
       case 'away-fleet': this.closeAway(true); this.select({ kind: 'faction', id: OWN_FACTION }, true); break;
+      case 'pets-unfold': this.unfoldPets(); break;
       case 'pets-peek': this.petsPeek = !this.petsPeek; this.renderPetitions(); break;
       case 'banner': if (this.bannerEv) this.focusEvent(this.bannerEv.id); break;
       case 'saves': if (!this.menuOpen) this.toggleMenu(); this.el.slots.scrollIntoView({ block: 'center' }); break;
@@ -867,9 +887,10 @@ export class App {
     this.host.renderer?.setSelection(sel);
     // (the side panel covers the right of the window while something is chosen: a ship out of view that way is
     //  pointed to from the panel's edge, not from under it)
-    this.host.renderer?.setEdgeRoom(sel ? INSP_WIDE : 0);
+    //  (told of below, once the window knows of the panel: the cards and the petitions step aside for it)
     if (this.following && (!sel || sel.kind !== 'ship' || sel.id !== this.following)) this.setFollow(null);
     this.el.ui.classList.toggle('has-insp', !!sel);
+    this.sendEdges();
     this.el.insp.classList.toggle('open', !!sel);
     if (sel) {
       this.el.inspBody.scrollTop = 0;
@@ -959,13 +980,14 @@ export class App {
     const e = findEvent(this.w, id);
     if (!e) return;
     const ship = e.ships?.map((sid) => this.w.ships.find((s) => s.id === sid && s.alive)).find(Boolean);
-    if (e.pos) this.host.renderer?.focusOn(e.pos);
     if (ship && !e.pos) this.select({ kind: 'ship', id: ship.id }, true);
     else if (ship) this.select({ kind: 'ship', id: ship.id });
     else if (e.portId) this.select({ kind: 'port', id: e.portId }, !e.pos);
     else if (e.waterId) this.select({ kind: 'water', id: e.waterId }, !e.pos);
     else if (e.factions?.[0]) this.select({ kind: 'faction', id: e.factions[0] });
     else if (e.ships?.[0]) this.select({ kind: 'ship', id: e.ships[0] });
+    // (the place last: the choice has opened the side panel, and the flight is aimed at the sea beside it)
+    if (e.pos) this.host.renderer?.focusOn(e.pos);
   }
 
   /**
@@ -1500,6 +1522,129 @@ export class App {
     if (this.pointerDown) return;
     if (!this.w.petitions.length) this.petsPeek = false;
     syncPetitions(this.el.petitions, this.w, this.host.settings.petCards ? 'cards' : this.petsPeek ? 'both' : 'chip');
+    this.foldPets();
+  }
+
+  /**
+   * In a short window a card (the dawn ledger, "welcome back", "while you were away") and the petitions under it do
+   * not both fit: the card was squeezed until its own buttons were below the scroll. While such a card is up and
+   * cramped, the petitions are folded into one small bar (anchor.ts: foldPetitions) — they wait as they always did,
+   * and their hours run as they always did; the player unfolds them with the bar, and they come back by themselves
+   * when the card is closed. (Folded with a class on the stack itself: --pet-h follows.)
+   */
+  private foldPets() {
+    const pets = this.el.petitions;
+    const up = this.cardUp();
+    // (unfolded under one card is not unfolded under the next: the ledger at dawn, the card after the days sailed at once)
+    if (this.petsUnfoldedUnder && this.petsUnfoldedUnder !== up?.id) this.petsUnfoldedUnder = null;
+    if (this.catching || this.pointerDown) return;
+    const card = up?.el ?? null;
+    const unfolded = !!this.petsUnfoldedUnder;
+    // (with the cards switched off the stack is already one small lantern — and under it, the cards the player asked to see)
+    const cards = this.host.settings.petCards ? pets.querySelectorAll('.petition').length : 0;
+    const folded = pets.classList.contains('folded');
+    const wants = !!card && cards > 0 && !unfolded && window.innerHeight <= PETS_FOLD_UNDER;
+    // (the card is measured only while it matters: a card is up over open petitions in a short window)
+    const fold = foldPetitions({ winH: window.innerHeight, card: !!card, cards, unfolded, folded, cramped: wants && !folded && card!.scrollHeight > card!.clientHeight + 2 });
+    if (fold !== folded) {
+      pets.classList.toggle('folded', fold);
+      // (come back by themselves, their buttons stand where the bar was: held back for a moment — this.settlePets)
+      if (!fold) { this.petsSettleAt = performance.now(); pets.classList.add('settling'); }
+    }
+    if (!fold) return;
+    let bar = pets.querySelector<HTMLButtonElement>('.pet-fold');
+    if (!bar) {
+      bar = document.createElement('button');
+      bar.type = 'button';
+      bar.className = 'pet-fold panel';
+      bar.dataset.act = 'pets-unfold';
+      bar.innerHTML = `${ICON.lantern}<b></b><small></small>`;
+      pets.prepend(bar);
+    }
+    const soonest = this.w.petitions.reduce<Petition | null>((a, p) => (!a || p.expiresT < a.expiresT ? p : a), null);
+    const label = t('pet.fold', { n: this.w.petitions.length }), left = soonest ? petitionExpiry(this.w, soonest) : '';
+    const b = bar.querySelector('b')!, small = bar.querySelector('small')!;
+    if (b.textContent !== label) { b.textContent = label; bar.title = t('pet.fold.tip'); }
+    if (small.textContent !== left) small.textContent = left;
+  }
+  /** the card that stands over the petitions just now, and what tells it from the next one */
+  private cardUp(): { el: HTMLElement; id: object } | null {
+    if (this.el.away.classList.contains('open')) return { el: this.el.away, id: this.awayCard ?? this.el.away };
+    if (this.el.gazette.classList.contains('open')) return { el: this.el.gazette, id: this.ledgerUp };
+    return null;
+  }
+  private unfoldPets() {
+    const pets = this.el.petitions;
+    const held = document.activeElement === pets.querySelector('.pet-fold');
+    this.petsUnfoldedUnder = this.cardUp()?.id ?? null;
+    // (the buttons that take the bar's place are held back for a moment here too: the second press of a double
+    //  click on the bar would land on "bless the ship")
+    pets.classList.remove('folded');
+    pets.classList.add('settling');
+    this.petsSettleAt = performance.now();
+    // (the bar is gone from under the keyboard: the first thing that can be answered takes its place)
+    if (held) pets.querySelector<HTMLElement>('.petition button:not(:disabled), .pet-chip')?.focus({ preventScroll: true });
+  }
+  /** each frame: the buttons of petitions that came back by themselves take the pointer again after a moment */
+  private settlePets() {
+    if (this.petsSettleAt == null || petsSettling(performance.now(), this.petsSettleAt)) return;
+    this.petsSettleAt = null;
+    this.el.petitions.classList.remove('settling');
+  }
+
+  /**
+   * What of the window lies under the interface just now (render/pings.ts: EdgeRoom) — the side panel wholly, and
+   * the pieces that stand in the sea: the buttons and the list of ships on the left, the chronicle, an open card,
+   * the petitions. Measured where they will stand, not where they are sliding from: the things on the right are
+   * placed by whether the panel is open.
+   */
+  private seaRoom(): EdgeRoom {
+    const right = this.sel ? INSP_WIDE : 0;
+    if (this.introOpen) return { right };
+    const ui = this.el.ui, e = this.el;
+    const win = ui.clientWidth;
+    const blocks: Box[] = [];
+    const add = (el: HTMLElement, fromRight?: number) => {
+      const wide = el.offsetWidth, tall = el.offsetHeight;
+      if (!wide || !tall) return;
+      let x = 0, y = 0;
+      for (let n: HTMLElement | null = el; n && n !== ui; n = n.offsetParent as HTMLElement | null) { x += n.offsetLeft; y += n.offsetTop; }
+      if (fromRight != null) x = win - fromRight - wide;
+      blocks.push({ x0: x, y0: y, x1: x + wide, y1: y + tall });
+    };
+    add(e.toggles);
+    add(e.dock);
+    add(e.feed);
+    const beside = this.sel ? BESIDE_PANEL : 14;
+    if (!e.petitions.classList.contains('hushed')) add(e.petitions, beside);
+    if (e.gazette.classList.contains('open')) add(e.gazette, beside);
+    if (e.away.classList.contains('open')) add(e.away, beside);
+    return { right, top: e.top.offsetTop + e.top.offsetHeight, blocks };
+  }
+  private sendEdges() {
+    this.host.renderer?.setEdgeRoom(this.seaRoom());
+    // (and once more when what was sliding has come to rest: the chronicle folding, a card growing)
+    this.edgeDue.soon = -1;
+    this.edgeDue.late = 0.7;
+  }
+  private edgesSoon() {
+    if (this.edgeDue.soon < 0) this.edgeDue.soon = 0.05;
+  }
+  /** each frame: has anything that lies over the sea been opened or shut? (what is open is asked, nothing is measured) */
+  private watchEdges(dt: number) {
+    const e = this.el;
+    const open = (el: HTMLElement) => (el.classList.contains('open') ? 1 : 0);
+    const stamp = `${open(e.gazette)}${open(e.away)}|${e.feed.classList.contains('shut') ? 1 : 0}|${e.petitions.className}|${this.introOpen ? 1 : 0}`;
+    if (this.last.edges !== stamp || this.lastCardUp !== (this.cardUp()?.id ?? null)) {
+      this.lastCardUp = this.cardUp()?.id ?? null;
+      this.last.edges = stamp;
+      this.foldPets();
+      this.edgesSoon();
+    }
+    this.settlePets();
+    const d = this.edgeDue;
+    if (d.soon >= 0 && (d.soon -= dt) < 0) this.sendEdges();
+    else if (d.late >= 0 && (d.late -= dt) < 0) this.host.renderer?.setEdgeRoom(this.seaRoom());
   }
 
   private renderBadges() {
@@ -1541,6 +1686,7 @@ export class App {
     if (!html) return;
     this.el.gazette.innerHTML = html;
     this.el.gazette.classList.add('open');
+    this.ledgerUp = {};
     this.timers.gazette = SPEEDS[this.speedIdx] >= 24 ? 7 : 14;
   }
 
@@ -1756,6 +1902,7 @@ export class App {
     this.renderRibbon();
     this.renderFeed();
     this.renderBanner(dt);
+    this.watchEdges(dt);
     this.cinema(dt);
     if (this.catching) this.renderCatching();
     const day = Math.floor(w.t / 24);

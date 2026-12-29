@@ -637,6 +637,8 @@ export const en: Record<string, string> = {
   'pet.expires': 'fades in {n}h',
   'pet.expires.days': 'fades in {n}d',
   'pet.chip': 'Petitions: {n}',
+  'pet.fold': 'Petitions: {n} — unfold',
+  'pet.fold.tip': 'Folded so the card above can be read whole. The petitions wait as they were — press to unfold.',
   'pet.title': 'A petition',
 
   // --- deeds
@@ -1615,6 +1617,8 @@ export const en: Record<string, string> = {
   'news.near.how': 'When news of the sea — a great fire, a pirate with a price on the head, a house’s new master, a charter sold — has to do with your own ships, a few words after the sentence now say how: “home harbour of the Silverwind”, “a harbour you sponsor”, “a pirate ship that has set upon your ships” (and, under a house’s flag, the house by name). You will find them in the “{chronicle}”, in “{gazette}” and in the great news at the top of the screen. “{sea}” on the “{away}” card tells such things a little nearer the top (and, when they are great news, does not fold them away after a short absence), and “{back}” now lists what happened on the sea in those days that is close to your ships. “{by}” on the “{away}” card also says “mostly A ↔ B” of a ship that sailed more than half its voyages of those days on one run. The rules of the sea are as they were.',
   'news.relief': 'A gift to a burnt harbour brings its people home sooner',
   'news.relief.how': 'Measured: a town struck by a great fire took some 108 days to win its rank back whether you were its patron or not — when a ship’s home harbour burnt there was nothing to be done. Now, until the town is full of people again, each gift (“{sponsor}”) brings them home 40% faster, up to three gifts. By measure one gift saves about a fortnight and three about a month (less for the very greatest city). When a ship’s home harbour, a harbour you are patron of, or a home of the house whose flag you fly burns, “{next}” says so, and the harbour’s “{growth}” box tells what the gifts are doing.',
+  'news.small': 'Nothing hidden in a small window',
+  'news.small.how': 'The name of a ship of yours that is out of view no longer slides under the list of ships or the chronicle on the left: it stands on the edge of the sea that can be seen. “{locate}” brings a ship or a harbour not to the middle of the window but to the middle of the sea left between the side panel and the cards. And in a short window, when a card such as “{back}” cannot be seen whole, the “{pets}” cards under it fold into one line — the petitions wait as they did, and a press on the line unfolds them.',
   'news.ruins': 'A burnt town looks burnt, and is seen to build again',
   'news.ruins.how': 'Draw near a harbour that has had a great fire and it now looks like a town that burnt — roofs and ground about its middle are charred in patches, and no lamp is lit at night in a charred house. From a couple of days on, scaffolds of new timber go up among the houses one by one; there are more of them as the timber for the rebuilding goes in, and the soot clears as the days pass (it stays longer where the timber is slow to come). How much of the timber has gone in is told under “{growth}” in the harbour’s panel. And a wanted pirate’s long red streamer no longer stands out stiff as a spar: it hangs and flies. Only what is seen has changed — the rules of the sea are as they were.',
   'news.masters': 'Every house has a master, and the houses grow and dwindle with the years',

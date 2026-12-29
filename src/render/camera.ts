@@ -10,6 +10,60 @@ import { clamp, lerp, smooth } from './util';
 export const MIN_DIST = 78;
 export const MAX_DIST = 2750;
 
+/** how steeply the camera looks down from so far off (`off`: what the player has tilted it by) */
+export function pitchAt(dist: number, off = 0): number {
+  return clamp(lerp(0.4, 0.99, smooth(70, 1700, dist)) + off, 0.13, 1.5);
+}
+
+/** the lead of the view is never longer than this much of the camera's distance (seaShift) */
+export const LEAD_MOST = 0.9;
+/** how steeply (the downward part of its direction) a line of sight must fall for a lead to be taken from it: none
+ *  at `none` and flatter, all of it from `all` — between, it fades, so that tilting the view flat never jolts it */
+export const LEAD_FALL = { none: 0.03, all: 0.2 };
+
+/**
+ * How far over the sea the point seen `px` pixels right of and `py` below the place of the point looked at lies from
+ * that point (world x, z) — for a camera `dist` off, looking down at `pitch`, turned by `yaw`, in a
+ * window `viewH` pixels tall. Looking at a thing less this much puts the thing at that place in the window.
+ * Bounded and without a jump anywhere: it is held under LEAD_MOST of `dist` (bent gently from half of that, exact
+ * below), and fades to nothing as that place in the window comes to look along the sea and at the sky (LEAD_FALL).
+ */
+export function seaShift(px: number, py: number, viewH: number, fovDeg: number, dist: number, pitch: number, yaw: number): { x: number; z: number } {
+  if ((!px && !py) || !(viewH > 0)) return { x: 0, z: 0 };
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  // the eye, and the way it looks (CameraRig.apply)
+  const ex = Math.sin(yaw) * cp * dist, ey = sp * dist + 3, ez = Math.cos(yaw) * cp * dist;
+  let fx = -ex, fy = 3 + dist * 0.01 - ey, fz = -ez;
+  const fl = Math.hypot(fx, fy, fz) || 1;
+  fx /= fl; fy /= fl; fz /= fl;
+  // right = forward × up, up = right × forward
+  let rx = -fz, rz = fx;
+  const rl = Math.hypot(rx, rz) || 1;
+  rx /= rl; rz /= rl;
+  const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
+  const k = Math.tan((fovDeg * Math.PI) / 360) / (viewH / 2);
+  // (the camera looks a little over the sea: the point of the sea it is set on stands a hair above the middle of the
+  //  window — `b0`. The shift is counted from there, so that no aim is no shift at all)
+  const depth = -(ex * fx + ey * fy + ez * fz);
+  const b0 = -(ex * ux + ey * uy + ez * uz) / depth;
+  const a = px * k, b = b0 - py * k;
+  let dx = fx + rx * a + ux * b, dy = fy + uy * b, dz = fz + rz * a + uz * b;
+  const dl = Math.hypot(dx, dy, dz) || 1;
+  dx /= dl; dy /= dl; dz /= dl;
+  const fall = -dy;
+  if (fall <= LEAD_FALL.none) return { x: 0, z: 0 };
+  const t = ey / fall;
+  const sx = ex + dx * t, sz = ez + dz * t;
+  const len = Math.hypot(sx, sz);
+  if (len < 1e-9) return { x: 0, z: 0 };
+  // held under the most: exact up to half of it, then bent towards it
+  const most = LEAD_MOST * dist, knee = most / 2;
+  const held = len <= knee ? len : knee + (most - knee) * Math.tanh((len - knee) / (most - knee));
+  const fade = smooth(LEAD_FALL.none, LEAD_FALL.all, fall);
+  const f = (held / len) * fade;
+  return { x: sx * f, z: sz * f };
+}
+
 export interface CameraHooks {
   onClick(x: number, y: number): void;
   onMove(x: number, y: number, inside: boolean): void;
@@ -142,9 +196,24 @@ export class CameraRig {
   }
 
   following = false;
+  /**
+   * Where in the window a thing flown to or followed is to stand: so many pixels right of and below its middle.
+   * index.ts sets it when a flight or a follow BEGINS (the middle of the sea the interface leaves uncovered at that
+   * moment) and not after: the interface opening and closing under a followed ship does not slide the view about.
+   */
+  aimX = 0; aimY = 0;
+  /** the height of the window in pixels (index.ts: resize) */
+  viewH = 1;
+  /** what to look at, for the thing at (x, z) to stand at the aim from `dist` off */
+  private lead(x: number, z: number, dist: number): { x: number; z: number } {
+    if (!this.aimX && !this.aimY) return { x, z };
+    const o = seaShift(this.aimX, this.aimY, this.viewH, this.camera.fov, dist, pitchAt(dist, this.gpitchOff), this.gyaw);
+    return { x: x - o.x, z: z - o.z };
+  }
 
   flyTo(x: number, z: number, dist?: number, instant = false) {
     const td = clamp(dist ?? this.gdist, MIN_DIST, MAX_DIST);
+    ({ x, z } = this.lead(x, z, td));
     x = clamp(x, WORLD_BOUNDS.minX - 60, WORLD_BOUNDS.maxX + 60);
     z = clamp(z, WORLD_BOUNDS.minY - 60, WORLD_BOUNDS.maxY + 60);
     if (instant) {
@@ -158,13 +227,13 @@ export class CameraRig {
 
   /** follow target (set every frame by the renderer while following) */
   track(x: number, z: number) {
+    ({ x, z } = this.lead(x, z, this.fly ? this.fly.td : this.gdist));
     if (this.fly) { this.fly.tx = x; this.fly.tz = z; return; }
     this.gx = x; this.gz = z;
   }
 
   get pitch(): number {
-    const base = lerp(0.4, 0.99, smooth(70, 1700, this.dist));
-    return clamp(base + this.pitchOff, 0.13, 1.5);
+    return pitchAt(this.dist, this.pitchOff);
   }
 
   update(dt: number) {

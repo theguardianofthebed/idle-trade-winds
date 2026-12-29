@@ -63,6 +63,30 @@ export function bannerPlace(win: number, leftEnd: number, panel: boolean, card: 
   return { centre: right - max / 2, max };
 }
 
+/** a window no taller than this is short: a card and the petitions under it do not both fit (measured at 1280×720) */
+export const PETS_FOLD_UNDER = 800;
+/**
+ * When the folded petitions come back by themselves (the card over them was closed, or the dawn ledger went by its
+ * own clock), their buttons stand where the bar was a moment ago: a press meant for the bar answered a petition.
+ * For so long after such an unfolding the buttons take no pointer (the keyboard is not held back).
+ */
+export const PETS_SETTLE_MS = 700;
+/** are the buttons of the petitions still held back? (`since`: when they unfolded by themselves; null: they did not) */
+export function petsSettling(now: number, since: number | null): boolean {
+  return since != null && now - since < PETS_SETTLE_MS;
+}
+
+/**
+ * Are the petitions folded into one small bar? Only in a short window, while a card stands over them (`card`) that
+ * does not fit (`cramped`: it has to be scrolled) — and not once the player has unfolded them under this card
+ * (`unfolded`). Once folded they stay so while the card is up (`folded`): unfolding them by themselves would only
+ * cramp the card again, and the stack would flap.
+ */
+export function foldPetitions(o: { winH: number; card: boolean; cards: number; cramped: boolean; unfolded: boolean; folded: boolean }): boolean {
+  if (!o.card || o.cards < 1 || o.unfolded || o.winH > PETS_FOLD_UNDER) return false;
+  return o.folded || o.cramped;
+}
+
 /**
  * Tab in the open menu: which of its `n` controls takes the focus next, when the focus is on the `at`-th of them
  * (-1: on none of them — on the game beneath, or nowhere). null: let the browser move it (it stays inside).

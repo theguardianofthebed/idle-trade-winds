@@ -315,10 +315,11 @@ describe('what the screen says of it', () => {
       expect(ko[k], k).toBeTruthy();
       expect(en[k], k).toBeTruthy();
     }
-    // the entry of “what is new” that tells of it is the newest, and names the button as the button is named
-    const item = NEWS[NEWS.length - 1];
+    // the entry of “what is new” that tells of it names the button as the button is named
+    const at = NEWS.findIndex((x) => x.id === 'relief');
+    const item = NEWS[at];
     expect(item.id).toBe('relief');
-    expect(item.n).toBe(NEWS[NEWS.length - 2].n + 1);
+    expect(item.n).toBe(NEWS[at - 1].n + 1);
     expect(read(newsListHtml([item], 0))).toContain(en['own.sponsor']);
     expect(en['news.relief.how']).toContain(`${Math.round(CALAMITY.relief * 100)}% faster`);
     expect(ko['news.relief.how']).toContain(`${Math.round(CALAMITY.relief * 100)}% 더 빨리`);
