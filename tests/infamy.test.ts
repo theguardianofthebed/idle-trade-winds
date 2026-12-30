@@ -124,6 +124,8 @@ describe('a price is put on a pirate’s head', () => {
   it('the name is read off the captain’s face, not the dice: the same sea names him the same, and no die is thrown', () => {
     const a = sea(23);
     const b = sea(23);
+    // (a captain the dice gave no epithet: one who has a name of his own keeps it — tests/names.test.ts)
+    for (const o of [a, b]) o.p.captain.name = { en: 'Tamsin Vane', ko: '탬신 베인' };
     const rng = JSON.stringify(a.w.rng);
     dailyInfamy(a.w);
     dailyInfamy(b.w);
@@ -135,6 +137,8 @@ describe('a price is put on a pirate’s head', () => {
   it('two captains hunted at once never bear the same name', () => {
     const { w } = sea();
     const [a, b] = pirates(w);
+    a.captain.name = { en: 'Tamsin Vane', ko: '탬신 베인' };
+    b.captain.name = { en: 'Bram Dusk', ko: '브람 더스크' };
     b.captain.portraitSeed = a.captain.portraitSeed + KEPT.names * 3;
     a.stats.raidsWon = KEPT.raids + 5;
     b.stats.raidsWon = KEPT.raids;

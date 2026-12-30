@@ -31,6 +31,7 @@
 // ---------------------------------------------------------------------------
 import { emit } from './chronicle';
 import { DAYS_PER_SEASON, FACTION, FACTIONS, FAMILY_NAMES, GIVEN_NAMES, PORT } from './data';
+import { freeName } from './names';
 import { clamp, hash01 } from './rng';
 import type { Captain, FactionDef, FactionState, Master, Ship, Traits, World } from './types';
 
@@ -107,6 +108,24 @@ export function driveOf(t: Traits, bias: Partial<Traits>): number {
   return clamp(0.5 + (bold + greed) * MASTER.temper, 0.05, 0.95);
 }
 
+/**
+ * The full names the living bear, in both tongues: the captains of the ships afloat, the masters of the houses, the
+ * masters before them that the houses remember, and the old captains the houses keep in mind. Whoever names somebody new keeps clear of these (names.ts). Reads only.
+ */
+export function livingNames(w: World): Set<string> {
+  const out = new Set<string>();
+  const add = (n?: { en: string; ko: string }) => { if (n) { out.add(n.en); out.add(n.ko); } };
+  for (const s of w.ships ?? []) if (s.alive) add(s.captain?.name);
+  for (const id in w.factions ?? {}) {
+    add(w.factions[id].master?.name);
+    for (const e of w.factions[id].elders ?? []) add(e.name);
+    // (the masters a house still remembers are named in its panel beside the one it has: their names are not free
+    //  either — found in review)
+    for (const p of w.factions[id].past ?? []) add(p.name);
+  }
+  return out;
+}
+
 const strHash = (s: string) => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
 /** a number in 0..1 that is this world's, this house's, this master's and this question's — and no die */
 const read = (w: World, houseId: string, n: number, k: number) => hash01((w.seed | 0) * 131 + strHash(houseId) * 17 + n * 1013 + k * 7919);
@@ -119,10 +138,11 @@ const termOf = (seed: number) => MASTER.term + Math.floor(hash01(seed) * (MASTER
 function stranger(w: World, houseId: string, n: number, day: number): Master {
   const r = (k: number) => read(w, houseId, n, k);
   const given = GIVEN_NAMES[Math.floor(r(1) * GIVEN_NAMES.length)];
-  const fam = FAMILY_NAMES[Math.floor(r(2) * FAMILY_NAMES.length)];
+  // (nobody living bears the name already: the family name the seed gives moves along the list if it does — names.ts)
+  const name = freeName(livingNames(w), Math.floor(r(2) * FAMILY_NAMES.length), FAMILY_NAMES.length, (i) => ({ en: `${given.en} ${FAMILY_NAMES[i].en}`, ko: `${given.ko} ${FAMILY_NAMES[i].ko}` }));
   const seed = Math.floor(r(3) * 1e9);
   return {
-    name: { en: `${given.en} ${fam.en}`, ko: `${given.ko} ${fam.ko}` },
+    name,
     seed, age: 46 + Math.floor(r(4) * 15), since: day, until: day + termOf(seed) * MASTER.year,
     drive: 0.08 + 0.84 * r(5), n,
   };
@@ -163,8 +183,48 @@ export function cameAshore(w: World, s: Ship, old: Captain) {
   const was = s.boughtFrom;
   const bred = was && (old.since ?? 0) < was.day && FACTION[was.house] ? FACTION[was.house] : f;
   const list = (fs.elders ??= []);
-  list.push({ name: old.name, seed: old.portraitSeed, age: old.age, day: dayNow(w), drive: driveOf(old.traits, bred.bias), ship: s.name });
+  list.push({ name: old.name, seed: old.portraitSeed, age: old.age, day: dayNow(w), drive: driveOf(old.traits, bred.bias), ship: s.name, shipId: s.id });
   if (list.length > MASTER.elders) list.splice(0, list.length - MASTER.elders);
+}
+
+/**
+ * Did the captain who came ashore from this ship on that day go on to lead a house? — the house, and whether he
+ * leads it still (as far as the houses remember their masters: the last `past`). The ship and the day together,
+ * never the name: two captains may have borne one name, years apart. Reads only.
+ */
+export function ledAfter(w: World, shipId: string, day: number): { house: string; now: boolean } | undefined {
+  for (const f of LED) {
+    const fs = w.factions[f.id];
+    if (!fs) continue;
+    if (fs.master?.shipId === shipId && fs.master.ashore === day) return { house: f.id, now: true };
+    if (fs.past?.some((p) => p.shipId === shipId && p.ashore === day)) return { house: f.id, now: false };
+  }
+  return undefined;
+}
+
+/**
+ * A world from before masters and old captains kept their ship's id (save.ts): each is tied to his ship only where
+ * it is certain — one ship afloat of that name, whose list of former captains has him coming ashore on the day the
+ * house noted (a master: exactly once, and before he took the house). The rest stay as they were, a ship's name in
+ * plain words. `ashoreDays` is succession.ts's (the days a captain of that name came ashore from that ship): the
+ * ship's list is read there and nowhere else. Throws no die.
+ */
+export function tieShips(w: World, ashoreDays: (s: Ship, name: { en: string; ko: string }) => number[]) {
+  const named = (ship: { en: string }) => w.ships.filter((s) => s.alive && s.name.en === ship.en);
+  for (const f of LED) {
+    const fs = w.factions[f.id];
+    if (!fs) continue;
+    for (const e of fs.elders ?? []) {
+      if (e.shipId || !e.ship) continue;
+      const at = named(e.ship).filter((s) => ashoreDays(s, e.name).includes(e.day));
+      if (at.length === 1) e.shipId = at[0].id;
+    }
+    const m = fs.master;
+    if (m?.ship && !m.shipId) {
+      const at = named(m.ship).map((s) => ({ s, days: ashoreDays(s, m.name).filter((d) => d <= m.since) })).filter((o) => o.days.length);
+      if (at.length === 1 && at[0].days.length === 1) { m.shipId = at[0].s.id; m.ashore = at[0].days[0]; }
+    }
+  }
 }
 
 /** the master's time is up: the latest of the house's old captains still fit to lead takes the house — or, when
@@ -180,10 +240,10 @@ function makeWay(w: World, f: FactionDef, fs: FactionState, day: number) {
   let next: Master;
   if (at >= 0) {
     const e = elders.splice(at, 1)[0];
-    next = { name: e.name, seed: e.seed, age: e.age + Math.floor((day - e.day) / year), since: day, until: day + termOf(e.seed) * year, drive: e.drive, ship: e.ship, n: old.n + 1 };
+    next = { name: e.name, seed: e.seed, age: e.age + Math.floor((day - e.day) / year), since: day, until: day + termOf(e.seed) * year, drive: e.drive, ship: e.ship, ...(e.shipId ? { shipId: e.shipId, ashore: e.day } : {}), n: old.n + 1 };
   } else next = stranger(w, f.id, old.n + 1, day);
   const past = (fs.past ??= []);
-  past.push({ name: old.name, from: old.since, to: day, drive: old.drive });
+  past.push({ name: old.name, from: old.since, to: day, drive: old.drive, ...(old.shipId !== undefined && old.ashore !== undefined ? { shipId: old.shipId, ashore: old.ashore } : {}) });
   if (past.length > MASTER.past) past.splice(0, past.length - MASTER.past);
   fs.master = next;
   emit(w, {

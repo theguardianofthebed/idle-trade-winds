@@ -17,9 +17,10 @@
 //
 // What it is and does is settled here and nowhere else:
 //   - `INFAMY.raids` = 0 and nobody is ever named, no gold moves: the sea of 2026-12-26. With it on, no die is
-//     thrown here at all (the name is read off the captain's face) — a sea is die for die what it was until its
-//     first price is cried, and after that differs by what the cutters do about him and by the gold that is out of
-//     the wardens' chest while the price stands (the chest pays for new cutters and the crown's grants: crew.ts);
+//     thrown here at all (the name is read off the captain's face — or is the one he has already, if the dice
+//     that made him gave him an epithet: names.ts) — a sea is die for die what it was until its first price is
+//     cried, and after that differs by what the cutters do about him and by the gold that is out of the wardens'
+//     chest while the price stands (the chest pays for new cutters and the crown's grants: crew.ts);
 //   - the player's call to the wardens comes first: while any water is under their ward no cutter is drawn by a
 //     trail (wardens.ts) — the deed does what it did;
 //   - the pirate is not made stronger, bolder or richer by his name, and merchants do not treat him otherwise:
@@ -32,6 +33,7 @@
 // ---------------------------------------------------------------------------
 import { emit } from './chronicle';
 import { note } from './daybook';
+import { epithetOf } from './names';
 import type { Ship, Wanted, World } from './types';
 
 export const INFAMY = {
@@ -51,7 +53,7 @@ export const INFAMY = {
   pull: 1.2,
   /** a cutter's lookouts know his sails: his distance counts as this much of itself when they scan (1 = like any pirate) */
   spot: 0.75,
-  /** the names the sea has for such captains (lang: `byname.N`) */
+  /** the names the sea has for such captains as have none of their own (lang: `byname.N`) */
   names: 16,
 };
 
@@ -84,8 +86,10 @@ export const spotOf = (s: Ship): number => (INFAMY.raids && wantedOf(s) ? INFAMY
 export const raidsOf = (s: Ship): number => s.stats.raidsWon - (s.pirate?.helmRaids ?? 0);
 
 /** the name the sea gives this captain: read off his face, not the dice — the next one along, if another wanted
- *  captain afloat already bears it */
-function bynameOf(w: World, s: Ship): number {
+ *  captain afloat already bears it. None for a captain who has a name of his own already ("Ossian the Widow" — the
+ *  dice gave seven pirates in ten an epithet): he is known by that one, and a second would be one too many */
+function bynameOf(w: World, s: Ship): number | undefined {
+  if (epithetOf(s.captain.name)) return undefined;
   const taken = new Set(wantedShips(w).map((o) => o.pirate!.wanted!.byname));
   let n = s.captain.portraitSeed % INFAMY.names;
   for (let i = 0; i < INFAMY.names && taken.has(n); i++) n = (n + 1) % INFAMY.names;
@@ -118,11 +122,13 @@ export function dailyInfamy(w: World) {
     if (price < INFAMY.least) break;
     chest.treasury -= price;
     const day = DAY(w);
-    s.pirate!.wanted = { day, price, byname: bynameOf(w, s), raids };
+    const byname = bynameOf(w, s);
+    s.pirate!.wanted = { day, price, ...(byname === undefined ? {} : { byname }), raids };
     standing++;
     emit(w, {
       type: 'ev.wanted', tag: 'piracy', weight: 3, ships: [s.id], pos: { ...s.pos }, factions: [s.factionId, 'wardens'],
-      data: { captain: s.captain.name.en, captainKo: s.captain.name.ko, byname: s.pirate!.wanted.byname, price, raids },
+      // (no `byname` in the tale of a captain known by his own name: the sentence without one is chosen by that)
+      data: { captain: s.captain.name.en, captainKo: s.captain.name.ko, ...(byname === undefined ? {} : { byname }), price, raids },
     });
   }
 }
@@ -159,7 +165,7 @@ export function fell(w: World, s: Ship, how: string, by?: Ship) {
     type: 'ev.wantedEnd', tag: 'piracy', weight: 3, ships: by ? [s.id, by.id] : [s.id], pos: { ...s.pos },
     factions: by ? [s.factionId, by.factionId] : [s.factionId],
     data: {
-      captain: s.captain.name.en, captainKo: s.captain.name.ko, byname: price.byname, price: price.price,
+      captain: s.captain.name.en, captainKo: s.captain.name.ko, ...(price.byname === undefined ? {} : { byname: price.byname }), price: price.price,
       how: FALLS.indexOf(fall), prize: prize ? 1 : 0,
       // (the day of the hunt it ended on: the day the price was cried is the first)
       days: Math.max(0, DAY(w) - price.day) + 1, raids,

@@ -332,6 +332,7 @@ small { font-size: 0.82em; color: var(--muted); }
 .former { list-style: none; margin: 0; padding: 0; }
 .former li { padding: 4px 0 4px 12px; font-size: 12px; border-left: 2px solid var(--muted); margin-bottom: 4px; }
 .former li b { color: var(--cream); font-weight: 600; }
+.former li em.led { font-style: normal; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .former li small { display: block; color: var(--muted); margin-top: 1px; }
 .ties .tie-thanks { border-color: var(--good); }
 .ties .tie-fear { border-color: var(--amber); }

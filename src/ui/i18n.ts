@@ -114,7 +114,9 @@ function variant(key: string, p: Record<string, string | number>, factions?: str
   // …a mate who is the old captain's kin, and one year at the helm (succession.ts)
   if (key === 'ev.retire') return key + (p.kin ? '.kin' : '') + (p.years === 1 ? '.one' : '');
   // …the tale of a wanted pirate ends in one of five ways, and the price is now and then a merchantman's (infamy.ts)
-  if (key === 'ev.wantedEnd') return `${key}.${WANTED_ENDS[Number(p.how)] ?? 'disbanded'}${p.prize && Number(p.how) === 1 ? '.prize' : ''}`;
+  //  — and a captain the sea already had a name for ("Ossian the Widow") was given no second one: no "called X"
+  if (key === 'ev.wantedEnd') return `${key}.${WANTED_ENDS[Number(p.how)] ?? 'disbanded'}${p.prize && Number(p.how) === 1 ? '.prize' : ''}${p.byname == null ? '.own' : ''}`;
+  if (key === 'ev.wanted' && p.byname == null) return 'ev.wanted.own';
   // …a master who was a captain of the house is told with the ship once commanded; a house that passes another
   //  names it, one that rises where none stood above the rest does not (master.ts)
   if (key === 'ev.master' && p.captain) return 'ev.master.captain';
@@ -130,6 +132,9 @@ function variant(key: string, p: Record<string, string | number>, factions?: str
 const WANTED_ENDS = ['captured', 'fight', 'storm', 'disbanded', 'mutiny'];
 /** the name sailors have for a wanted pirate captain (infamy.ts keeps the number) */
 export const bynameOf = (n: number) => DICT[lang]['byname.' + n] ?? DICT.en['byname.' + n] ?? '';
+/** the name a wanted pirate captain is known by: the one the sea gave him — or, where it gave none, the one he
+ *  had (a captain with an epithet in his name keeps it: infamy.ts) */
+export const wantedName = (byname: number | undefined, captain: LText) => (byname == null ? captain[lang] : bynameOf(byname));
 /** a price within this many percent of the usual one is "about the usual price" */
 const NEAR_PAR = 3;
 

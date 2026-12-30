@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { FACTION, PORT, PORTS, WATER, waterAt } from '../sim/data';
 import { OWN_MAX, awaitsWord } from '../sim/fleet';
 import { INFAMY, wantedOf } from '../sim/infamy';
-import type { Selection, Ship, Vec2, World } from '../sim/types';
+import type { LText, Selection, Ship, Vec2, World } from '../sim/types';
 import { CameraRig } from './camera';
 import { U, createEnv, updateEnv, type Env } from './env';
 import { Fx } from './fx';
@@ -42,9 +42,10 @@ export interface RendererOptions {
   onHover?: (sel: Selection) => void;
   /** small name tag over the selected / hovered ship (default true) */
   shipLabels?: boolean;
-  /** the name the sea has for a wanted pirate captain, in the language of the interface (sim/infamy.ts keeps the
-   *  number, the words are the interface's). Without it the red marker over such a ship bears the ship's name. */
-  wantedName?: (byname: number) => string;
+  /** the name a wanted pirate captain is known by, in the language of the interface (sim/infamy.ts keeps a number
+   *  for the name the sea gave him — or none, for a captain known by the name he had; the words are the
+   *  interface's). Without it the red marker over such a ship bears the ship's name. */
+  wantedName?: (byname: number | undefined, captain: LText) => string;
 }
 export interface RenderStats { calls: number; triangles: number; points: number; lines: number; geometries: number; textures: number; pixelRatio: number; /** 1 = full sharpness; lower while the renderer is keeping pace on a slow machine */ resScale?: number }
 export interface WorldRenderer {
@@ -494,7 +495,7 @@ export function createRenderer(opts: RendererOptions): WorldRenderer {
       const beat = 0.5 + 0.5 * Math.sin(env.time * 1.7 + i * 1.3);
       decals.add(pose.x, 1.1, pose.z, pose.r * 1.3 + 2.6 * zoomK + beat * 1.0, WANTED, 0.45 + 0.25 * beat, DECAL_RING, 0.08, 0, 1.2);
       const chosen = !!selection && selection.kind === 'ship' && selection.id === s.id;
-      wantedShips.push({ id: s.id, name: opts.wantedName?.(price.byname) || s.name[lang], x: pose.x, y: pose.r * 2.1, z: pose.z, alert: false, selected: chosen });
+      wantedShips.push({ id: s.id, name: opts.wantedName?.(price.byname, s.captain.name) || s.name[lang], x: pose.x, y: pose.r * 2.1, z: pose.z, alert: false, selected: chosen });
     }
     const mark = (sel: Selection, strong: boolean) => {
       if (!sel) return;

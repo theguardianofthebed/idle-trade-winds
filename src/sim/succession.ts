@@ -27,11 +27,12 @@
 //     ship's list. No other file of the simulation reads `former` or `since`.
 // ---------------------------------------------------------------------------
 import { emit } from './chronicle';
-import { DAYS_PER_SEASON, FACTION } from './data';
-import { cameAshore } from './master';
+import { DAYS_PER_SEASON, FACTION, GIVEN_NAMES } from './data';
+import { cameAshore, livingNames } from './master';
+import { freeName } from './names';
 import { chance } from './rng';
 import { makeCaptain } from './world';
-import type { Captain, Ship, Traits, World } from './types';
+import type { Captain, LText, Ship, Traits, World } from './types';
 
 export const SUCCESSION = {
   /** days in a captain's year: he grows a year older for each at the helm (0 = nobody ages or retires, no die thrown) */
@@ -95,6 +96,10 @@ export function handOver(w: World, s: Ship, next: Captain, how: 'retired' | 'mut
 /** has a crew of this ship ever put a captain ashore? (the ship's list remembers the last `kept` captains) */
 export const hadMutiny = (s: Ship) => !!s.former?.some((c) => c.how === 'mutiny');
 
+/** the days on which a captain of this name came ashore from this ship, as far as her list remembers (master.ts
+ *  asks, to tie the master of a house in an old save to the ship he commanded) */
+export const ashoreDays = (s: Ship, name: LText): number[] => (s.former ?? []).filter((c) => c.how === 'retired' && c.name.en === name.en).map((c) => c.to);
+
 /** the mate who takes the ship: a younger hand, half his own man and half the old captain's */
 function mateOf(w: World, s: Ship): { heir: Captain; kin: boolean } {
   const old = s.captain;
@@ -109,8 +114,13 @@ function mateOf(w: World, s: Ship): { heir: Captain; kin: boolean } {
   if (kin) {
     const cut = (x: string) => { const i = x.indexOf(' '); return i > 0 ? [x.slice(0, i), x.slice(i + 1)] : null; };
     const oe = cut(old.name.en), ok = cut(old.name.ko), he = cut(heir.name.en), hk = cut(heir.name.ko);
-    if (oe && ok && he && hk && he[0] !== oe[0]) heir.name = { en: `${he[0]} ${oe[1]}`, ko: `${hk[0]} ${ok[1]}` };
-    else kin = false;
+    if (oe && ok && he && hk && he[0] !== oe[0]) {
+      // (nobody living bears the name already — names.ts: a kinsman keeps the family's name, so it is his given
+      //  name that moves along the list. The old captain is still aboard, and so his own name is never the mate's)
+      const at = GIVEN_NAMES.findIndex((g) => g.en === he[0]);
+      const of = (en: string, ko: string): LText => ({ en: `${en} ${oe[1]}`, ko: `${ko} ${ok[1]}` });
+      heir.name = at < 0 ? of(he[0], hk[0]) : freeName(livingNames(w), at, GIVEN_NAMES.length, (i) => of(GIVEN_NAMES[i].en, GIVEN_NAMES[i].ko));
+    } else kin = false;
   } else {
     // (a mate the dice happened to give the captain's family name is of the family: the chronicle should not call him a stranger)
     const fam = (x: string) => x.slice(x.indexOf(' ') + 1);

@@ -241,8 +241,9 @@ export interface Wanted {
   day: number;
   /** the gold set aside for it out of the wardens' chest */
   price: number;
-  /** the name the sea knows him by (lang: `byname.N`) */
-  byname: number;
+  /** the name the sea gave him (lang: `byname.N`) — absent for a captain who had a name of his own before the price
+   *  was cried ("Ossian the Widow"): he is known by that, and is given no second one */
+  byname?: number;
   /** raids he had won when it was cried */
   raids: number;
 }
@@ -641,7 +642,7 @@ export interface FactionState {
   /** captains of the house come ashore, whom it keeps in mind for when a master is wanted (the last few) */
   elders?: Elder[];
   /** the masters before this one, oldest first (the last few) */
-  past?: { name: LText; from: number; to: number; drive: number }[];
+  past?: { name: LText; from: number; to: number; drive: number; shipId?: string; ashore?: number }[];
   /** charters sold to other houses, less those bought from them (absent = none either way) */
   sold?: number;
 }
@@ -660,12 +661,17 @@ export interface Master {
   drive: number;
   /** the ship commanded before coming ashore, when the master is an old captain of the house */
   ship?: LText;
+  /** …her id, and the day he came ashore from her: the two together say which of her former captains he is (two
+   *  captains may bear one name, years apart). Absent for a master of a world from before these were kept, unless
+   *  the ship and her list could tell it for certain (save.ts) */
+  shipId?: string;
+  ashore?: number;
   /** how many masters the house had before this one */
   n: number;
 }
 
 /** a captain of a house come ashore (master.ts) */
-export interface Elder { name: LText; seed: number; age: number; day: number; drive: number; ship: LText }
+export interface Elder { name: LText; seed: number; age: number; day: number; drive: number; ship: LText; /** her id (absent in worlds from before it was kept) */ shipId?: string }
 
 export type WeatherKind = 'rain' | 'storm' | 'fog';
 

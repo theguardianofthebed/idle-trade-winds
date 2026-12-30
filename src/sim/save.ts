@@ -9,9 +9,9 @@ import { isDesign } from './yard';
 import { RANK_CAP, RANK_OF_KIND } from './growth';
 import { standingFeuds } from './relations';
 import { openShipBook } from './shipbook';
-import { SUCCESSION, ashoreAt, hadMutiny } from './succession';
+import { SUCCESSION, ashoreAt, ashoreDays, hadMutiny } from './succession';
 import { countAfresh } from './infamy';
-import { seatMasters } from './master';
+import { seatMasters, tieShips } from './master';
 import type { World } from './types';
 
 export function serialize(w: World): string {
@@ -259,6 +259,15 @@ function upgradeFrom25(w: World) {
   w.version = 26;
 }
 
+/** version 26 → 27: the master of a house and the old captains it keeps in mind are tied to the ship they commanded
+ *  by her id, not by her name alone (master.ts) — and a price on a pirate's head need not come with a second name
+ *  (infamy.ts: one that stands in an old world keeps the name it was given). An old world's masters are tied only
+ *  where the ship and her list of captains say for certain who they were; the rest read as they did. */
+function upgradeFrom26(w: World) {
+  tieShips(w, ashoreDays);
+  w.version = 27;
+}
+
 export function deserialize(json: string): World | null {
   try {
     const w = JSON.parse(json) as World;
@@ -286,6 +295,7 @@ export function deserialize(json: string): World | null {
     if (w.version === 23) upgradeFrom23(w);
     if (w.version === 24) upgradeFrom24(w);
     if (w.version === 25) upgradeFrom25(w);
+    if (w.version === 26) upgradeFrom26(w);
     if (w.version !== SAVE_VERSION) return null;
     // (a save can be written by anybody: a journal that is not one is put right before anything reads it)
     w.player.journal = soundJournal(w.player.journal);

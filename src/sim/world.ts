@@ -4,12 +4,13 @@ import {
   FACTION, FACTIONS, FAMILY_NAMES, GIVEN_NAMES, GOOD_IDS, MARKET_PORTS, PIRATE_EPITHETS, PORT, PORTS, SHIP_ADJ, SHIP_NOUN, WATERS,
 } from './data';
 import { newDaybook } from './daybook';
-import { seatMasters } from './master';
+import { livingNames, seatMasters } from './master';
+import { freeName } from './names';
 import { RANK_CAP, RANK_OF_KIND } from './growth';
 import { clamp, gauss, irange, pick, rand, range } from './rng';
 import type { Captain, DaySummary, GoodId, LText, PortState, Ship, ShipKind, Traits, World } from './types';
 
-export const SAVE_VERSION = 26;
+export const SAVE_VERSION = 27;
 
 export function emptyDay(day: number): DaySummary {
   return { day, trades: 0, tradeValue: 0, raids: 0, raidLoot: 0, sunk: 0, storms: 0, headlines: [], avgPrice: {}, merchantWorth: 0, pirateWorth: 0, pop: 0 };
@@ -80,15 +81,22 @@ const TITLES: Record<ShipKind, LText[]> = {
   warden: [{ en: 'Warden-Captain', ko: '수호대장' }],
 };
 
+/** a captain's name of a given name and a family name · of a given name and a pirate's epithet */
+const famName = (given: LText, fam: LText): LText => ({ en: `${given.en} ${fam.en}`, ko: `${given.ko} ${fam.ko}` });
+const epName = (given: LText, ep: LText): LText => ({ en: `${given.en} ${ep.en}`, ko: `${ep.ko} ${given.ko}` });
+
 export function makeCaptain(w: World, kind: ShipKind, bias: Partial<Traits>): Captain {
   const given = pick(w, GIVEN_NAMES);
+  // (nobody living bears the name already — names.ts. The dice are thrown exactly as they were: a name that is
+  //  taken moves along its list, and no die knows of it)
+  const taken = livingNames(w);
   let name: LText;
   if (kind === 'pirate' && rand(w) < 0.7) {
     const ep = pick(w, PIRATE_EPITHETS);
-    name = { en: `${given.en} ${ep.en.replace(/^the /, 'the ')}`, ko: `${ep.ko} ${given.ko}` };
+    name = freeName(taken, PIRATE_EPITHETS.indexOf(ep), PIRATE_EPITHETS.length, (i) => epName(given, PIRATE_EPITHETS[i]));
   } else {
     const fam = pick(w, FAMILY_NAMES);
-    name = { en: `${given.en} ${fam.en}`, ko: `${given.ko} ${fam.ko}` };
+    name = freeName(taken, FAMILY_NAMES.indexOf(fam), FAMILY_NAMES.length, (i) => famName(given, FAMILY_NAMES[i]));
   }
   return {
     name,

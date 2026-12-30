@@ -13,7 +13,7 @@ import { weatherAt } from '../sim/sailing';
 import { cargoUnits, netWorth } from '../sim/world';
 import { SUCCESSION, due, yearsAtHelm } from '../sim/succession';
 import { raidsOf, wantedOf } from '../sim/infamy';
-import { MASTER, boughtOf, dealsOf, fleetOf, masterAge, masterOf, pastMasters, temperOf, yearsKept } from '../sim/master';
+import { MASTER, boughtOf, dealsOf, fleetOf, ledAfter, masterAge, masterOf, pastMasters, temperOf, yearsKept } from '../sim/master';
 import type { ChronicleEvent, Decision, GoodId, PortOrder, PortState, Selection, Ship, Traits, World } from '../sim/types';
 import { bars, biMeter, meter, spark } from './charts';
 import { ICON, goodIcon, iconFor } from './icons';
@@ -142,13 +142,16 @@ export function helmLine(w: World, s: Ship): string {
 }
 
 /** those who commanded her before, the latest first — and what a new captain takes over from the old */
-export function formerHtml(s: Ship): string {
+export function formerHtml(s: Ship, w?: World): string {
   if (!s.former?.length) return '';
   const row = (c: NonNullable<Ship['former']>[number]) => {
     // (day numbers as every other line writes them: a number went through `tx` with a comma, through `t` without)
     const p: Record<string, string | number> = { from: String(c.from + 1), to: String(c.to + 1), age: c.age };
     const said = c.how === 'retired' && c.port ? tx('insp.former.retired', { ...p, port: c.port }) : t('insp.former.mutiny', p);
-    return `<li><span>${esc(L(c.title))} <b>${esc(L(c.name))}</b></span><small>${said}</small></li>`;
+    // (one who came ashore and went on to lead a house — the ship and the day say which of them, not the name: master.ts)
+    const led = w && c.how === 'retired' ? ledAfter(w, s.id, c.to) : undefined;
+    const mark = led ? ` <em class="led">${t(led.now ? 'insp.former.led.now' : 'insp.former.led', { house: ent('faction', led.house) })}</em>` : '';
+    return `<li><span>${esc(L(c.title))} <b>${esc(L(c.name))}</b>${mark}</span><small>${said}</small></li>`;
   };
   // (what a mate takes over is true of a mate: the captain a mutiny put in is a stranger)
   const mate = s.former[s.former.length - 1].how === 'retired';
@@ -165,7 +168,11 @@ export function wantedChip(s: Ship): string {
 export function wantedHtml(s: Ship): string {
   const p = s.alive ? wantedOf(s) : undefined;
   if (!p) return '';
-  return `<p>${t('insp.wanted.line', { day: p.day + 1, price: fmt(p.price), raids: p.raids, byname: esc(bynameOf(p.byname)) })}</p><p class="note">${t('insp.wanted.how')}</p>`;
+  // (a captain who had a name of his own is known by it: the line says so, and names no second one)
+  const line = p.byname == null
+    ? t('insp.wanted.line.own', { day: p.day + 1, price: fmt(p.price), raids: p.raids, name: esc(L(s.captain.name)) })
+    : t('insp.wanted.line', { day: p.day + 1, price: fmt(p.price), raids: p.raids, byname: esc(bynameOf(p.byname)) });
+  return `<p>${line}</p><p class="note">${t('insp.wanted.how')}</p>`;
 }
 
 function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): string {
@@ -229,7 +236,7 @@ function shipInspector(w: World, s: Ship, following: boolean, ui: FleetUi): stri
   const bought = s.alive && !s.own && s.kind === 'merchant' ? boughtOf(s) : undefined;
   const boughtNote = bought ? `<p class="note bought">${t('insp.bought', { day: bought.day + 1, house: ent('faction', s.factionId), from: ent('faction', bought.house) })}</p>` : '';
   out += blk(t('insp.traits'), traitsHtml(s.captain.traits) + (due(w, s) ? `<p class="note">${t('insp.ashoreSoon')}</p>` : '') + boughtNote);
-  if (s.former?.length) out += blk(t('insp.former'), formerHtml(s), 'blk-former');
+  if (s.former?.length) out += blk(t('insp.former'), formerHtml(s, w), 'blk-former');
 
   // --- learned
   let learned = '';
@@ -626,7 +633,15 @@ export function masterHtml(w: World, id: string): string {
   const temper = temperOf(m.drive);
   // (the face is drawn as a captain's is: the brow is the master's drive)
   const face = portraitSvg({ name: m.name, title: m.name, portraitSeed: m.seed, age, traits: { bold: m.drive, greed: 0.5, cunning: 0.5, honor: 0.5, wander: 0.5 } }, id, 'merchant', 60);
-  const whence = m.ship ? t('fac.master.captain', { helm: esc(L(m.ship)) }) : t('fac.master.clerk');
+  // (the ship he commanded can be opened while she is afloat — and says so if she has since been sold with her
+  //  charter and flies another house's colours. A ship that is gone, or one an old save could not tie him to, is
+  //  her name in plain words)
+  const helm = m.shipId ? w.ships.find((s) => s.alive && s.id === m.shipId) : undefined;
+  const whence = !m.ship ? t('fac.master.clerk')
+    : !helm ? t('fac.master.captain', { helm: esc(L(m.ship)) })
+    // (a ship that turned pirate was not sold to anybody: she is only her name, to be opened)
+    : helm.factionId !== id && helm.kind === 'merchant' ? t('fac.master.captain.sold', { helm: ent('ship', helm.id), house: ent('faction', helm.factionId) })
+    : t('fac.master.captain', { helm: ent('ship', helm.id) });
   let out = `<div class="master"><div class="master-face">${face}</div><div class="master-id"><b>${esc(L(m.name))}</b><small>${t(years > 1 ? 'fac.master.line' : years ? 'fac.master.line.one' : 'fac.master.line.new', { age, years })}</small><small>${whence}</small><span class="flag ${['', '', 'gold'][temper]}">${capFirst(t('fac.master.temper.' + temper))}</span></div></div>`;
   out += `<p>${t('fac.master.how.' + temper)}</p>`;
   // (whom this master would deal with as the four stand today: the rule turns on how far apart two masters lie,
