@@ -21,7 +21,7 @@
 1. Claude 에서 새 프로젝트를 만듭니다. 이름은 예: **Idle Trade Wind — 기획과 운영**.
 2. **지침:** [`instructions.md`](instructions.md) 의 상자 안 글을 프로젝트의 지침 칸에 붙여 넣습니다.
 3. **자료:** 프로젝트 자료에 이 저장소를 연결합니다.
-   - 저장소가 비공개라서 웹 검색으로는 읽을 수 없습니다. 프로젝트 자료에서 GitHub 를 연결하고 저장소 `theguardianofthebed/idle-trade-winds` 를 고릅니다.
+   - 공개 저장소이지만(2026-12-31 확인), 늘 최신 내용을 읽게 하려면 프로젝트 자료에서 GitHub 를 연결하고 저장소 `theguardianofthebed/idle-trade-winds` 를 고릅니다.
    - **브랜치는 `claude/idle-trade-winds`** 를 고릅니다(`main` 은 없습니다).
    - 고를 파일: `STATUS.md`, `AGENTS.md`, `README.md`, 그리고 **`docs/` 폴더 전체**. 코드(`src/`)는 넣지 않아도 됩니다. 세계의 규칙은 `docs/simulation-notes.md` 에 글로 적혀 있습니다.
    - GitHub 연결이 보이지 않으면 위 파일들을 내려받아 직접 올려도 됩니다. 이 경우 밤샘 보고가 쌓일 때마다 다시 올려야 합니다.
